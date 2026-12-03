@@ -168,6 +168,15 @@ type GlobalLayout struct {
 	McpConfigPath string // 空串 = 无 MCP 配置入口
 }
 
+// ProjectLayout：项目内布局，路径相对项目根。只服务“创建路径时按项目根
+// 拼接”的快捷入口；项目级分发、项目注册表与 project:agent 寻址已废弃，
+// 不要从这里再派生同步行为。全局与项目非同构如实表达（claude 的 MCP 配置
+// 在项目根 .mcp.json、dsh 项目级无 MCP 入口、hermes 无项目级落点）。
+type ProjectLayout struct {
+	SkillDir      string
+	McpConfigPath string // 空串 = 无 MCP 配置入口
+}
+
 // AgentSpec：一个被管理工具的静态描述。清单只读，查询返回的指针不得改写。
 type AgentSpec struct {
 	// Key：规范键：各域 id 与 workspace 预设名的公共形式（连字符小写）；
@@ -182,6 +191,9 @@ type AgentSpec struct {
 	ProviderApp ProviderApp
 	Mcp         McpLayout
 	Global      GlobalLayout
+	// Project：项目内固定落点，nil = 无项目级快捷拼接入口；只用于创建
+	// 技能路径/MCP 路径时的表单预填，不是分发目标。
+	Project *ProjectLayout
 }
 
 // AgentSpecs：清单本体。顺序即 workspace 预设的下发顺序。
@@ -202,6 +214,12 @@ var AgentSpecs = []AgentSpec{
 			SkillDir:      "~/.agents/skills",
 			McpConfigPath: "config.toml",
 		},
+		Project: &ProjectLayout{
+			SkillDir: ".agents/skills",
+			// 仅项目被 trust 时 Codex 才加载项目级 config.toml；信任由 Codex
+			// 侧管理，Reins 只负责写入位置。
+			McpConfigPath: ".codex/config.toml",
+		},
 	},
 	{
 		Key:         "claude",
@@ -221,6 +239,10 @@ var AgentSpecs = []AgentSpec{
 			SkillDir:      "skills",
 			McpConfigPath: ".claude.json",
 		},
+		Project: &ProjectLayout{
+			SkillDir:      ".claude/skills",
+			McpConfigPath: ".mcp.json",
+		},
 	},
 	{
 		Key:         "opencode",
@@ -237,6 +259,12 @@ var AgentSpecs = []AgentSpec{
 			SkillDir:      ".config/opencode/skills",
 			McpConfigPath: ".config/opencode/opencode.json",
 		},
+		Project: &ProjectLayout{
+			SkillDir: ".opencode/skills",
+			// 官方同时读取项目根 opencode.json 与 .opencode/opencode.json；
+			// 固定写项目根文件，与旧 Reins 落点一致。
+			McpConfigPath: "opencode.json",
+		},
 	},
 	{
 		Key:         "zcode",
@@ -252,6 +280,10 @@ var AgentSpecs = []AgentSpec{
 			SkillDir:      ".zcode/skills",
 			McpConfigPath: ".zcode/cli/config.json",
 		},
+		Project: &ProjectLayout{
+			SkillDir:      ".zcode/skills",
+			McpConfigPath: ".zcode/config.json",
+		},
 	},
 	{
 		Key:         "grokbuild",
@@ -266,6 +298,12 @@ var AgentSpecs = []AgentSpec{
 			Root:          RootGrokHome,
 			SkillDir:      "skills",
 			McpConfigPath: "config.toml",
+		},
+		Project: &ProjectLayout{
+			SkillDir: ".grok/skills",
+			// 项目级 config.toml 只贡献 [mcp_servers]/[plugins]/[permission]，
+			// 其余段必须在用户级；写入 MCP 正落在允许区间。
+			McpConfigPath: ".grok/config.toml",
 		},
 	},
 	{
@@ -285,6 +323,11 @@ var AgentSpecs = []AgentSpec{
 			SkillDir:      "skills",
 			McpConfigPath: "mcp.json",
 		},
+		Project: &ProjectLayout{
+			SkillDir: ".pi/skills",
+			// 项目级 mcp.json 仅在项目被 pi trust 后生效；写入本身无害。
+			McpConfigPath: ".pi/mcp.json",
+		},
 	},
 	{
 		Key:         "dsh",
@@ -301,6 +344,11 @@ var AgentSpecs = []AgentSpec{
 			Root:          RootDshHome,
 			SkillDir:      "skills",
 			McpConfigPath: "cordis.patch.yml",
+		},
+		Project: &ProjectLayout{
+			// dsh 项目层只读 skills；MCP 只有全局 Cordis patch，项目级没有
+			// 配置文件，是“仅 skill 分发”形态。
+			SkillDir: ".dsh/skills",
 		},
 	},
 	{
@@ -319,6 +367,8 @@ var AgentSpecs = []AgentSpec{
 			SkillDir:      "skills",
 			McpConfigPath: "config.yaml",
 		},
+		// Hermes 是桌面应用，契约只有 HERMES_HOME 全局落点；Project 留 nil，
+		// 创建路径弹窗不提供项目内快捷拼接。
 	},
 }
 

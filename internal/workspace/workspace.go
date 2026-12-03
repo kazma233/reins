@@ -142,6 +142,7 @@ func mcpPathToView(path *ResolvedMcpPath) McpPathView {
 		ConfigPrefix:         path.MCPConfigPrefix,
 		MCPFormatDescription: writer.description(),
 		MCPFormatExamples:    examples,
+		PrefixRequired:       writer.prefixRequired(),
 		SSEUnsupported:       path.SSEUnsupported,
 	}
 }
@@ -173,7 +174,7 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 
 	skillDefaults := builtinSkillPathDefaultsMap(env)
 	mcpDefaults := builtinMcpPathDefaultsMap(env)
-	sseUnsupported := sseUnsupportedConfigPaths(env)
+	sseUnsupported := buildSSEUnsupportedIndex(env)
 
 	configBaseDir := filepath.Dir(configPath)
 	for _, rawName := range sortedKeys(raw.SkillPaths) {
@@ -249,7 +250,7 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 			ConfigPath:      expanded,
 			MCPConfigPrefix: prefix,
 			MCPConfigType:   configType,
-			SSEUnsupported:  sseUnsupported[strings.ToLower(support.DisplayPath(expanded))],
+			SSEUnsupported:  sseUnsupported.matches(expanded),
 		}
 	}
 
@@ -364,6 +365,12 @@ func SelectLocalSkillSourceDirectoryInner(dialog DialogPort, path *string) (*Wor
 }
 
 func SelectSkillPathDirectoryInner(dialog DialogPort, path *string) (*WorkspaceSelection, error) {
+	return pickFolder(dialog, path)
+}
+
+// SelectProjectDirectoryInner：技能/MCP 路径创建弹窗的项目根目录选择器；
+// 与技能目录选择器共用同一 DialogPort，不引入项目注册表。
+func SelectProjectDirectoryInner(dialog DialogPort, path *string) (*WorkspaceSelection, error) {
 	return pickFolder(dialog, path)
 }
 

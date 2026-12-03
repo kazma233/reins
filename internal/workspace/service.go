@@ -53,6 +53,12 @@ func (s *WorkspaceService) GetMcpPathPresets() []McpPathPreset {
 	return GetMcpPathPresetsInner(s.env())
 }
 
+// GetProjectPathPresets 对齐 get_project_path_presets（2026-12-02 新增：
+// 创建弹窗按项目根目录拼接项目内路径；不是项目级分发）。
+func (s *WorkspaceService) GetProjectPathPresets(projectDir string) ([]ProjectPathPreset, error) {
+	return GetProjectPathPresetsInner(projectDir)
+}
+
 // GetMcpFormatInfos 对齐 get_mcp_format_infos。
 func (s *WorkspaceService) GetMcpFormatInfos() []McpFormatInfo {
 	return GetMcpFormatInfosInner()
@@ -76,6 +82,12 @@ func (s *WorkspaceService) SelectSkillBatchImportFile() (*SkillBatchImportFile, 
 // SelectSkillPathDirectory 对齐 select_skill_path_directory。
 func (s *WorkspaceService) SelectSkillPathDirectory(currentPath *string) (*WorkspaceSelection, error) {
 	return SelectSkillPathDirectoryInner(s.dialog, currentPath)
+}
+
+// SelectProjectDirectory 对齐 select_project_directory（2026-12-02 新增：
+// 技能/MCP 路径创建弹窗的项目根目录选择器）。
+func (s *WorkspaceService) SelectProjectDirectory(currentPath *string) (*WorkspaceSelection, error) {
+	return SelectProjectDirectoryInner(s.dialog, currentPath)
 }
 
 // SelectMcpPathConfigFile 对齐 select_mcp_path_config_file。

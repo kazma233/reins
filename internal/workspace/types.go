@@ -172,6 +172,9 @@ type McpPathView struct {
 	ConfigPrefix         string             `json:"configPrefix"`
 	MCPFormatDescription string             `json:"mcpFormatDescription"`
 	MCPFormatExamples    []McpFormatExample `json:"mcpFormatExamples"`
+	// PrefixRequired：存量条目对应格式的 configPrefix 是否必填；编辑弹窗
+	// 提交前据此逐字段校验。
+	PrefixRequired bool `json:"prefixRequired"`
 	// SSEUnsupported：该配置文件对应的工具不接受 legacy SSE transport；
 	// 前端据此禁用矩阵里 SSE server 的格子（值即契约，知识来自清单）。
 	SSEUnsupported bool `json:"sseUnsupported"`
@@ -207,6 +210,23 @@ type McpFormatInfo struct {
 	ConfigType     string             `json:"configType"`
 	Description    string             `json:"description"`
 	FormatExamples []McpFormatExample `json:"formatExamples"`
+	// PrefixRequired：该格式的 configPrefix 是否必填（dsh 按文件结构定位
+	// 条目，无前缀概念）。前端据此在提交前给出逐字段错误。
+	PrefixRequired bool `json:"prefixRequired"`
+}
+
+// ProjectPathPreset：选定项目根目录后，一个工具在项目内的预填值。只服务
+// 技能路径/MCP 路径创建弹窗的快捷拼接；不落 config.yaml、不建立项目
+// 注册表，也不参与寻址。SkillDir/McpConfigPath 为空串表示该工具没有对应
+// 的项目级落点（如 dsh 无 MCP、hermes 无项目布局）。
+type ProjectPathPreset struct {
+	AgentKey        string `json:"agentKey"`
+	Label           string `json:"label"`
+	SuggestedName   string `json:"suggestedName"`
+	SkillDir        string `json:"skillDir"`
+	McpConfigPath   string `json:"mcpConfigPath"`
+	McpConfigPrefix string `json:"mcpConfigPrefix"`
+	McpConfigType   string `json:"mcpConfigType"`
 }
 
 // SkillSourceConfigView：来源列表条目。Rust 侧是 tag="type" 判别联合，Go

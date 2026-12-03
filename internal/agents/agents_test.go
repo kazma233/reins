@@ -117,14 +117,14 @@ func TestProviderAppsOrderAndLabels(t *testing.T) {
 // 漂移都在这里失败，而不是悄悄改变各域派生结果。
 func TestAgentSpecSnapshot(t *testing.T) {
 	want := []string{
-		"codex|Codex|codex|codex|mcp_servers|common|codex_home|~/.agents/skills|config.toml",
-		"claude|Claude Code|claude_code|claude|mcpServers|common|claude_config_dir|skills|.claude.json",
-		"opencode|OpenCode|opencode|opencode|mcp.servers|opencode|home|.config/opencode/skills|.config/opencode/opencode.json",
-		"zcode|ZCode|zcode|zcode|mcp.servers|common|home|.zcode/skills|.zcode/cli/config.json",
-		"grokbuild|Grok Build|grokbuild|grokbuild|mcp_servers|grokbuild|grok_home|skills|config.toml",
-		"pi|Pi|pi|pi|mcpServers|common|pi_agent_dir|skills|mcp.json",
-		"dsh|DeepSeek Harness|dsh|dsh||dsh|dsh_home|skills|cordis.patch.yml",
-		"hermes|HermesAgent|||mcp_servers|common|hermes_home|skills|config.yaml",
+		"codex|Codex|codex|codex|mcp_servers|common|codex_home|~/.agents/skills|config.toml|.agents/skills|.codex/config.toml",
+		"claude|Claude Code|claude_code|claude|mcpServers|common|claude_config_dir|skills|.claude.json|.claude/skills|.mcp.json",
+		"opencode|OpenCode|opencode|opencode|mcp.servers|opencode|home|.config/opencode/skills|.config/opencode/opencode.json|.opencode/skills|opencode.json",
+		"zcode|ZCode|zcode|zcode|mcp.servers|common|home|.zcode/skills|.zcode/cli/config.json|.zcode/skills|.zcode/config.json",
+		"grokbuild|Grok Build|grokbuild|grokbuild|mcp_servers|grokbuild|grok_home|skills|config.toml|.grok/skills|.grok/config.toml",
+		"pi|Pi|pi|pi|mcpServers|common|pi_agent_dir|skills|mcp.json|.pi/skills|.pi/mcp.json",
+		"dsh|DeepSeek Harness|dsh|dsh||dsh|dsh_home|skills|cordis.patch.yml|.dsh/skills|-",
+		"hermes|HermesAgent|||mcp_servers|common|hermes_home|skills|config.yaml|-|-",
 	}
 	if len(AgentSpecs) != len(want) {
 		t.Fatalf("清单条目数不符：got %d want %d", len(AgentSpecs), len(want))
@@ -135,13 +135,45 @@ func TestAgentSpecSnapshot(t *testing.T) {
 		if globalMcp == "" {
 			globalMcp = "-"
 		}
-		got := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s|%s",
+		projectSkill, projectMcp := "-", "-"
+		if spec.Project != nil {
+			if spec.Project.SkillDir != "" {
+				projectSkill = spec.Project.SkillDir
+			}
+			if spec.Project.McpConfigPath != "" {
+				projectMcp = spec.Project.McpConfigPath
+			}
+		}
+		got := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
 			spec.Key, spec.Label, string(spec.SourceApp), string(spec.ProviderApp),
 			spec.Mcp.Prefix, string(spec.Mcp.ConfigType),
 			spec.Global.Root.Name, spec.Global.SkillDir, globalMcp,
+			projectSkill, projectMcp,
 		)
 		if got != w {
 			t.Fatalf("清单快照漂移[%d]：\ngot  %s\nwant %s", i, got, w)
+		}
+	}
+}
+
+// 项目布局只允许写相对项目的清单路径；绝对路径或 `..` 会把“项目内快捷
+// 拼接”变成任意位置写入，违背它只是预设辅助的定位。
+func TestProjectLayoutsAreRelativeAndSafe(t *testing.T) {
+	for i := range AgentSpecs {
+		spec := &AgentSpecs[i]
+		if spec.Project == nil {
+			continue
+		}
+		for name, value := range map[string]string{
+			"skill_dir":       spec.Project.SkillDir,
+			"mcp_config_path": spec.Project.McpConfigPath,
+		} {
+			if value == "" {
+				continue
+			}
+			if filepath.IsAbs(value) || strings.HasPrefix(value, "/") || strings.Contains(value, "..") {
+				t.Fatalf("%s 的 project.%s 必须是安全相对路径：%q", spec.Key, name, value)
+			}
 		}
 	}
 }

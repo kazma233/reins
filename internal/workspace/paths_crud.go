@@ -510,6 +510,7 @@ func GetMcpFormatInfosInner() []McpFormatInfo {
 			ConfigType:     string(spec.Mcp.ConfigType),
 			Description:    writer.description(),
 			FormatExamples: examples,
+			PrefixRequired: writer.prefixRequired(),
 		})
 	}
 	return infos
@@ -571,22 +572,4 @@ func builtinMcpPathDefaultsMap(env *support.Environment) map[string]McpPathDefau
 		byName[item.Name] = item
 	}
 	return byName
-}
-
-// sseUnsupportedConfigPaths：声明「不接受 legacy SSE transport」的内置工具
-// 的配置文件（展示形态小写归一，兼容 Windows 大小写差异）。MCP 路径视图按
-// 配置文件一致判定 SSE 兼容性，不按条目名猜——散装化后自建别名路径也能
-// 命中（决策记录 2026-11-28-mcp-matrix-sync.md 第 3 条）。
-func sseUnsupportedConfigPaths(env *support.Environment) map[string]bool {
-	paths := make(map[string]bool)
-	for i := range agents.AgentSpecs {
-		spec := &agents.AgentSpecs[i]
-		if !spec.Mcp.SSEUnsupported || spec.Global.McpConfigPath == "" {
-			continue
-		}
-		if resolved, ok := spec.Global.Root.ResolvePath(env, spec.Global.McpConfigPath); ok {
-			paths[strings.ToLower(support.DisplayPath(resolved))] = true
-		}
-	}
-	return paths
 }

@@ -1064,6 +1064,99 @@ func TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths(t *testing.T) {
 	}
 }
 
+// 项目内路径不是分发目标：只是创建弹窗按清单项目布局拼出的预填值；不落
+// 配置、不建项目注册表。Hermes 没有项目布局，不出现。
+func TestProjectPathPresetsComposeFromProjectRoot(t *testing.T) {
+	_, dir := newTestStore(t, "project-path-presets")
+	root := filepath.Join(dir, "code", "my-app")
+
+	presets, err := GetProjectPathPresetsInner(root)
+	if err != nil {
+		t.Fatalf("GetProjectPathPresetsInner: %v", err)
+	}
+	if len(presets) != 7 {
+		t.Fatalf("应下发七个有项目布局的工具：%d", len(presets))
+	}
+	byKey := func(key string) *ProjectPathPreset {
+		for i := range presets {
+			if presets[i].AgentKey == key {
+				return &presets[i]
+			}
+		}
+		t.Fatalf("缺少 %s 的项目预设", key)
+		return nil
+	}
+
+	codex := byKey("codex")
+	if codex.SkillDir != filepath.Join(root, ".agents", "skills") {
+		t.Fatalf("codex skill_dir：%s", codex.SkillDir)
+	}
+	if codex.McpConfigPath != filepath.Join(root, ".codex", "config.toml") {
+		t.Fatalf("codex mcp_config_path：%s", codex.McpConfigPath)
+	}
+	if codex.SuggestedName != "my-app · Codex" {
+		t.Fatalf("建议名应按项目分组：%s", codex.SuggestedName)
+	}
+	if codex.McpConfigPrefix != "mcp_servers" || codex.McpConfigType != string(agents.McpConfigCommon) {
+		t.Fatalf("codex MCP 格式知识：%+v", codex)
+	}
+
+	if got := byKey("claude").McpConfigPath; got != filepath.Join(root, ".mcp.json") {
+		t.Fatalf("claude mcp_config_path：%s", got)
+	}
+	if got := byKey("opencode").McpConfigPath; got != filepath.Join(root, "opencode.json") {
+		t.Fatalf("opencode mcp_config_path：%s", got)
+	}
+	if got := byKey("zcode").McpConfigPath; got != filepath.Join(root, ".zcode", "config.json") {
+		t.Fatalf("zcode mcp_config_path：%s", got)
+	}
+	if got := byKey("grokbuild").McpConfigPath; got != filepath.Join(root, ".grok", "config.toml") {
+		t.Fatalf("grokbuild mcp_config_path：%s", got)
+	}
+	if got := byKey("pi").McpConfigPath; got != filepath.Join(root, ".pi", "mcp.json") {
+		t.Fatalf("pi mcp_config_path：%s", got)
+	}
+
+	dsh := byKey("dsh")
+	if dsh.SkillDir != filepath.Join(root, ".dsh", "skills") || dsh.McpConfigPath != "" {
+		t.Fatalf("dsh 应只有项目 skills：%+v", dsh)
+	}
+	for i := range presets {
+		if presets[i].AgentKey == "hermes" {
+			t.Fatal("Hermes 没有项目布局，不应下发")
+		}
+	}
+}
+
+func TestProjectPathPresetsRejectRelativeRoot(t *testing.T) {
+	for _, root := range []string{"", "relative/path"} {
+		if _, err := GetProjectPathPresetsInner(root); err == nil {
+			t.Fatalf("项目根目录 %q 应被拒绝", root)
+		}
+	}
+}
+
+func TestProjectPathPresetsExpandTildeRoot(t *testing.T) {
+	_, _ = newTestStore(t, "project-path-tilde")
+	home, ok := support.UserHomeDir()
+	if !ok {
+		t.Fatal("测试环境缺少 HOME")
+	}
+	presets, err := GetProjectPathPresetsInner("~/my-app")
+	if err != nil {
+		t.Fatalf("GetProjectPathPresetsInner: %v", err)
+	}
+	for i := range presets {
+		if presets[i].AgentKey == "codex" {
+			if want := filepath.Join(home, "my-app", ".agents", "skills"); presets[i].SkillDir != want {
+				t.Fatalf("~/ 项目根应展开到 HOME：got %q want %q", presets[i].SkillDir, want)
+			}
+			return
+		}
+	}
+	t.Fatal("缺少 codex 项目预设")
+}
+
 func TestMcpPathPresetsCarryFormatKnowledge(t *testing.T) {
 	_, dir := newTestStore(t, "mcp-presets")
 	piRoot := filepath.Join(dir, "pi-agent-dir")
@@ -1135,6 +1228,36 @@ func TestMcpPathViewCarriesMCPFormatDescriptionPerConfigType(t *testing.T) {
 		t.Fatalf("dsh：%s", mcpPathToView(path).MCPFormatDescription)
 	}
 
+}
+
+func TestMcpPathViewCarriesPrefixRequirement(t *testing.T) {
+	path := &ResolvedMcpPath{Name: "probe", ConfigPath: t.TempDir(), MCPConfigPrefix: "mcpServers", MCPConfigType: agents.McpConfigCommon}
+	if !mcpPathToView(path).PrefixRequired {
+		t.Fatal("common 应要求 configPrefix")
+	}
+
+	path.MCPConfigType = agents.McpConfigDsh
+	if mcpPathToView(path).PrefixRequired {
+		t.Fatal("dsh 不应要求 configPrefix")
+	}
+}
+
+func TestMcpFormatInfosCarryPrefixRequirement(t *testing.T) {
+	byType := map[string]McpFormatInfo{}
+	for _, info := range GetMcpFormatInfosInner() {
+		byType[info.ConfigType] = info
+	}
+	common, ok := byType[string(agents.McpConfigCommon)]
+	if !ok || !common.PrefixRequired {
+		t.Fatal("common 应要求 configPrefix")
+	}
+	dsh, ok := byType[string(agents.McpConfigDsh)]
+	if !ok {
+		t.Fatal("缺少 dsh 格式信息")
+	}
+	if dsh.PrefixRequired {
+		t.Fatal("dsh 不应要求 configPrefix")
+	}
 }
 
 // 编辑页展示的格式示例与 desired 条目构造函数的产物形状逐字锁定，
@@ -1277,6 +1400,7 @@ func TestMcpPathViewFlagsSSEUnsupportedByConfigFile(t *testing.T) {
 		caseVariant = "c" + caseVariant[1:]
 	}
 	otherConfig := filepath.Join(root, "other.json")
+	projectPiConfig := filepath.Join(root, "project", ".pi", "mcp.json")
 	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
   pi-named:
     config_path: %s
@@ -1284,10 +1408,13 @@ func TestMcpPathViewFlagsSSEUnsupportedByConfigFile(t *testing.T) {
   pi-case:
     config_path: %s
     config_prefix: mcpServers
+  pi-project:
+    config_path: %s
+    config_prefix: mcpServers
   unrelated:
     config_path: %s
     config_prefix: mcpServers
-`, piConfigPath, caseVariant, otherConfig))
+`, piConfigPath, caseVariant, projectPiConfig, otherConfig))
 
 	document, err := store.LoadDocument()
 	if err != nil {
@@ -1302,6 +1429,11 @@ func TestMcpPathViewFlagsSSEUnsupportedByConfigFile(t *testing.T) {
 	}
 	if !byName["pi-case"].SSEUnsupported {
 		t.Fatal("大小写不同的同一配置文件也应命中")
+	}
+	// 项目内快捷拼接出的 .pi/mcp.json 也必须命中，否则新入口会把 SSE
+	// server 写进 pi 明确拒连的配置。
+	if !byName["pi-project"].SSEUnsupported {
+		t.Fatal("项目级 pi mcp.json 也应标记 SSE 不兼容")
 	}
 	if byName["unrelated"].SSEUnsupported {
 		t.Fatal("其他配置文件不应被标记")
@@ -1833,6 +1965,15 @@ func TestDialogPortPowersFolderPickers(t *testing.T) {
 	home, _ := support.UserHomeDir()
 	if dialog.got.Directory != joinPath(home, "sub") {
 		t.Fatalf("初始目录应展开 ~：%+v", dialog.got)
+	}
+
+	// 项目根目录选择器与技能目录选择器共用同一端口。
+	selection, err = SelectProjectDirectoryInner(dialog, nil)
+	if err != nil {
+		t.Fatalf("select project: %v", err)
+	}
+	if selection == nil || selection.WorkspaceDir != filepath.Join(dir, "picked") {
+		t.Fatalf("project selection：%+v", selection)
 	}
 
 	// 用户取消 → nil, nil（端口契约：ok=false）。
