@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MCP_PATH_FORM,
   DEFAULT_SKILL_PATH_FORM,
+  buildMcpPathErrors,
   buildSkillSourcesBatchJson,
   formatMcpTransport,
+  uniquePathName,
 } from "./model";
 import { McpTransport, type SkillSourceConfigView } from "./types";
 
@@ -29,6 +31,59 @@ describe("DEFAULT_MCP_PATH_FORM", () => {
       configPrefix: "",
       errors: {},
     });
+  });
+});
+
+describe("buildMcpPathErrors", () => {
+  it("requires name, config path, and format in create mode", () => {
+    const errors = buildMcpPathErrors({ ...DEFAULT_MCP_PATH_FORM }, false);
+
+    expect(errors).toMatchObject({
+      name: "请填写条目名。",
+      configPath: "请填写 MCP 配置文件路径，或先选一个预设。",
+      configType: "请选择 MCP 配置格式。",
+    });
+  });
+
+  it("requires configPrefix only when the selected format declares it", () => {
+    const form = {
+      ...DEFAULT_MCP_PATH_FORM,
+      name: "project-mcp",
+      configPath: "/code/my-app/.mcp.json",
+      configType: "common",
+    };
+
+    expect(buildMcpPathErrors(form, true).configPrefix).toBe("请填写 configPrefix。");
+    expect(buildMcpPathErrors(form, false).configPrefix).toBeUndefined();
+  });
+
+  it("does not require configType when editing an existing path", () => {
+    const errors = buildMcpPathErrors(
+      {
+        ...DEFAULT_MCP_PATH_FORM,
+        originalName: "project-mcp",
+        name: "project-mcp",
+        configPath: "/code/my-app/.mcp.json",
+      },
+      false,
+    );
+
+    expect(errors).toEqual({});
+  });
+});
+
+describe("uniquePathName", () => {
+  it("keeps the suggested name when it is free", () => {
+    expect(uniquePathName("my-app · Claude Code", ["another"])).toBe("my-app · Claude Code");
+  });
+
+  it("appends the first free numeric suffix", () => {
+    expect(
+      uniquePathName("my-app · Claude Code", [
+        "my-app · Claude Code",
+        "my-app · Claude Code (2)",
+      ]),
+    ).toBe("my-app · Claude Code (3)");
   });
 });
 

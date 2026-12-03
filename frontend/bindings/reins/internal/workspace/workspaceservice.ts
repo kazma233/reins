@@ -118,6 +118,14 @@ export function GetMcpPathPresets(): $CancellablePromise<$models.McpPathPreset[]
 }
 
 /**
+ * GetProjectPathPresets 对齐 get_project_path_presets（2026-12-02 新增：
+ * 创建弹窗按项目根目录拼接项目内路径；不是项目级分发）。
+ */
+export function GetProjectPathPresets(projectDir: string): $CancellablePromise<$models.ProjectPathPreset[] | null> {
+    return $Call.ByID(4175173700, projectDir);
+}
+
+/**
  * GetSkillPathPresets 对齐 get_skill_path_presets。
  */
 export function GetSkillPathPresets(): $CancellablePromise<$models.SkillPathPreset[] | null> {
@@ -224,6 +232,14 @@ export function SelectLocalSkillSourceDirectory(sourcePath: string | null): $Can
  */
 export function SelectMcpPathConfigFile(currentPath: string | null): $CancellablePromise<$models.WorkspaceSelection | null> {
     return $Call.ByID(3838128585, currentPath);
+}
+
+/**
+ * SelectProjectDirectory 对齐 select_project_directory（2026-12-02 新增：
+ * 技能/MCP 路径创建弹窗的项目根目录选择器）。
+ */
+export function SelectProjectDirectory(currentPath: string | null): $CancellablePromise<$models.WorkspaceSelection | null> {
+    return $Call.ByID(3851483746, currentPath);
 }
 
 /**

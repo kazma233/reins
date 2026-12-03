@@ -51,6 +51,7 @@ function pathView(name: string, sseUnsupported = false): McpPathView {
     configPrefix: "mcpServers",
     mcpFormatDescription: "",
     mcpFormatExamples: [],
+    prefixRequired: true,
     sseUnsupported,
   };
 }

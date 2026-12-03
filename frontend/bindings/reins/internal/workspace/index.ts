@@ -32,6 +32,7 @@ export type {
     McpSyncPreview,
     McpSyncPreviewItem,
     McpSyncResult,
+    ProjectPathPreset,
     SkillBatchImportFile,
     SkillDirLinkView,
     SkillDiscoveryResultView,

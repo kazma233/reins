@@ -81,6 +81,12 @@ export interface McpFormatInfo {
     "configType": string;
     "description": string;
     "formatExamples": McpFormatExample[] | null;
+
+    /**
+     * PrefixRequired：该格式的 configPrefix 是否必填（dsh 按文件结构定位
+     * 条目，无前缀概念）。前端据此在提交前给出逐字段错误。
+     */
+    "prefixRequired": boolean;
 }
 
 /**
@@ -144,6 +150,12 @@ export interface McpPathView {
     "configPrefix": string;
     "mcpFormatDescription": string;
     "mcpFormatExamples": McpFormatExample[] | null;
+
+    /**
+     * PrefixRequired：存量条目对应格式的 configPrefix 是否必填；编辑弹窗
+     * 提交前据此逐字段校验。
+     */
+    "prefixRequired": boolean;
 
     /**
      * SSEUnsupported：该配置文件对应的工具不接受 legacy SSE transport；
@@ -242,6 +254,22 @@ export enum McpTransport {
     TransportHTTP = "http",
     TransportSSE = "sse",
 };
+
+/**
+ * ProjectPathPreset：选定项目根目录后，一个工具在项目内的预填值。只服务
+ * 技能路径/MCP 路径创建弹窗的快捷拼接；不落 config.yaml、不建立项目
+ * 注册表，也不参与寻址。SkillDir/McpConfigPath 为空串表示该工具没有对应
+ * 的项目级落点（如 dsh 无 MCP、hermes 无项目布局）。
+ */
+export interface ProjectPathPreset {
+    "agentKey": string;
+    "label": string;
+    "suggestedName": string;
+    "skillDir": string;
+    "mcpConfigPath": string;
+    "mcpConfigPrefix": string;
+    "mcpConfigType": string;
+}
 
 /**
  * SkillBatchImportFile：批量导入文件选择返回；内容由后端读出，前端不再

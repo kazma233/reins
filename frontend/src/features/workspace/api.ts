@@ -23,6 +23,7 @@ import type {
   SkillPathPreset,
   McpPathPreset,
   McpFormatInfo,
+  ProjectPathPreset,
   WorkspaceState,
 } from "./types";
 
@@ -76,6 +77,10 @@ export function getMcpFormatInfos(): Promise<McpFormatInfo[]> {
   return bindingsCall(WorkspaceService.GetMcpFormatInfos());
 }
 
+export function getProjectPathPresets(projectDir: string): Promise<ProjectPathPreset[]> {
+  return bindingsCall(WorkspaceService.GetProjectPathPresets(projectDir));
+}
+
 export function getWorkspaceState(): Promise<WorkspaceState> {
   return bindingsCall(WorkspaceService.GetWorkspaceState());
 }
@@ -102,6 +107,12 @@ export function selectMcpPathConfigFile(
   return bindingsCall(
     WorkspaceService.SelectMcpPathConfigFile(currentPath ?? null)
   );
+}
+
+export function selectProjectDirectory(
+  currentPath?: string
+): Promise<WorkspaceSelection | null> {
+  return bindingsCall(WorkspaceService.SelectProjectDirectory(currentPath ?? null));
 }
 
 export function discoverGitSkills(

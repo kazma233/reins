@@ -21,6 +21,7 @@ export type {
   McpSyncPreview,
   McpSyncPreviewItem,
   McpSyncResult,
+  ProjectPathPreset,
   SkillBatchImportFile,
   SkillDiscoveryResultView,
   SkillDirLinkView,
@@ -65,3 +66,11 @@ export type SkillDiscoveryResult = SkillDiscoveryResultView;
 export type WorkspaceTab = "skills" | "mcp";
 
 export type SkillSourceKind = "git" | "local";
+
+// 创建弹窗里项目内路径的 agent 选项：path 只用于 hover 预览，点击后由
+// 后端预填值回填表单。
+export type ProjectPathAgentOption = {
+  agentKey: string;
+  label: string;
+  path: string;
+};

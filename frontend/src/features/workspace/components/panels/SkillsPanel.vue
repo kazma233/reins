@@ -81,12 +81,17 @@ const {
 const {
   skillPathDialog,
   skillPathDeleteDialog,
+  skillPathProject,
+  skillPathProjectAgents,
+  skillPathProjectLoaded,
+  skillPathProjectActions,
   openSkillPathCreateDialog,
   openSkillPathEditDialog,
   closeSkillPathDialog,
   clearSkillPathFormError,
   loadSkillPathPresets,
   handleApplySkillPathPreset,
+  handleApplyProjectPathAgent,
   handlePickSkillPathDirectory,
   handleSubmitSkillPath,
   openSkillPathDeleteDialog,
@@ -335,12 +340,25 @@ const remoteSources = computed(() =>
       :presets="skillPathDialog.presets"
       :presets-loading="skillPathDialog.presetsLoading"
       :presets-error="skillPathDialog.presetsError"
+      :project-root="skillPathProject.projectRoot"
+      :project-agents="skillPathProjectAgents"
+      :project-loaded="skillPathProjectLoaded"
+      :project-loading="skillPathProject.loading"
+      :project-error="skillPathProject.error"
+      :project-root-error="skillPathProject.rootError"
       @close="closeSkillPathDialog"
       @confirm="handleSubmitSkillPath"
       @clear-field-error="clearSkillPathFormError"
       @apply-preset="handleApplySkillPathPreset"
       @retry-load-presets="loadSkillPathPresets"
       @pick-skill-directory="handlePickSkillPathDirectory"
+      @update:project-root="skillPathProject.projectRoot = $event"
+      @apply-project-path-agent="handleApplyProjectPathAgent"
+      @pick-project-root="skillPathProjectActions.pick"
+      @clear-project-root="skillPathProjectActions.clear"
+      @project-root-input="skillPathProjectActions.input"
+      @project-root-change="skillPathProjectActions.load"
+      @reload-project-presets="skillPathProjectActions.load"
     />
 
     <ConfirmDialog

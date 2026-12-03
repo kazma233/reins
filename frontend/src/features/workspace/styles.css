@@ -382,6 +382,169 @@
   gap: 8px;
 }
 
+/* 创建弹窗分区：快捷填充做成独立表面，手填字段另起一段，避免两排工具名
+   与表单字段混成一片。 */
+.manager-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.manager-form-section + .manager-form-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+
+.manager-form-section__header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+
+.manager-form-section__title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.manager-form-section__hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.manager-form-section__badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-soft);
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.manager-quickfill {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-soft);
+}
+
+.manager-quickfill__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.manager-quickfill__group + .manager-quickfill__group {
+  padding-top: 12px;
+  border-top: 1px solid var(--color-hairline);
+}
+
+.manager-quickfill__label {
+  color: var(--color-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* 预设是回填入口而不是弹窗主操作，用紧凑按钮让位给下方的路径字段 */
+.manager-quickfill .manager-preset-button {
+  min-height: var(--button-height-compact);
+  padding: 0 10px;
+  font-size: var(--button-font-size-compact);
+  font-weight: var(--button-font-weight);
+}
+
+/* 软底面板上的加载胶囊换成白底，边界才看得见 */
+.manager-quickfill .loading-pill {
+  background: var(--color-canvas);
+}
+
+/* 面板本身就是 surface-soft：按钮悬停若继续用同色会和面板融成一片 */
+@media (hover: hover) {
+  .manager-quickfill .manager-preset-button:hover:not(:disabled),
+  .manager-quickfill .manager-picker-row__actions .secondary-button:hover:not(:disabled) {
+    background: var(--color-surface-strong);
+  }
+}
+
+/* 项目根目录：输入框与按钮同一行，校验提示单独占一行，不参与按钮对齐 */
+.manager-project-root__row {
+  align-items: flex-start;
+}
+
+.manager-project-root__input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+/* 项目内路径的 agent 是“填入”动作，不是第二组全局预设：加号与独立
+   分组把点击后的行为差异画出来。按钮沿用控件圆角，pill 只留给状态徽标。 */
+.manager-project-agents {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manager-project-agents__label {
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+}
+
+.manager-project-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--button-height-compact);
+  padding: 0 10px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-button);
+  background: var(--color-canvas);
+  color: var(--color-body);
+  cursor: pointer;
+  font-size: var(--button-font-size-compact);
+  font-weight: var(--button-font-weight);
+  white-space: nowrap;
+}
+
+.manager-project-agent svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
+.manager-project-agent:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .manager-project-agent:hover:not(:disabled) {
+    border-color: var(--color-primary-line);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+  }
+}
+
 /* 卡片操作按钮区：无此基础规则时按钮间只有模板空白，视觉上贴在一起。
    不要把 .manager-picker-row 并进来：它的 align-items: center 会覆盖
    picker-row 基础规则的 flex-end，让行内按钮不再与输入框底部对齐。 */

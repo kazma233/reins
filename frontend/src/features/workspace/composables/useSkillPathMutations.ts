@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import {
   createSkillPath,
   deleteSkillPath,
@@ -12,8 +12,10 @@ import {
   type FieldErrors,
   type SkillPathDeleteDialogState,
   type SkillPathFormState,
+  uniquePathName,
 } from "../model";
 import type { SkillPathPreset, SkillPathView } from "../types";
+import { useProjectPathPresets } from "./useProjectPathPresets";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
@@ -30,6 +32,10 @@ function buildSkillPathErrors(form: SkillPathFormState): FieldErrors {
 
 export function useSkillPathMutations(workspace: WorkspaceStateContext) {
   const { runWorkspaceAction } = useWorkspaceAction(workspace);
+  const projectPaths = useProjectPathPresets("skill");
+  const existingSkillPathNames = computed(
+    () => workspace.configDocument.value?.config?.skillPaths?.map((path) => path.name) ?? [],
+  );
 
   const skillPathDialog = reactive<{
     open: boolean;
@@ -61,6 +67,7 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
   function openSkillPathCreateDialog(): Promise<void> {
     skillPathDialog.form = { ...DEFAULT_SKILL_PATH_FORM, errors: {} };
     skillPathDialog.error = null;
+    projectPaths.reset();
     skillPathDialog.open = true;
     return loadSkillPathPresets();
   }
@@ -80,6 +87,7 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
     skillPathDialog.open = false;
     skillPathDialog.error = null;
     skillPathDialog.form = { ...DEFAULT_SKILL_PATH_FORM, errors: {} };
+    projectPaths.reset();
   }
 
   function clearSkillPathFormError(field: string) {
@@ -116,6 +124,18 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
     Object.assign(skillPathDialog.form, {
       name: preset.name,
       dir: preset.dir,
+      errors: {},
+    });
+  }
+
+  // 项目内路径快捷拼接：预填值由后端按 AgentSpec.Project 拼接；名称按
+  // “项目 · 工具”生成，重名时只给表单一个可用默认值。
+  async function handleApplyProjectPathAgent(agentKey: string) {
+    const preset = await projectPaths.applyAgent(agentKey);
+    if (!preset || !preset.skillDir) return;
+    Object.assign(skillPathDialog.form, {
+      name: uniquePathName(preset.suggestedName, existingSkillPathNames.value),
+      dir: preset.skillDir,
       errors: {},
     });
   }
@@ -218,12 +238,17 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
   return {
     skillPathDialog,
     skillPathDeleteDialog,
+    skillPathProject: projectPaths.state,
+    skillPathProjectAgents: projectPaths.agents,
+    skillPathProjectLoaded: projectPaths.loaded,
+    skillPathProjectActions: projectPaths.actions,
     openSkillPathCreateDialog,
     openSkillPathEditDialog,
     closeSkillPathDialog,
     clearSkillPathFormError,
     loadSkillPathPresets,
     handleApplySkillPathPreset,
+    handleApplyProjectPathAgent,
     handlePickSkillPathDirectory,
     handleSubmitSkillPath,
     openSkillPathDeleteDialog,

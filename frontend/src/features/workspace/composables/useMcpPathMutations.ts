@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import {
   createMcpPath,
   deleteMcpPath,
@@ -10,33 +10,22 @@ import {
 } from "../api";
 import {
   DEFAULT_MCP_PATH_FORM,
-  type FieldErrors,
+  buildMcpPathErrors,
   type McpPathDeleteDialogState,
   type McpPathFormState,
+  uniquePathName,
 } from "../model";
 import type { McpFormatExample, McpFormatInfo, McpPathPreset, McpPathView } from "../types";
+import { useProjectPathPresets } from "./useProjectPathPresets";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
-function buildMcpPathErrors(form: McpPathFormState): FieldErrors {
-  const errors: FieldErrors = {};
-  if (!form.name.trim()) {
-    errors.name = "请填写条目名。";
-  }
-  if (!form.configPath.trim()) {
-    errors.configPath = "请填写 MCP 配置文件路径，或先选一个预设。";
-  }
-  // 创建模式必须选定格式（预设带入或手选）；更新模式保留存量值不传。
-  if (form.originalName === null && !form.configType.trim()) {
-    errors.configType = "请选择 MCP 配置格式。";
-  }
-  // configPrefix 与格式的成对校验由后端按实际格式执行
-  //（dsh/hermes 等格式允许空 prefix），错误信息直接展示在弹窗错误区。
-  return errors;
-}
-
 export function useMcpPathMutations(workspace: WorkspaceStateContext) {
   const { runWorkspaceAction } = useWorkspaceAction(workspace);
+  const projectPaths = useProjectPathPresets("mcp");
+  const existingMcpPathNames = computed(
+    () => workspace.configDocument.value?.config?.mcpPaths?.map((path) => path.name) ?? [],
+  );
 
   const mcpPathDialog = reactive<{
     open: boolean;
@@ -55,6 +44,8 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     // 编辑模式来自存量条目的视图。
     formatDescription: string | null;
     formatExamples: McpFormatExample[];
+    // 编辑模式由存量条目下发；创建模式从 formatInfos 取。
+    configPrefixRequired: boolean;
   }>({
     open: false,
     loading: false,
@@ -68,6 +59,7 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     formatInfosError: null,
     formatDescription: null,
     formatExamples: [],
+    configPrefixRequired: false,
   });
 
   const mcpPathDeleteDialog = reactive<McpPathDeleteDialogState>({
@@ -83,6 +75,8 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     mcpPathDialog.error = null;
     mcpPathDialog.formatDescription = null;
     mcpPathDialog.formatExamples = [];
+    mcpPathDialog.configPrefixRequired = false;
+    projectPaths.reset();
     mcpPathDialog.open = true;
     void loadMcpPathPresets();
     return loadMcpFormatInfos();
@@ -100,6 +94,7 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     mcpPathDialog.error = null;
     mcpPathDialog.formatDescription = path.mcpFormatDescription;
     mcpPathDialog.formatExamples = path.mcpFormatExamples ?? [];
+    mcpPathDialog.configPrefixRequired = path.prefixRequired;
     mcpPathDialog.open = true;
   }
 
@@ -108,7 +103,9 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     mcpPathDialog.error = null;
     mcpPathDialog.formatDescription = null;
     mcpPathDialog.formatExamples = [];
+    mcpPathDialog.configPrefixRequired = false;
     mcpPathDialog.form = { ...DEFAULT_MCP_PATH_FORM, errors: {} };
+    projectPaths.reset();
   }
 
   function clearMcpPathFormError(field: string) {
@@ -170,6 +167,22 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     mcpPathDialog.formatExamples = [];
   }
 
+  // 项目内路径快捷拼接：同时回填路径、格式与 configPrefix，避免用户再猜
+  // 项目级配置文件的方言；名称按“项目 · 工具”生成。
+  async function handleApplyProjectPathAgent(agentKey: string) {
+    const preset = await projectPaths.applyAgent(agentKey);
+    if (!preset || !preset.mcpConfigPath) return;
+    Object.assign(mcpPathDialog.form, {
+      name: uniquePathName(preset.suggestedName, existingMcpPathNames.value),
+      configPath: preset.mcpConfigPath,
+      configType: preset.mcpConfigType,
+      configPrefix: preset.mcpConfigPrefix,
+      errors: {},
+    });
+    mcpPathDialog.formatDescription = null;
+    mcpPathDialog.formatExamples = [];
+  }
+
   // 切换格式：只换格式知识，不动已填的路径；前缀仅在为空或还是别格式的
   // 约定值时跟随新格式回落（该格式的代表前缀 = 清单里首个该格式工具的
   // 约定值），用户手填的自定义前缀不会被覆盖。
@@ -206,7 +219,12 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
 
   async function handleSubmitMcpPath() {
     const form = mcpPathDialog.form;
-    const errors = buildMcpPathErrors(form);
+    const prefixRequired =
+      form.originalName !== null
+        ? mcpPathDialog.configPrefixRequired
+        : (mcpPathDialog.formatInfos.find((info) => info.configType === form.configType)
+            ?.prefixRequired ?? false);
+    const errors = buildMcpPathErrors(form, prefixRequired);
     form.errors = errors;
     if (Object.keys(errors).length > 0) {
       return;
@@ -283,6 +301,10 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
   return {
     mcpPathDialog,
     mcpPathDeleteDialog,
+    mcpPathProject: projectPaths.state,
+    mcpPathProjectAgents: projectPaths.agents,
+    mcpPathProjectLoaded: projectPaths.loaded,
+    mcpPathProjectActions: projectPaths.actions,
     openMcpPathCreateDialog,
     openMcpPathEditDialog,
     closeMcpPathDialog,
@@ -290,6 +312,7 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     loadMcpPathPresets,
     loadMcpFormatInfos,
     handleApplyMcpPathPreset,
+    handleApplyProjectPathAgent,
     handleSelectMcpPathConfigType,
     handlePickMcpPathConfigFile,
     handleSubmitMcpPath,

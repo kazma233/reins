@@ -63,6 +63,10 @@ const {
 const {
   mcpPathDialog,
   mcpPathDeleteDialog,
+  mcpPathProject,
+  mcpPathProjectAgents,
+  mcpPathProjectLoaded,
+  mcpPathProjectActions,
   openMcpPathCreateDialog,
   openMcpPathEditDialog,
   closeMcpPathDialog,
@@ -70,6 +74,7 @@ const {
   loadMcpPathPresets,
   loadMcpFormatInfos,
   handleApplyMcpPathPreset,
+  handleApplyProjectPathAgent,
   handleSelectMcpPathConfigType,
   handlePickMcpPathConfigFile,
   handleSubmitMcpPath,
@@ -341,6 +346,12 @@ const confirmRemoveItems = computed(() =>
     :format-infos-error="mcpPathDialog.formatInfosError"
     :format-description="mcpPathDialog.formatDescription"
     :format-examples="mcpPathDialog.formatExamples"
+    :project-root="mcpPathProject.projectRoot"
+    :project-agents="mcpPathProjectAgents"
+    :project-loaded="mcpPathProjectLoaded"
+    :project-loading="mcpPathProject.loading"
+    :project-error="mcpPathProject.error"
+    :project-root-error="mcpPathProject.rootError"
     @close="closeMcpPathDialog"
     @confirm="handleSubmitMcpPath"
     @clear-field-error="clearMcpPathFormError"
@@ -349,6 +360,13 @@ const confirmRemoveItems = computed(() =>
     @retry-load-presets="loadMcpPathPresets"
     @retry-load-format-infos="loadMcpFormatInfos"
     @pick-config-file="handlePickMcpPathConfigFile"
+    @update:project-root="mcpPathProject.projectRoot = $event"
+    @apply-project-path-agent="handleApplyProjectPathAgent"
+    @pick-project-root="mcpPathProjectActions.pick"
+    @clear-project-root="mcpPathProjectActions.clear"
+    @project-root-input="mcpPathProjectActions.input"
+    @project-root-change="mcpPathProjectActions.load"
+    @reload-project-presets="mcpPathProjectActions.load"
   />
 
   <ConfirmDialog

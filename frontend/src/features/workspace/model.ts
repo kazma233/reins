@@ -99,6 +99,29 @@ export type McpPathFormState = {
 
 export type FieldErrors = Partial<Record<string, string>>;
 
+// MCP 路径表单的逐字段校验：configPrefix 是否必填由后端按格式下发的
+// prefixRequired 决定，前端不另存一份格式规则。
+export function buildMcpPathErrors(
+  form: McpPathFormState,
+  prefixRequired: boolean,
+): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!form.name.trim()) {
+    errors.name = "请填写条目名。";
+  }
+  if (!form.configPath.trim()) {
+    errors.configPath = "请填写 MCP 配置文件路径，或先选一个预设。";
+  }
+  // 创建模式必须选定格式（预设带入或手选）；更新模式保留存量值不传。
+  if (form.originalName === null && !form.configType.trim()) {
+    errors.configType = "请选择 MCP 配置格式。";
+  }
+  if (prefixRequired && !form.configPrefix.trim()) {
+    errors.configPrefix = "请填写 configPrefix。";
+  }
+  return errors;
+}
+
 export type McpDeleteDialogState = {
   open: boolean;
   loading: boolean;
@@ -217,6 +240,20 @@ export const DEFAULT_MCP_PATH_FORM: McpPathFormState = {
   configPrefix: "",
   errors: {},
 };
+
+// 项目内路径的默认名按“项目 · 工具”分组；同名条目已存在时追加序号。
+// 只做表单预填，最终仍按后端“同组唯一”校验。
+export function uniquePathName(base: string, existingNames: readonly string[]): string {
+  const name = base.trim();
+  if (!name) return "";
+  const used = new Set(existingNames.map((item) => item.trim()));
+  if (!used.has(name)) return name;
+  let index = 2;
+  while (used.has(`${name} (${index})`)) {
+    index += 1;
+  }
+  return `${name} (${index})`;
+}
 
 // transport 的展示名（MCP 卡片与 MCP 路径弹窗共用）。
 export function formatMcpTransport(transport: McpTransport): string {
