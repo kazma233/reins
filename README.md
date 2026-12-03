@@ -32,9 +32,10 @@
 ### 配置与分发
 
 - 集中管理 Skills 和 MCP 配置
-- 管理多个 target，内置 `codex` / `claude` / `opencode` / `zcode` / `pi` / `grokbuild` / `dsh` 七种 preset，另支持项目级 target
+- 管理多个 target，内置 `codex` / `claude` / `opencode` / `zcode` / `pi` / `grokbuild` / `dsh` 七种 preset
 - 从本地目录或 Git 仓库导入 Skills（Git 支持批量导入），并同步到选定的 target
 - 预览并写入 MCP 配置，检查其在各 target 上的安装状态；Pi（≥0.99）的 MCP 写 `~/.pi/agent/mcp.json` 顶层 `mcpServers`，legacy SSE transport 不受支持（分发界面置灰）
+- 新增技能路径或 MCP 路径时可先选项目根目录，再点工具名按项目内固定布局拼接完整路径；手填、原生目录/文件选择器与全局预设都保留
 
 ### 模型配置
 
