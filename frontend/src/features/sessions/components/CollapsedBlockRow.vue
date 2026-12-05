@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { CollapsedBlockItem } from "../timeline-group";
-import { useConversationCollapse } from "../composables/useConversationCollapse";
+import { useProcessRowExpand } from "../composables/useProcessRowExpand";
 import MessageBlockContent from "./MessageBlockContent.vue";
 
 type CollapsedBlockRowProps = {
   item: CollapsedBlockItem;
-  // 只看对话开启时收起成一行；开启后仍可单独点开这条思考/杂项块
-  conversationOnly: boolean;
 };
 
 const props = defineProps<CollapsedBlockRowProps>();
 
-const { expanded, toggle } = useConversationCollapse(() => props.conversationOnly);
+const { expanded, toggle } = useProcessRowExpand();
 const preview = computed(() => {
   const firstLine = props.item.text.split("\n").find((part) => part.trim()) ?? "";
   return firstLine.trim().slice(0, 60);
@@ -36,7 +34,7 @@ const preview = computed(() => {
         :content-text="item.text"
         :kind="'text'"
       />
-      <pre v-else class="flow-thinking-pre">{{ item.text }}</pre>
+      <pre v-else class="flow-thinking-pre">{{ item.bodyText ?? item.text }}</pre>
     </div>
   </div>
 </template>

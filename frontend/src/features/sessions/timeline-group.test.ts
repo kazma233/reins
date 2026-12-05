@@ -415,7 +415,7 @@ describe("buildTimelineItems", () => {
       message("s1", "system", [
         {
           kind: "system_prompt",
-          text: "3 段：cwd、preamble、rules\n\n## preamble\nYou are an expert coding assistant.",
+          text: "共 3 部分：工作目录、开场白、规则\n\n## preamble\nYou are an expert coding assistant.",
           toolName: null,
           toolCallId: null,
           payload: null
@@ -428,7 +428,30 @@ describe("buildTimelineItems", () => {
       { kind: "collapsed-block" }
     >;
     expect(collapsed.label).toBe("系统提示");
+    // 收起行摘要取首行「共 3 部分：…」，展开正文不再重复这一行
+    expect(collapsed.bodyText).toBe("## preamble\nYou are an expert coding assistant.");
     expect(itemSearchText(collapsed)).toContain("expert coding assistant");
+  });
+
+  it("keeps pi system prompt body intact when it has no summary line", () => {
+    const items = buildTimelineItems([
+      message("s2", "system", [
+        {
+          kind: "system_prompt",
+          text: "## 本次加入的工具\n- webfetch: 抓取网页",
+          toolName: null,
+          toolCallId: null,
+          payload: null
+        }
+      ])
+    ]);
+
+    const collapsed = findItems(items, "collapsed-block")[0] as Extract<
+      TimelineItem,
+      { kind: "collapsed-block" }
+    >;
+    // 没有 sections 的报文没有摘要行，首行就是 ## 段落标题，不裁
+    expect(collapsed.bodyText).toBeUndefined();
   });
 
   it("labels claude local command blocks in Chinese", () => {
@@ -472,12 +495,12 @@ describe("buildTimelineItems", () => {
 });
 
 describe("groupProcessItems", () => {
-  function tool(key: string): TimelineItem {
+  function tool(key: string, toolName = "tool"): TimelineItem {
     return {
       kind: "tool",
       key,
-      toolName: "bash",
-      label: "运行命令",
+      toolName,
+      label: toolName,
       summary: "ls",
       detailText: null,
       status: "ok"
@@ -486,6 +509,14 @@ describe("groupProcessItems", () => {
 
   function thinking(key: string): TimelineItem {
     return { kind: "collapsed-block", key, text: "先看目录", label: "思考", markdown: true };
+  }
+
+  function miscBlock(key: string): TimelineItem {
+    return { kind: "collapsed-block", key, text: "杂项", label: "上下文", markdown: false };
+  }
+
+  function errorRow(key: string): TimelineItem {
+    return { kind: "message-error", key, text: "aborted", detailText: "stopReason=error" };
   }
 
   function text(key: string, role: "user" | "assistant"): TimelineItem {
@@ -498,7 +529,7 @@ describe("groupProcessItems", () => {
     };
   }
 
-  it("连续过程行合并成一组,孤立的单条过程也收进组", () => {
+  it("连续多条过程合并成一组,单条过程保持裸行", () => {
     const items = groupProcessItems([
       text("t1", "user"),
       tool("a"),
@@ -508,20 +539,18 @@ describe("groupProcessItems", () => {
       tool("d")
     ]);
 
-    // 开启只看对话后时间线里不再出现裸过程行:信息都在组行里。
+    // 单条(d)不包组——包装只是多一次"展开看这一条"的点击;连续多条(a,b,c)才收组。
     expect(items.map((item) => item.kind)).toEqual([
       "text",
       "process-group",
       "text",
-      "process-group"
+      "tool"
     ]);
     const group = items[1] as Extract<TimelineItem, { kind: "process-group" }>;
     expect(group.key).toBe("a:process");
     expect(group.items.map((item) => item.key)).toEqual(["a", "b", "c"]);
 
-    const lone = items[3] as Extract<TimelineItem, { kind: "process-group" }>;
-    expect(lone.key).toBe("d:process");
-    expect(lone.items.map((item) => item.key)).toEqual(["d"]);
+    expect(items[3].key).toBe("d");
   });
 
   it("对话、图片与子代理入口都是分组边界", () => {
@@ -537,17 +566,15 @@ describe("groupProcessItems", () => {
 
     const items = groupProcessItems([tool("a"), image, tool("b"), subagent, tool("c")]);
 
-    // 图片与子代理入口把过程切成三段,每段各自成组,顺序不变。
+    // 图片与子代理入口把过程切成三段,各段只有单条时保持裸行,顺序不变。
     expect(items.map((item) => item.kind)).toEqual([
-      "process-group",
+      "tool",
       "image",
-      "process-group",
+      "tool",
       "subagent",
-      "process-group"
+      "tool"
     ]);
-    expect(
-      items.map((item) => (item.kind === "process-group" ? item.items[0].key : item.key))
-    ).toEqual(["a", "img", "b", "sa", "c"]);
+    expect(items.map((item) => item.key)).toEqual(["a", "img", "b", "sa", "c"]);
   });
 
   it("没有过程行时序列不变", () => {
@@ -555,10 +582,21 @@ describe("groupProcessItems", () => {
     expect(items.map((item) => item.key)).toEqual(["t1", "t2"]);
   });
 
-  it("摘要只列出现过的类别", () => {
+  it("摘要按类别报数,只列出现过的类别", () => {
+    expect(
+      processGroupSummary([
+        tool("a", "edit"),
+        tool("b", "write"),
+        tool("c", "read"),
+        tool("d", "grep"),
+        tool("e", "bash"),
+        miscBlock("f"),
+        errorRow("g")
+      ])
+    ).toBe("修改 2 · 查询 2 · 命令 1 · 其他 1 · 错误 1");
     expect(processGroupSummary([tool("a"), tool("b"), thinking("c")])).toBe(
-      "3 项（思考 1 · 工具 2）"
+      "工具调用 2 · 思考 1"
     );
-    expect(processGroupSummary([tool("a")])).toBe("1 项（工具 1）");
+    expect(processGroupSummary([tool("a")])).toBe("工具调用 1");
   });
 });

@@ -84,6 +84,9 @@ export type CollapsedBlockItem = {
   label: string;
   // 思考类内容用 markdown 渲染，杂项块按原文展示
   markdown: boolean;
+  // 展开正文；缺省回退 text。收起行摘要取 text 首行，来源自己拼了摘要行的
+  // 块（Pi system_prompt 的「共 N 部分：…」）用它去掉正文里的重复首行
+  bodyText?: string;
 };
 
 // 消息没有正文、只有来源给的错误（如 Pi 的 stopReason=error）：错误文案直接
@@ -113,9 +116,8 @@ export type TextItem = {
   blocks: ContentBlock[];
 };
 
-// 「只看对话」把连续的思考/工具/错误过程行收成一组：主时间线上只留一行摘要，
-// 点开后仍是原来那些单条过程行（每条仍可单独展开）。过程行本身默认就是收起
-// 状态，不分组的话这个模式没有任何可见效果。
+// 连续的过程行（思考/工具/错误）默认收成一组：主时间线上只留一行摘要，
+// 点开后仍是原来那些单条过程行（每条仍可单独展开）。
 export type ProcessGroupItem = {
   kind: "process-group";
   key: string;
@@ -132,7 +134,7 @@ export type TimelineItem =
   | ImageItem
   | ProcessGroupItem;
 
-// 「只看对话」管辖的过程行:思考/杂项块、工具调用、错误报文。
+// 收进过程组的过程行:思考/杂项块、工具调用、错误报文。
 // 文本(对话)、图片(用户附件)、子代理入口不在其中——子代理行本身就是一行入口,
 // 收进组里只会多一层点击。
 export function isProcessItem(item: TimelineItem): boolean {
@@ -144,14 +146,16 @@ export function isProcessItem(item: TimelineItem): boolean {
 }
 
 // 连续过程行合并成一组,组的 key 取首项(同一批过程在多次渲染间保持一致)。
-// 单条过程也收进组:这个模式的承诺就是"只看对话",留下裸过程行会让结果与叫法
-// 不符;组行仍可点开,信息与操作都不少。
+// 单条过程保持裸行:把它包进组只会多一次"展开看这一条"的点击,折叠的价值
+// 在于把一长条收成一行,单条没有这个量。
 export function groupProcessItems(items: TimelineItem[]): TimelineItem[] {
   const grouped: TimelineItem[] = [];
   let run: TimelineItem[] = [];
 
   const flushRun = () => {
-    if (run.length > 0) {
+    if (run.length === 1) {
+      grouped.push(run[0]);
+    } else if (run.length > 0) {
       grouped.push({ kind: "process-group", key: `${run[0].key}:process`, items: run });
     }
     run = [];
@@ -170,30 +174,74 @@ export function groupProcessItems(items: TimelineItem[]): TimelineItem[] {
   return grouped;
 }
 
-// 组行摘要:各过程类别的条数,只列出现过的类别(顺序固定,便于比较)。
-export function processGroupSummary(items: TimelineItem[]): string {
-  const counts = { tool: 0, thinking: 0, error: 0 };
-  for (const item of items) {
-    if (item.kind === "tool") {
-      counts.tool += 1;
-    } else if (item.kind === "collapsed-block") {
-      counts.thinking += 1;
-    } else if (item.kind === "message-error") {
-      counts.error += 1;
+// 工具调用的粗分类:组摘要按类别报数(修改/查询/命令),归类不住的都算
+// 一般工具调用。粒度刻意粗——摘要的职责是报量,明细展开后逐条可见,
+// 与 TOOL_VERBS 的行级动词各管一层。
+const TOOL_SUMMARY_CATEGORIES: Array<[RegExp, string]> = [
+  [/^(edit|write|apply|str_replace|save)$/i, "修改"],
+  [
+    /^(read|view|cat|grep|search|rg|find|ls|list|glob|tree|web|websearch|search_web|fetch|browser)$/i,
+    "查询"
+  ],
+  [/^(bash|shell|terminal|exec|command)$/i, "命令"]
+];
+
+function toolSummaryCategory(toolName: string): string {
+  for (const [pattern, category] of TOOL_SUMMARY_CATEGORIES) {
+    if (pattern.test(toolName)) {
+      return category;
     }
   }
+  return "工具调用";
+}
 
-  const parts = [
-    counts.thinking > 0 ? `思考 ${counts.thinking}` : null,
-    counts.tool > 0 ? `工具 ${counts.tool}` : null,
-    counts.error > 0 ? `错误 ${counts.error}` : null
-  ].filter((part): part is string => part !== null);
+// 组行摘要:各类别的条数,只列出现过的类别(顺序固定,便于比较)。
+// 工具调用先按粗分类细分,归类不住的以"工具调用"兜底;思考/其他/错误随后。
+export function processGroupSummary(items: TimelineItem[]): string {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const label = summaryLabelOf(item);
+    if (label === null) {
+      continue;
+    }
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
 
-  return `${items.length} 项（${parts.join(" · ")}）`;
+  const order = ["修改", "查询", "命令", "工具调用", "思考", "其他", "错误"];
+  return order
+    .filter((label) => counts.has(label))
+    .map((label) => `${label} ${counts.get(label)}`)
+    .join(" · ");
+}
+
+function summaryLabelOf(item: TimelineItem): string | null {
+  switch (item.kind) {
+    case "tool":
+      return toolSummaryCategory(item.toolName);
+    case "collapsed-block":
+      // 思考块与杂项块（上下文/命令输出/未识别块…）分开报,杂项统一记"其他"
+      return item.label === "思考" ? "思考" : "其他";
+    case "message-error":
+      return "错误";
+    default:
+      return null;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+// system_prompt 的正文首行是「共 N 部分：段名列表」摘要（reins 读取器拼的展
+// 示行），收起行已经展示过，展开正文从摘要行之后开始（节与节以空行相连，前导
+// 空行一并去掉）。只在确有摘要行时裁——只增删了工具的报文没有 sections，
+// 首行直接是 ## 段落标题，原样保留。
+function collapsedBodyText(kind: string, text: string): string | undefined {
+  if (kind !== "system_prompt" || text.startsWith("##") || !text.includes("\n")) {
+    return undefined;
+  }
+  const body = text.slice(text.indexOf("\n") + 1).replace(/^\n+/, "");
+  return body.length > 0 ? body : undefined;
 }
 
 function stringifyValue(value: unknown): string | null {
@@ -556,7 +604,8 @@ function processMessage(
         key: `${message.id}:${blockIndex}`,
         text,
         label: COLLAPSED_BLOCK_LABELS[block.kind] ?? block.kind,
-        markdown: false
+        markdown: false,
+        bodyText: collapsedBodyText(block.kind, text)
       });
     }
   });

@@ -20,6 +20,12 @@ type EventTimelineProps = {
 };
 
 defineProps<EventTimelineProps>();
+
+// 错误/中断类事件(各来源 kind 命名不一,error/abort 子串兜全)用危险色 pill,
+// 其余类型保持中性灰
+function eventKindClass(kind: string): string {
+  return joinClasses("event-kind", /error|abort/i.test(kind) && "event-kind--danger");
+}
 </script>
 
 <template>
@@ -51,7 +57,7 @@ defineProps<EventTimelineProps>();
       "
     >
       <header class="event-card-header">
-        <span class="event-kind">{{ event.event.kind }}</span>
+        <span :class="eventKindClass(event.event.kind)">{{ event.event.kind }}</span>
         <small>{{ formatTimestamp(event.event.timestamp) }}</small>
         <div
           v-if="

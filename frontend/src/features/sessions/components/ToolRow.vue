@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import type { ToolRowItem } from "../timeline-group";
-import { useConversationCollapse } from "../composables/useConversationCollapse";
+import { useProcessRowExpand } from "../composables/useProcessRowExpand";
 
 type ToolRowProps = {
   item: ToolRowItem;
-  // 只看对话开启时收起成一行；开启后仍可单独点开这条过程
-  conversationOnly: boolean;
 };
 
-const props = defineProps<ToolRowProps>();
+defineProps<ToolRowProps>();
 
-const { expanded, toggle } = useConversationCollapse(() => props.conversationOnly);
+const { expanded, toggle } = useProcessRowExpand();
 
 // tag 文案是"这次调用做了什么"（运行命令 / 已读取…），状态由 tag 颜色表达
 // （绿=成功、红=失败、黄=无结果）。

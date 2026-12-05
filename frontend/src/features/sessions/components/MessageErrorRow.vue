@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import type { MessageErrorItem } from "../timeline-group";
-import { useConversationCollapse } from "../composables/useConversationCollapse";
+import { useProcessRowExpand } from "../composables/useProcessRowExpand";
 
 // 消息没有正文只有错误：错误文案常显，原始报文按需展开（排查时仍需看
 // provider / model / stopReason 等字段）。
 type MessageErrorRowProps = {
   item: MessageErrorItem;
-  // 只看对话开启时收起成一行；开启后仍可单独点开这条错误报文
-  conversationOnly: boolean;
 };
 
-const props = defineProps<MessageErrorRowProps>();
+defineProps<MessageErrorRowProps>();
 
-const { expanded, toggle } = useConversationCollapse(() => props.conversationOnly);
+const { expanded, toggle } = useProcessRowExpand();
 </script>
 
 <template>

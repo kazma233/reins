@@ -16,6 +16,12 @@
   background: transparent;
 }
 
+/* 末节的底边线悬在页面结尾没有任何分隔对象,去掉收尾 */
+.detail-section:last-of-type {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .detail-header,
 .section-row {
   display: flex;
@@ -45,12 +51,13 @@
 }
 
 .detail-header h2 {
-  /* 同上:标题不按字符数截断,只挡极端长的粘贴内容;全文在 tooltip */
+  /* 详情页与列表页同属页面级视图,标题用页面级字号(2xl),与列表页头同档。
+     行数上限只为挡住极端长的粘贴标题(全文在列表条目与 tooltip 上) */
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-2xl);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -155,13 +162,13 @@
   gap: 4px;
 }
 
-/* 筛选输入框内联在消息/事件标签后，撑满剩余空间，高度与标签齐平。
+/* 筛选输入框内联在消息/事件标签后，撑满剩余空间，高度与标签齐平(32 档)。
    聚焦环用 box-shadow 而非 outline：该输入是 flex 子项 + sticky 容器结构，
    WebKit 对 search 输入框的 outline 绘制在这种结构下不可靠。 */
 .timeline-search-input {
   flex: 1 1 200px;
   min-width: 0;
-  min-height: var(--control-height);
+  min-height: var(--tab-height);
   padding: 0 10px;
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-control);
@@ -179,46 +186,6 @@
   outline: none;
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--color-focus-ring);
-}
-
-.timeline-toggle-control {
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-
-/* 「只看对话」:勾选框而不是标签页——它不切换视图,只是把过程行收进组行。
-   原生 checkbox 承载勾选语义与无障碍名称,样式沿用工具栏的控件语言。 */
-.conversation-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--tab-height);
-  padding: 0 12px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-button);
-  background: var(--color-canvas);
-  color: var(--color-body);
-  font-size: var(--button-font-size);
-  white-space: nowrap;
-  cursor: pointer;
-  font-weight: var(--button-font-weight);
-}
-
-@media (hover: hover) {
-  .conversation-toggle:hover {
-    background: var(--color-surface-soft);
-  }
-}
-
-.conversation-toggle.active {
-  border-color: var(--color-primary-line);
-  background: var(--color-primary-tint);
-  color: var(--color-primary);
-}
-
-.conversation-toggle input {
-  margin: 0;
-  accent-color: var(--color-primary);
 }
 
 .agent-tab-group {
@@ -498,16 +465,23 @@
   margin-left: auto;
 }
 
+/* raw 页事件类型 pill:类型是中性信息,默认灰(与行首 tag 同语义);
+   错误/中断类事件用危险色。主色留给动作与选中态,避免整页蓝 pill 喧宾夺主。 */
 .event-kind {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-sm);
-  background: var(--color-primary-tint);
-  color: var(--color-primary);
+  background: var(--color-surface-strong);
+  color: var(--color-muted);
   font-size: var(--font-size-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.event-kind--danger {
+  background: var(--color-danger-tint);
+  color: var(--color-danger);
 }
 
 .event-summary {
@@ -524,6 +498,7 @@
   font-size: var(--font-size-sm);
   max-height: 200px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 
@@ -558,6 +533,15 @@
   overflow: visible;
 }
 
+/* 用户气泡是一轮对话的起点:比轮内间距多留一档, turn 边界读得出来 */
+.flow > .flow-user {
+  margin-top: 6px;
+}
+
+.flow > .flow-user:first-child {
+  margin-top: 0;
+}
+
 .flow-user {
   align-self: flex-end;
   max-width: min(85%, 720px);
@@ -577,7 +561,7 @@
   padding: 2px 4px;
 }
 
-/* 只看对话下的过程组:一行摘要,展开后逐条过程,左侧竖线标出从属关系 */
+/* 过程组展开区:一行摘要,展开后逐条过程,左侧竖线标出从属关系 */
 .flow-process-group__body {
   display: flex;
   flex-direction: column;
@@ -587,24 +571,13 @@
   border-left: 2px solid var(--color-hairline);
 }
 
-/* 组行摘要沿用过程行的外观,靠行首 tag 区分 */
+/* 组行摘要用描边区分于叶子过程行:时间线里"容器"带边框(与错误条、子代理
+   入口同一语言),叶子行无边框靠底色——叶子行悬停变成的底色不会和组行混淆 */
 .flow-tool-row.process-group {
-  background: var(--color-surface-strong);
-}
-
-/* 消息级模型标签:挂在输入与输出首段文本的顶部,过程行不挂;同一消息被过程行
-   切成多段时只出现一次。用户标签收在气泡内右上,不飘到对面像挂在别人身上。 */
-.flow-model {
-  align-self: flex-start;
-  color: var(--color-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.flow-user .flow-model {
-  align-self: flex-end;
-  color: var(--color-primary);
+  /* 叶子行 padding 5px + 无边框,这里 4px + 1px 边框,行高对齐 */
+  padding: 4px 9px;
+  border: 1px solid var(--color-hairline-soft);
+  background: var(--color-surface-soft);
 }
 
 .flow-tool-row {
@@ -716,6 +689,7 @@
   font-size: var(--font-size-sm);
   max-height: 320px;
   overflow: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -867,6 +841,7 @@
   margin: 0 0 8px;
   max-height: 160px;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: var(--color-danger);

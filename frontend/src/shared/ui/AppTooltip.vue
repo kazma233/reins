@@ -8,13 +8,15 @@ type AppTooltipProps = {
   tip: string;
   // 卡片 / 弹窗设了 overflow: hidden，就地渲染的气泡会被裁掉，
   // 因此气泡统一 Teleport 到 body 并用 fixed 定位。
+  // 默认朝上：阅读视线在触发元素上方时气泡不挡下一行内容；上方空间不够时
+  // computeTooltipOffset 自动翻到下方，再不行钳制在视口内。
   placement?: "bottom" | "top";
   // 靠右侧的触发元素用 end：气泡右边界对齐触发元素，向左展开
   align?: "start" | "end";
 };
 
 const props = withDefaults(defineProps<AppTooltipProps>(), {
-  placement: "bottom",
+  placement: "top",
   align: "start",
 });
 

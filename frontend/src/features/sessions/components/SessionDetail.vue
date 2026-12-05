@@ -55,9 +55,6 @@ const scrollContainer = inject<Ref<HTMLElement | null>>(
 const timelineTab = ref<"messages" | "events">("messages");
 const timelineFilter = ref("");
 const deferredTimelineFilter = refDebounced(timelineFilter, 300);
-// 只看对话:把连续的过程行(思考/工具/错误)收成一行摘要,点开仍是原有的过程行。
-// 过程行默认本就收起,不分组的话这个开关没有任何可见效果。
-const conversationOnly = ref(false);
 
 // 同 SessionList:模式切换后回到这条会话,阅读位置还在。
 useKeepAliveScroll("sessions-detail", () => scrollContainer.value);
@@ -118,10 +115,10 @@ const visibleItems = computed(() => {
   return list;
 });
 
-// 渲染用序列：「只看对话」把连续的过程行收成组；筛选时不分组，命中项必须直接
-// 可见。标签计数仍用未分组的 visibleItems，否则分组会把"已显示 N 条消息"改小。
+// 渲染用序列：连续过程行默认收成组；筛选时不分组，命中项必须直接可见。
+// 标签计数仍用未分组的 visibleItems，否则分组会把"已显示 N 条消息"改小。
 const displayItems = computed(() =>
-  conversationOnly.value && normalizedTimelineFilter.value.length === 0
+  normalizedTimelineFilter.value.length === 0
     ? groupProcessItems(visibleItems.value)
     : visibleItems.value
 );
@@ -376,22 +373,6 @@ const timelineFilterPlaceholder = computed(() =>
             :placeholder="timelineFilterPlaceholder"
             type="search"
           />
-          <!-- 勾选开关而不是标签页:它不切换视图,只是把过程行收进组行。
-               只属于消息页,raw 页没有过程行可收,放在那里会点了没反应。 -->
-          <label
-            v-if="timelineTab === 'messages'"
-            :class="
-              `timeline-toggle-control conversation-toggle${conversationOnly ? ' active' : ''}`
-            "
-            :title="
-              conversationOnly
-                ? '取消只看对话，恢复逐条过程行'
-                : '只看对话：把思考与工具过程收成一行摘要，点开仍可逐条查看'
-            "
-          >
-            <input v-model="conversationOnly" type="checkbox" />
-            <span>只看对话</span>
-          </label>
         </div>
         <div v-if="agentOptions.length > 0" class="agent-tab-group">
           <button
@@ -409,7 +390,6 @@ const timelineFilterPlaceholder = computed(() =>
       <MessageTimeline
         v-if="timelineTab === 'messages'"
         :active-detail="overview"
-        :conversation-only="conversationOnly"
         :empty-text="emptyVisibleMessageText"
         :items="displayItems"
         :message-error="messageError"
