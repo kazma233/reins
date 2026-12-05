@@ -205,8 +205,15 @@ commit 与当时 latest tag。
   `packages/core/src/session/sql.ts`);`session_message.data` 是 JSON,
   assistant 消息带 `tokens: {input, output, reasoning, cache:{read, write}}`
   (`packages/schema/src/session-message.ts`、`token-usage.ts`)——reins 的
-  usage SQL 直接对这几个路径 `json_extract`。迁移文件约 60 个
-  (`packages/core/src/database/migration/*`),**字段漂移先查迁移链**。
+  usage SQL 直接对这几个路径 `json_extract`。assistant 内容块另有
+  `session_part` 表(迁移 `20261029002625_session_part` 引入,主键
+  `message_id, ordinal`):part 行 data 是 content 项同构 JSON
+  (text/reasoning/tool,实测 parts 只属于 assistant 消息);写入切到该表后
+  `session_message.data.content` 内联数组恒为空,且与内联形态零共存
+  (实测本机库)。两纪元按「表是否存在 + 行级有无 parts」区分,不按时间戳
+  判断——建表(1795229248467)与写入切换之间仍有短暂内联写入窗口。
+  迁移文件约 60 个(`packages/core/src/database/migration/*`),
+  **字段漂移先查迁移链**。
 - **provider 配置**:`opencode.json`/`opencode.jsonc`
   (`packages/core/src/config/discovery.ts`;含系统目录与 macOS MDM);
   对外 JSON Schema 为 https://opencode.ai/config.json。`providers` 段内部

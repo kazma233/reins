@@ -495,6 +495,87 @@ func TestOpenCodeV2ParsesToolContentAndNonMessageEvents(t *testing.T) {
 	}
 }
 
+func TestOpenCodeAssistantContentComesFromPartRows(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "opencode.db")
+
+	db := openSQLite(t, dbPath)
+	defer db.Close()
+	mustExec(t, db, `
+        CREATE TABLE session_v2 (
+            id TEXT PRIMARY KEY, project_id TEXT NOT NULL, parent_id TEXT,
+            slug TEXT NOT NULL, directory TEXT NOT NULL, title TEXT,
+            version TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL
+        );
+        CREATE TABLE session_message (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL,
+            seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL,
+            data TEXT NOT NULL
+        );
+        CREATE TABLE session_part (
+            message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            type TEXT NOT NULL, call_id TEXT,
+            time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL,
+            PRIMARY KEY (message_id, ordinal)
+        );`)
+
+	sessionID := "ses_part_content"
+	mustExec(t, db, `INSERT INTO session_v2 (id, project_id, slug, directory, title, version, time_created, time_updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+		sessionID, "project-1", sessionID, "/tmp/root", "Part content", "1", int64(1_744_366_400_000), int64(1_744_366_400_000))
+
+	// 新纪元 assistant：inline content 恒空，内容块在 session_part 按 ordinal 排列
+	messageTime := int64(1_744_366_400_000)
+	mustExec(t, db, `INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+		"msg-parted", sessionID, "assistant", 1, messageTime, messageTime,
+		`{"time": {"created": 1744366400000}, "agent": "build", "content": [], "tokens": {"input": 10, "output": 5, "reasoning": 3}}`)
+	seedOpenCodePartRow(t, db, "msg-parted", sessionID, 0, "reasoning",
+		`{"type": "reasoning", "text": "part reasoning"}`)
+	seedOpenCodePartRow(t, db, "msg-parted", sessionID, 1, "tool",
+		`{"type": "tool", "id": "call_part_1", "name": "grep", "executed": false, "state": {"status": "completed", "input": {"pattern": "part"}, "content": [{"type": "text", "text": "part match"}], "metadata": {}}}`)
+	seedOpenCodePartRow(t, db, "msg-parted", sessionID, 2, "text",
+		`{"type": "text", "text": "part answer"}`)
+
+	// 旧纪元 assistant：同库共存，inline content 且无 part 行，应回退内联
+	mustExec(t, db, `INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+		"msg-inline", sessionID, "assistant", 2, messageTime+1000, messageTime+1000,
+		`{"time": {"created": 1744366401000}, "agent": "build", "content": [{"type": "text", "text": "inline answer"}]}`)
+
+	detail := readDetailOf(t, engineAt(t, OpenCodeSpec{}, root, tempStore(t)), sessionID)
+
+	if len(detail.messages) != 2 {
+		t.Fatalf("messages = %d, want 2", len(detail.messages))
+	}
+	if _, has := firstBlockOfKind(detail.messages, "empty_message"); has {
+		t.Fatal("empty_message block should not appear")
+	}
+
+	// parts 按 ordinal 顺序渲染：thinking → function_call → output → text
+	blocks := detail.messages[0].Blocks
+	if len(blocks) != 4 {
+		t.Fatalf("blocks = %d, want 4", len(blocks))
+	}
+	if blocks[0].Kind != "thinking" || derefString(blocks[0].Text) != "part reasoning" {
+		t.Fatalf("blocks[0] = %s %v", blocks[0].Kind, blocks[0].Text)
+	}
+	call := blocks[1]
+	if call.Kind != "function_call" || derefString(call.ToolName) != "grep" || derefString(call.ToolCallID) != "call_part_1" {
+		t.Fatalf("call = %+v", call)
+	}
+	output := blocks[2]
+	if output.Kind != "function_call_output" || derefString(output.ToolCallID) != "call_part_1" || derefString(output.Text) != "part match" {
+		t.Fatalf("output = %+v", output)
+	}
+	if blocks[3].Kind != "text" || derefString(blocks[3].Text) != "part answer" {
+		t.Fatalf("blocks[3] = %s %v", blocks[3].Kind, blocks[3].Text)
+	}
+
+	// 无 parts 的行回退内联 content
+	inline := detail.messages[1].Blocks
+	if len(inline) != 1 || inline[0].Kind != "text" || derefString(inline[0].Text) != "inline answer" {
+		t.Fatalf("inline blocks = %+v", inline)
+	}
+}
+
 func TestClaudeRootSessionAggregatesSubagentSessions(t *testing.T) {
 	root := t.TempDir()
 	rootID := "root-session"

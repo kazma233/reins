@@ -264,6 +264,14 @@ func seedOpenCodeMessageRow(t *testing.T, db *sql.DB, sessionID string, messageI
 		messageID, sessionID, kind, seq, messageTime, messageTime, data)
 }
 
+// seedOpenCodePartRow：session_part 单行（新纪元 assistant 内容块）。
+func seedOpenCodePartRow(t *testing.T, db *sql.DB, messageID string, sessionID string, ordinal int64, kind string, data string) {
+	t.Helper()
+	mustExec(t, db,
+		`INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5, ?6)`,
+		messageID, sessionID, ordinal, kind, int64(1_744_366_400_000), data)
+}
+
 // —— zcode 夹具（数据形态对应 ~/.zcode/cli/db/db.sqlite 的实测结构）——
 
 // seedZcodeFamilyAt：向传入的 db 文件写夹具（zcode 的 scan_root 就是 db 文件

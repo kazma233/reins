@@ -19,6 +19,8 @@ import (
 //     失效只看 db 文件 mtime；
 //   - SummaryKind::Rows：摘要直接从 root 行合成；usage/models 在索引扫描时
 //     按 session_id 预聚合（贡献表行级增量）；
+//   - assistant 内容块在新库拆到 session_part（按 ordinal 聚合覆写内联
+//     content，表缺失或行无 parts 回退内联）；
 //   - overview 计数 Declared（SQL COUNT），source_paths 以 db 文件打头；
 //   - marker id 沿用历史拼写 "opencode-subagent_started-{id}"。
 
@@ -109,6 +111,11 @@ func (OpenCodeSpec) LoadMembers(scanRoot string, members []OpenCodeSessionRow) (
 	if err != nil {
 		return nil, err
 	}
+	partsByMessage, err := opencodeLoadPartsByMessage(connection, memberIDs)
+	if err != nil {
+		return nil, err
+	}
+	opencodeApplyAssistantParts(messageRows, partsByMessage)
 
 	messagesBySession := map[string][]SessionMessage{}
 	eventsBySession := map[string][]SessionEvent{}
@@ -176,7 +183,7 @@ func (OpenCodeSpec) Hooks() *FamilyHooks[OpenCodeSessionRow] {
 				Models:          root.Models,
 				Archived:        root.TimeArchived != nil,
 				// OpenCode v2 的转录只存在 sqlite（session_message.data 为明文
-				// JSON），没有压缩形态。
+				// JSON，assistant 内容块在新库拆到 session_part），没有压缩形态。
 				Compressed: false,
 			}
 		},
@@ -762,6 +769,61 @@ func opencodeLoadMessageRows(connection *sql.DB, memberIDs []string) ([]openCode
 		})
 	}
 	return messageRows, rows.Err()
+}
+
+// opencodeLoadPartsByMessage：session_part 表按 message_id 聚合的内容块，
+// ordinal 保序（PART 主键 message_id, ordinal，组内相对序在全结果排序下不变）。
+// 迁移 20261029002625 之前建的库没有该表，探测缺失即空表。
+func opencodeLoadPartsByMessage(connection *sql.DB, memberIDs []string) (map[string][]any, error) {
+	exists, err := SQLiteTableExists(connection, "session_part")
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, nil
+	}
+
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(memberIDs)), ",")
+	rows, err := connection.Query(fmt.Sprintf(
+		"SELECT message_id, data FROM session_part WHERE session_id IN (%s) ORDER BY ordinal ASC",
+		placeholders), argsFromStrings(memberIDs)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	partsByMessage := map[string][]any{}
+	for rows.Next() {
+		var messageID, rawData string
+		if err := rows.Scan(&messageID, &rawData); err != nil {
+			return nil, err
+		}
+		value, err := decodeJSONBytes([]byte(rawData))
+		if err != nil {
+			return nil, fmt.Errorf("Invalid OpenCode part JSON for %s: %w", messageID, err)
+		}
+		partsByMessage[messageID] = append(partsByMessage[messageID], value)
+	}
+	return partsByMessage, rows.Err()
+}
+
+// opencodeApplyAssistantParts：新纪元 assistant 消息的内容块在 session_part，
+// 写入切过去后 data.content 内联数组恒为空，实测两形态零共存——parts 存在即
+// 覆写内联，不逐条判空。parts 只属于 assistant（上游契约），user 块提取只认
+// text/files，覆写对它无效果，故不按 kind 过滤。
+func opencodeApplyAssistantParts(rows []openCodeMessageRow, partsByMessage map[string][]any) {
+	if len(partsByMessage) == 0 {
+		return
+	}
+	for i := range rows {
+		parts, ok := partsByMessage[rows[i].id]
+		if !ok || len(parts) == 0 {
+			continue
+		}
+		if value, ok := rows[i].value.(map[string]any); ok {
+			value["content"] = parts
+		}
+	}
 }
 
 // opencodeMessageRowTimestamp：消息时间戳优先取 data.time.created，部分 type
