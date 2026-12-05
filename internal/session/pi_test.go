@@ -831,7 +831,7 @@ func TestPiRendersSystemPromptSectionsAsReadableBlock(t *testing.T) {
 		t.Fatal("system prompt block missing")
 	}
 	text := derefString(block.Text)
-	if !strings.Contains(text, "3 段：cwd、preamble、rules") {
+	if !strings.Contains(text, "共 3 部分：工作目录、开场白、规则") {
 		t.Errorf("sections header missing: %q", text)
 	}
 	if !strings.Contains(text, "## preamble\nYou are an expert coding assistant.") {

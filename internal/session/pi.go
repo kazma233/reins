@@ -1742,14 +1742,20 @@ func piSystemPromptBlock(message any) *ContentBlock {
 	parts := make([]string, 0)
 
 	if hasSections {
-		// 首行当折叠行的摘要：这段提示词包含哪些段（serde_json 的 Map 默认
-		// 按键排序，Go map 无序，这里排序对齐）。
+		// 首行当折叠行的摘要：这段提示词由哪些部分组成。段名是 Pi 的协议词，
+		// 给中文名让人话摘要可读（未知段保留原名，不猜）；正文里的 ## 段落
+		// 标题仍用原名，保证原文可搜。排序对齐 serde_json 的按键序（Go map
+		// 无序，这里显式排）。
 		names := make([]string, 0, len(sections))
 		for name := range sections {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		parts = append(parts, fmt.Sprintf("%d 段：%s", len(sections), strings.Join(names, "、")))
+		labels := make([]string, 0, len(names))
+		for _, name := range names {
+			labels = append(labels, piSystemPromptSectionLabel(name))
+		}
+		parts = append(parts, fmt.Sprintf("共 %d 部分：%s", len(sections), strings.Join(labels, "、")))
 		for _, name := range names {
 			value, _ := sections[name].(string)
 			parts = append(parts, fmt.Sprintf("## %s\n%s", name, value))
@@ -1776,6 +1782,25 @@ func piSystemPromptBlock(message any) *ContentBlock {
 func getJSONObject(value any, key string) any {
 	child, _ := getJSONObjectPath(value, key)
 	return child
+}
+
+// piSystemPromptSectionLabels：Pi 系统 sections 段的中文名，摘要行用；
+// 上游加新段时此处缺名会回退原段名，正文不受影响。
+var piSystemPromptSectionLabels = map[string]string{
+	"cwd":             "工作目录",
+	"docs":            "文档",
+	"preamble":        "开场白",
+	"project_context": "项目上下文",
+	"rules":           "规则",
+	"skills":          "技能",
+	"tools":           "工具",
+}
+
+func piSystemPromptSectionLabel(name string) string {
+	if label, ok := piSystemPromptSectionLabels[name]; ok {
+		return label
+	}
+	return name
 }
 
 func piToolEntries(tools any) []string {
