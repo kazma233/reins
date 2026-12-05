@@ -65,8 +65,9 @@ function skipLabel(path: SourceAssociatedUpdatePath): string {
 }
 
 function pathStatuses(path: SourceAssociatedUpdatePath): PathStatus[] {
-  const skipped = path.skipReason !== SourceAssociatedSkipReason.$zero;
-  return [{ label: skipped ? skipLabel(path) : "将更新", tone: skipped ? "danger" : "info" }];
+  // 默认态（将更新）由弹窗头部汇总文案承载，行内只标记差异，避免逐条重复。
+  if (path.skipReason === SourceAssociatedSkipReason.$zero) return [];
+  return [{ label: skipLabel(path), tone: "danger" }];
 }
 
 function pathMeta(path: SourceAssociatedUpdatePath): string {

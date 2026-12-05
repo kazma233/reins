@@ -1116,23 +1116,27 @@
 }
 
 .pill--on {
+  border-color: var(--color-success-line);
   background: var(--color-success-tint);
   color: var(--color-success);
 }
 
 .pill--off {
+  border-color: var(--color-warning-line);
   background: var(--color-warning-tint);
   color: var(--color-warning-ink);
 }
 
 /* 落点是软链接：中性提示，不是错误也不是状态开关。 */
 .pill--info {
+  border-color: var(--color-primary-line);
   background: var(--color-primary-tint);
   color: var(--color-primary);
 }
 
 /* 目录不存在：中性偏提醒——可能是待安装，也可能是路径写错。 */
 .pill--note {
+  border-color: var(--color-warning-line);
   background: var(--color-warning-tint);
   color: var(--color-warning-ink);
 }
@@ -1850,9 +1854,21 @@
   line-height: 1.25;
 }
 
+/* 状态徽标统一解剖（对齐 manager-form-section__badge / manager-mcp-state-pill）：
+   tint 底必须配同色 -line 边框，否则只剩一块贴字的色斑；pill 只表意不承载动作。 */
 .pill {
-  background: var(--color-surface-strong);
-  color: var(--color-ink);
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-soft);
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .success-pill,
@@ -1863,6 +1879,7 @@
 }
 
 .danger-pill {
+  border-color: var(--color-danger-line);
   background: var(--color-danger-tint);
   color: var(--color-danger);
 }
