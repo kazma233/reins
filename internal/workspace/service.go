@@ -283,9 +283,33 @@ func (s *WorkspaceService) DeleteSkillSources(sourceIDs []string) error {
 	return DeleteSkillSourcesInner(s.store, sourceIDs)
 }
 
-// GetSyncPathOptions 对齐 get_sync_path_options。
-func (s *WorkspaceService) GetSyncPathOptions() ([]SyncPathOption, error) {
-	return BuildSyncPathOptions(s.store)
+// GetSkillPathOverview：技能路径卡片摘要（2026-12-04 路径优先重构新增；
+// 旧 get_sync_path_options 的读模型拆成 overview + content）。
+func (s *WorkspaceService) GetSkillPathOverview() ([]SkillPathOverview, error) {
+	return BuildSkillPathOverview(s.store)
+}
+
+// GetSkillPathContent：单条技能路径的管理弹窗内容（链接 + 外部技能）。
+func (s *WorkspaceService) GetSkillPathContent(pathName string) (*SkillPathContent, error) {
+	return BuildSkillPathContent(s.store, pathName)
+}
+
+// RemoveSkillPathEntry：移除一条目录链接或外部技能目录；别名路径拒绝。
+func (s *WorkspaceService) RemoveSkillPathEntry(pathName string, entryName string, kind SkillPathEntryKind) (*SkillSyncItem, error) {
+	logger.Info(fmt.Sprintf("remove_skill_path_entry path=%s entry=%s kind=%s", pathName, entryName, kind))
+	return RemoveSkillPathEntryInner(s.store, pathName, entryName, kind)
+}
+
+// PreviewSourceAssociatedUpdate：来源侧「更新已关联路径」只读预演。拉取
+// 取消槽与 get_sync_skill_options 同槽：预演可能首次 clone 来源。
+func (s *WorkspaceService) PreviewSourceAssociatedUpdate(sourceID string) (*SourceAssociatedUpdatePreview, error) {
+	ctx := s.fetchCancel.Begin()
+	return PreviewSourceAssociatedUpdateInner(ctx, s.store, sourceID)
+}
+
+// PreviewSourceAssociatedRemoval：来源侧「从已关联路径移除」只读预演。
+func (s *WorkspaceService) PreviewSourceAssociatedRemoval(sourceID string) (*SourceAssociatedRemovalPreview, error) {
+	return PreviewSourceAssociatedRemovalInner(s.store, sourceID)
 }
 
 // GetSyncSkillOptions 对齐 get_sync_skill_options：进入取数前登记取消槽，
@@ -308,11 +332,6 @@ func (s *WorkspaceService) PreviewSourceSyncConflicts(input SourceSyncInput) ([]
 // RemoveSourceSync 对齐 remove_source_sync。
 func (s *WorkspaceService) RemoveSourceSync(sourceID string, pathNames []string) (*SourceSyncResult, error) {
 	return RemoveSourceSyncInner(s.store, sourceID, pathNames)
-}
-
-// RemoveSkillPathLink 对齐 remove_skill_path_link。
-func (s *WorkspaceService) RemoveSkillPathLink(pathName string, destinationPath string) (*SkillSyncItem, error) {
-	return RemovePathSkillLinkInner(s.store, pathName, destinationPath)
 }
 
 // RefreshGitSkillSource 对齐 refresh_git_skill_source：同 get_sync_skill_options，

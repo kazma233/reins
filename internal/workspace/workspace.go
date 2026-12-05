@@ -82,7 +82,7 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 	for _, name := range sortedKeys(config.McpPaths) {
 		view.McpPaths = append(view.McpPaths, mcpPathToView(config.McpPaths[name]))
 	}
-	for _, id := range sortedKeys(config.SkillSources) {
+	for _, id := range sortedSkillSourceIDs(config.SkillSources) {
 		source := config.SkillSources[id]
 		switch source.Kind {
 		case rawSourceKindLocal:
@@ -254,7 +254,7 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 		}
 	}
 
-	for _, source := range raw.SkillSources {
+	for index, source := range raw.SkillSources {
 		id := strings.TrimSpace(source.ID)
 		if id == "" {
 			return nil, errors.New("发现空的 skill source id。")
@@ -269,6 +269,7 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 			Description:         normalizeSourceDescription(definition.Description),
 			IncludeNamePatterns: normalizePatterns(definition.IncludeNamePatterns),
 			IncludePathPatterns: normalizePatterns(definition.IncludePathPatterns),
+			Order:               index,
 		}
 		switch definition.Type {
 		case rawSourceKindLocal:

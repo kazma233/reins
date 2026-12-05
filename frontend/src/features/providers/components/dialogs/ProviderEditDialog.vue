@@ -38,6 +38,7 @@ const props = defineProps<ProviderEditDialogProps>();
 const emit = defineEmits<{
   close: [];
   confirm: [];
+  delete: [];
 }>();
 
 // models.dev 补全的查询状态：弹窗打开后自行发请求，回填落回对应模型行。
@@ -215,6 +216,16 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
     @close="$emit('close')"
   >
     <template #actions>
+      <!-- 删除入口在左下角：危险色描边按钮与右侧保存分开 -->
+      <button
+        v-if="!creating"
+        class="danger-button providers-edit-dialog__delete"
+        :disabled="loading"
+        type="button"
+        @click="$emit('delete')"
+      >
+        删除提供商
+      </button>
       <button class="primary-button" :disabled="loading" type="button" @click="confirm">
         {{ confirmLabel }}
       </button>

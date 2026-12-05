@@ -48,6 +48,16 @@ export interface DiscoveredSkill {
 }
 
 /**
+ * ExternalSkillView：技能路径直接子目录里的真实技能目录。只认直接子目录、
+ * 自身含 SKILL.md 的目录；分类目录与普通文件不在这里出现。
+ */
+export interface ExternalSkillView {
+    "name": string;
+    "path": string;
+    "description"?: string | null;
+}
+
+/**
  * McpConfigView：MCP 列表条目（createdAt/command/url/timeout 为「写 null」
  * 的 Option，homepage 带 skip 属性未填省略）。
  */
@@ -342,12 +352,78 @@ export interface SkillPathCleanupPreview {
 }
 
 /**
+ * SkillPathContent：技能路径管理弹窗的完整内容。links 是所有目录链接的
+ * 归类，externalSkills 是直接子目录里的真实技能目录（非 Reins 写入）。
+ */
+export interface SkillPathContent {
+    "name": string;
+    "dir": string;
+    "dirExists": boolean;
+    "linkedPathId": string | null;
+    "dirLinkTarget": string | null;
+    "links": SkillLinkAssociation[] | null;
+    "externalSkills": ExternalSkillView[] | null;
+}
+
+/**
+ * SkillPathDirState：技能路径目录本身的盘上状态。missing 是中性「尚未创建」
+ * 还是错误路径无法仅凭 Stat 区分；别名断链、非目录、不可访问、不可读分开
+ * 呈现，界面才能给出准确的颜色与说明。
+ */
+export enum SkillPathDirState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    SkillPathDirReady = "ready",
+    SkillPathDirMissing = "missing",
+    SkillPathDirAlias = "alias",
+    SkillPathDirBrokenLink = "brokenLink",
+    SkillPathDirNotDirectory = "notDirectory",
+    SkillPathDirInaccessible = "inaccessible",
+    SkillPathDirUnreadable = "unreadable",
+};
+
+/**
+ * SkillPathEntryKind：技能路径里可单独移除的条目类型。链接与外部技能目录
+ * 的删除确认强度不同，前端按成员引用分流。
+ */
+export enum SkillPathEntryKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    SkillPathEntryLink = "link",
+    SkillPathEntryExternalSkill = "externalSkill",
+};
+
+/**
  * SkillPathInspection：技能路径巡检（dirLink 为「写 null」的 Option）。
  */
 export interface SkillPathInspection {
     "name": string;
     "dirExists": boolean;
+    "dirState": SkillPathDirState;
+    "dirStateDetail": string;
     "dirLink": SkillDirLinkView | null;
+}
+
+/**
+ * SkillPathOverview：技能路径卡片摘要。计数只统计条目自己的内容；目录本身
+ * 是软链接（别名路径）时内容归链接另一端，计数为 0，前端据 dirLinkTarget
+ * 识别只读态。
+ */
+export interface SkillPathOverview {
+    "name": string;
+    "dir": string;
+    "dirExists": boolean;
+    "linkedPathId": string | null;
+    "dirLinkTarget": string | null;
+    "installedCount": number;
+    "pendingCleanupCount": number;
+    "externalCount": number;
 }
 
 /**
@@ -451,6 +527,62 @@ export interface SkillSyncItem {
 }
 
 /**
+ * SourceAssociatedRemovalPath：来源批量移除预演里的单条路径。
+ */
+export interface SourceAssociatedRemovalPath {
+    "pathId": string;
+    "dir": string;
+    "links": SkillSyncItem[] | null;
+}
+
+/**
+ * SourceAssociatedRemovalPreview：来源侧「从已关联路径移除」的预演结果。
+ */
+export interface SourceAssociatedRemovalPreview {
+    "paths": SourceAssociatedRemovalPath[] | null;
+    "warnings": string[] | null;
+}
+
+/**
+ * SourceAssociatedSkipReason：来源批量更新预演里整条路径被跳过的原因。零值
+ * 表示可执行；值即契约，前端按成员引用分流。
+ */
+export enum SourceAssociatedSkipReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    SourceAssociatedSkipAlias = "alias",
+    SourceAssociatedSkipConflict = "conflict",
+};
+
+/**
+ * SourceAssociatedUpdatePath：来源批量更新预演里的单条已关联路径。
+ * skipReason 为空表示可执行；alias/conflict 表示整条路径跳过。
+ */
+export interface SourceAssociatedUpdatePath {
+    "pathId": string;
+    "dir": string;
+    "skipReason": SourceAssociatedSkipReason;
+    "conflicts": SourceSyncConflict[] | null;
+    "addCount": number;
+    "removeCount": number;
+    "refreshCount": number;
+}
+
+/**
+ * SourceAssociatedUpdatePreview：来源侧「更新已关联路径」的预演结果。
+ * sourceRoot/skills 是执行阶段的快照，避免逐路径重复发现/拉取。
+ */
+export interface SourceAssociatedUpdatePreview {
+    "sourceRoot": string;
+    "skills": SyncSkillOption[] | null;
+    "paths": SourceAssociatedUpdatePath[] | null;
+    "warnings": string[] | null;
+}
+
+/**
  * SourceSyncConflict：同步冲突预演条目。
  */
 export interface SourceSyncConflict {
@@ -482,18 +614,6 @@ export interface SourceSyncResult {
     "removed": SkillSyncItem[] | null;
     "applied": SkillSyncItem[] | null;
     "warnings": string[] | null;
-}
-
-/**
- * SyncPathOption：同步弹窗的技能路径候选（linkedPathID/dirLinkTarget 为
- * 「写 null」的 Option）。
- */
-export interface SyncPathOption {
-    "name": string;
-    "dir": string;
-    "linkedPathId": string | null;
-    "dirLinkTarget": string | null;
-    "links": SkillLinkAssociation[] | null;
 }
 
 /**

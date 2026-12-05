@@ -5,7 +5,7 @@ import type { McpSyncCell, McpSyncPreviewItem } from "../types";
 import { extractErrorMessage } from "@shared/lib/errors";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
-// MCP 矩阵同步的编排（对齐 useSourceSync 的形态）：McpSyncDialog 自管理
+// MCP 矩阵同步的编排：McpSyncDialog 自管理
 // 勾选矩阵，这里只管弹窗开关、聚合预演确认与执行；结果回写到弹窗底部
 // 按钮旁，面板列表由后台刷新自行更新（决策记录
 // 2026-11-28-mcp-matrix-sync.md 第 3 条）。

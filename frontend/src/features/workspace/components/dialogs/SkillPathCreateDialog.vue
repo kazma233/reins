@@ -30,6 +30,7 @@ const props = defineProps<SkillPathCreateDialogProps>();
 defineEmits<{
   close: [];
   confirm: [];
+  delete: [];
   clearFieldError: [field: string];
   applyPreset: [presetName: string];
   retryLoadPresets: [];
@@ -59,6 +60,15 @@ const isCreate = computed(() => props.form.originalName === null);
     @close="$emit('close')"
   >
     <template #actions>
+      <button
+        v-if="!isCreate"
+        class="danger-button manager-edit-dialog__delete"
+        :disabled="loading"
+        type="button"
+        @click="$emit('delete')"
+      >
+        删除技能路径
+      </button>
       <button
         class="primary-button"
         :disabled="loading"

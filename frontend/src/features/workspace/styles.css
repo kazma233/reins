@@ -330,11 +330,9 @@
   gap: 16px;
 }
 
-/* Pass dialog-card height down to the two columns so each list scrolls
-   independently and the dialog itself never scrolls as a whole.
-   dialog-body → dialog-scroll → dialog-scroll-content must all be flex
-   bridges; the base styles leave them as non-flex blocks, which would let
-   the columns expand and push the dialog into page-level scrolling. */
+/* 同步弹窗默认由内容区自己滚动：头部与底部操作固定，内容超出卡片高度
+   时在 .dialog-scroll 内滚动。只有自带内部滚动面的布局（如 MCP 矩阵）
+   才用 --contained 明确接管高度分配。 */
 .manager-sync-dialog .dialog-body {
   flex: 1;
   display: flex;
@@ -346,18 +344,30 @@
   flex: 1;
   min-height: 0;
   max-height: none;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
+}
+
+.manager-sync-dialog .dialog-scroll-content {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding-right: 0;
+}
+
+.manager-sync-dialog--contained .dialog-scroll {
+  overflow: hidden;
   padding-right: 0;
   scrollbar-gutter: auto;
 }
 
-.manager-sync-dialog .dialog-scroll-content {
+.manager-sync-dialog--contained .dialog-scroll-content {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding-right: 0;
 }
 
 .manager-batch-import-editor {
@@ -797,7 +807,7 @@
   cursor: default;
 }
 
-/* --- SourceSyncDialog target groups --- */
+/* --- 同步弹窗的分组与链接状态（路径侧/来源侧共用） --- */
 
 .manager-sync-target-groups {
   display: flex;
@@ -1285,8 +1295,10 @@
   gap: 8px;
 }
 
-/* 与右列 targets 的勾选框同尺寸同主色 */
-.manager-sync-skill-row input[type="checkbox"] {
+/* 与右列 targets 的勾选框同尺寸同主色；全选框复用同一套尺寸，两者必须是
+   同一个控件的样子，只是作用范围不同。 */
+.manager-sync-skill-row input[type="checkbox"],
+.manager-select-all-checkbox {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
@@ -1414,6 +1426,16 @@
   font-size: var(--font-size-lg);
   font-weight: 600;
   color: var(--color-ink);
+}
+
+/* 已装数量跟在技能路径名后：只要数字，绿色，不抢标题层级。 */
+.manager-skill-path-installed-count {
+  flex: 0 0 auto;
+  color: var(--color-success);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .manager-target-row__pill {
@@ -2057,4 +2079,343 @@
 .manager-mcp-sync-preview__error {
   color: var(--color-danger);
   font-size: var(--font-size-xs);
+}
+
+/* 来源状态只留一个小圆点：颜色表达状态，hover/focus 由 AppTooltip 解释。 */
+.manager-status-dot {
+  display: inline-block;
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-muted-soft);
+  cursor: help;
+}
+
+.manager-status-dot--info {
+  background: var(--color-primary);
+}
+
+.manager-status-dot--warning {
+  background: var(--color-warning);
+}
+
+.manager-status-dot--danger {
+  background: var(--color-danger);
+}
+
+/* 技能路径目录文字按盘上状态着色；具体原因由 AppTooltip 展示。 */
+.manager-path-dir {
+  cursor: help;
+}
+
+.manager-path-dir--muted {
+  color: var(--color-body);
+}
+
+.manager-path-dir--warning {
+  color: var(--color-warning-ink);
+}
+
+.manager-path-dir--info {
+  color: var(--color-primary);
+}
+
+.manager-path-dir--danger {
+  color: var(--color-danger);
+}
+
+/* 通用路径行：标题 + 状态 pill + 副行 + 右侧操作。 */
+.manager-path-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.manager-path-row--divider {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-hairline-soft);
+}
+
+.manager-path-row--divider:last-child {
+  border-bottom: 0;
+}
+
+.manager-path-row__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.manager-path-row__body--button {
+  cursor: pointer;
+}
+
+.manager-path-row__headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.manager-path-row__title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-path-row__subtitle {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-path-row__meta {
+  color: var(--color-body);
+  font-size: var(--font-size-sm);
+}
+
+.manager-path-row__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.manager-skill-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 可点击编辑的卡片：卡片主体点开编辑，操作按钮自行 stop。 */
+.manager-editable-card {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .manager-editable-card:hover {
+    border-color: var(--color-muted-soft);
+  }
+}
+
+.manager-editable-card__title-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.manager-editable-card__title-button:disabled {
+  cursor: default;
+}
+
+.manager-skill-source-card__body {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.manager-skill-source-card__main {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.manager-skill-source-card__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+}
+
+/* 编辑弹窗的删除放左下角：flex 尾部对齐只把保存按钮留在右侧。 */
+.manager-edit-dialog__delete {
+  margin-right: auto;
+}
+
+/* --- 技能路径管理弹窗 SkillPathManageDialog / 来源区块、链接行与回执 --- */
+
+.manager-skill-path-dialog .dialog-body {
+  min-height: 0;
+}
+
+.manager-skill-path-dialog__dirty {
+  color: var(--color-warning-ink);
+  font-size: var(--font-size-sm);
+}
+
+.manager-skill-path-alias-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-tint);
+  color: var(--color-warning-ink);
+  font-size: var(--font-size-sm);
+}
+
+.manager-skill-path-source {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-hairline-soft);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.manager-skill-path-source__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.manager-skill-path-source__chevron {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.manager-skill-path-source__chevron svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.manager-skill-path-source__chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.manager-skill-path-source__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.manager-skill-path-source__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.manager-skill-path-source__count {
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* 分组全选：一个 checkbox 代替「全选 / 取消全选」两个按钮。 */
+/* 与列表行的勾选框起点对齐：行是 1px 边框 + 9px 内边距。 */
+.manager-select-all-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 10px;
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  user-select: none;
+}
+
+.manager-select-all-checkbox:disabled {
+  cursor: default;
+}
+
+.manager-skill-path-link {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-hairline-soft);
+}
+
+.manager-skill-path-link:last-child {
+  border-bottom: 0;
+}
+
+.manager-skill-path-link--column {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.manager-skill-path-link__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.manager-skill-path-link__remove {
+  flex-shrink: 0;
+  min-height: var(--button-height-compact);
+  padding: 0 10px;
+  font-size: var(--button-font-size-compact);
+}
+
+.manager-skill-path-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+
+.manager-skill-path-pending__label {
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.manager-skill-path-receipts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+
+.manager-skill-path-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

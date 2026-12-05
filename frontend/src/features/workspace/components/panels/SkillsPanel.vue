@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { computed, ref, toRefs } from "vue";
+import { computed, reactive, ref, toRefs, watch } from "vue";
 import { refDebounced } from "@vueuse/core";
-import SkillSourceGroup from "../SkillSourceGroup.vue";
+import SourceRow from "../SourceRow.vue";
 import SkillImportDialog from "../dialogs/SkillImportDialog.vue";
 import SkillPathCreateDialog from "../dialogs/SkillPathCreateDialog.vue";
 import SkillSourceEditDialog from "../dialogs/SkillSourceEditDialog.vue";
 import SkillSourceExportDialog from "../dialogs/SkillSourceExportDialog.vue";
-import SourceSyncDialog from "../dialogs/SourceSyncDialog.vue";
+import SkillPathManageDialog from "../dialogs/SkillPathManageDialog.vue";
+import SourceAssociatedUpdateDialog from "../dialogs/SourceAssociatedUpdateDialog.vue";
+import SourceAssociatedRemovalDialog from "../dialogs/SourceAssociatedRemovalDialog.vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
-import { buildSkillLinkSourceLabels } from "../../syncAssociations";
-import { useSkillDirLinks } from "../../skillDirLink";
-import type { SkillSourceConfigView } from "../../types";
+import AppTooltip from "@shared/ui/AppTooltip.vue";
+import { extractErrorMessage } from "@shared/lib/errors";
+import { getSkillPathOverview } from "../../api";
+import { skillPathDirStateInfo, useSkillDirLinks } from "../../skillDirLink";
+import type { SkillPathOverview, SkillPathView, SkillSourceConfigView } from "../../types";
 import type { WorkspaceStateContext } from "../../composables/useWorkspaceState";
 import { useSkillImport } from "../../composables/useSkillImport";
 import { useSkillPathMutations } from "../../composables/useSkillPathMutations";
 import { useSkillSourceEdit } from "../../composables/useSkillSourceEdit";
-import { useSourceSync } from "../../composables/useSourceSync";
 import type { WorkspaceConfigDocument, WorkspaceInspection } from "../../types";
 
 type SkillsPanelProps = {
@@ -39,9 +42,62 @@ const configSkillSources = computed(
   () => configDocument.value?.config?.skillSources ?? [],
 );
 const configSkillPaths = computed(() => configDocument.value?.config?.skillPaths ?? []);
-const sourceLabels = computed(() => buildSkillLinkSourceLabels(configSkillSources.value));
 // 技能路径的落点归属来自 inspection（探测结果），config 只回显配置。
 const skillDirLink = useSkillDirLinks(() => props.inspection);
+
+function pathDirTextClass(pathName: string): string {
+  const lookup = skillDirLink(pathName);
+  return lookup
+    ? skillPathDirStateInfo(lookup.state).textClass
+    : "manager-path-dir--muted";
+}
+
+function pathDirDetail(pathName: string): string {
+  return skillDirLink(pathName)?.detail || "正在读取目录状态。";
+}
+
+// 路径卡片摘要：一次读取全部路径的计数；Skills tab 激活时加载，工作区状态
+// 刷新（写操作、来源编辑）后重新读取。读取失败只影响计数，不挡面板本身。
+const pathOverview = ref<SkillPathOverview[]>([]);
+const pathOverviewError = ref<string | null>(null);
+let overviewToken = 0;
+async function loadPathOverview() {
+  const token = ++overviewToken;
+  if (!configDocument.value) {
+    pathOverview.value = [];
+    pathOverviewError.value = null;
+    return;
+  }
+  try {
+    const next = await getSkillPathOverview();
+    if (token !== overviewToken) return;
+    pathOverview.value = next;
+    pathOverviewError.value = null;
+  } catch (error) {
+    if (token !== overviewToken) return;
+    pathOverview.value = [];
+    pathOverviewError.value = extractErrorMessage(error, "读取技能路径状态失败。");
+  }
+}
+watch([configDocument, inspection], () => void loadPathOverview(), { immediate: true });
+type SkillPathCard = {
+  path: SkillPathView;
+  overview: SkillPathOverview | null;
+};
+
+// 卡片模板里十来处要读同一条路径摘要：先按路径名配好对，模板不再逐字段查找。
+const skillPathCards = computed<SkillPathCard[]>(() => {
+  const overviewByName = new Map(pathOverview.value.map((overview) => [overview.name, overview]));
+  return configSkillPaths.value.map((path) => ({
+    path,
+    overview: overviewByName.get(path.name) ?? null,
+  }));
+});
+
+function skillPathEditLabel({ path, overview }: SkillPathCard): string {
+  if (!overview || overview.dirLinkTarget) return `编辑技能路径：${path.name}`;
+  return `编辑技能路径：${path.name}，已装 ${overview.installedCount} 个技能`;
+}
 
 // --- skills domain composables ---
 
@@ -67,16 +123,62 @@ const {
   handleConfirmDeleteSkillSource,
 } = useSkillSourceEdit(props.workspace);
 
-const {
-  sourceSyncDialog,
-  sourceSyncOverwriteDialog,
-  handleOpenSourceSync,
-  sourceSyncDialogRef,
-  handleConfirmSourceSync,
-  closeSourceSyncDialog,
-  closeSourceSyncOverwriteDialog,
-  confirmSourceSyncOverwrite,
-} = useSourceSync(props.workspace);
+const skillPathManageDialog = reactive<{ open: boolean; pathName: string | null }>({
+  open: false,
+  pathName: null,
+});
+
+function handleOpenSkillPathEdit(path: SkillPathView) {
+  if (runningAction.value) return;
+  openSkillPathEditDialog(path);
+}
+
+function openSkillPathManageDialog(pathName: string) {
+  skillPathManageDialog.open = true;
+  skillPathManageDialog.pathName = pathName;
+}
+
+function closeSkillPathManageDialog() {
+  skillPathManageDialog.open = false;
+  skillPathManageDialog.pathName = null;
+}
+
+function handleDeleteSkillPathFromEdit() {
+  const name = skillPathDialog.form.originalName;
+  if (!name) return;
+  closeSkillPathDialog();
+  openSkillPathDeleteDialog(name);
+}
+
+const sourceUpdateDialog = reactive<{ open: boolean; source: SkillSourceConfigView | null }>({
+  open: false,
+  source: null,
+});
+
+function openSourceUpdateDialog(source: SkillSourceConfigView) {
+  sourceUpdateDialog.open = true;
+  sourceUpdateDialog.source = source;
+}
+
+function closeSourceUpdateDialog() {
+  sourceUpdateDialog.open = false;
+  sourceUpdateDialog.source = null;
+}
+
+const sourceRemovalDialog = reactive<{ open: boolean; source: SkillSourceConfigView | null }>({
+  open: false,
+  source: null,
+});
+
+function openSourceRemovalDialog(source: SkillSourceConfigView) {
+  sourceRemovalDialog.open = true;
+  sourceRemovalDialog.source = source;
+}
+
+function closeSourceRemovalDialog() {
+  sourceRemovalDialog.open = false;
+  sourceRemovalDialog.source = null;
+}
 
 const {
   skillPathDialog,
@@ -115,6 +217,16 @@ function closeSkillSourceExportDialog() {
   skillSourceExportDialog.value = { open: false, sources: [] };
 }
 
+// 删除入口收进编辑弹窗左下角：先关编辑，再复用原有删除确认。
+function handleDeleteSourceFromEdit() {
+  const source = configSkillSources.value.find(
+    (candidate) => candidate.id === skillSourceEditDialog.sourceId,
+  );
+  if (!source) return;
+  closeSkillSourceEditDialog();
+  openSkillSourceDeleteDialog(source);
+}
+
 const skillNameFilter = ref("");
 const debouncedSkillNameFilter = refDebounced(skillNameFilter, 200);
 const normalizedSkillNameFilter = computed(() =>
@@ -130,10 +242,8 @@ const visibleSources = computed(() => {
   );
 });
 
-const localSources = computed(() =>
-  visibleSources.value.filter((source) => source.type === "local"),
-);
-const remoteSources = computed(() =>
+// 不按本地/远端分组；来源数组由后端按创建顺序下发，导出仍只覆盖 git 来源。
+const exportableSources = computed(() =>
   visibleSources.value.filter((source) => source.type === "git"),
 );
 </script>
@@ -163,6 +273,14 @@ const remoteSources = computed(() =>
     >
       新增技能路径
     </button>
+    <button
+      class="secondary-button"
+      :disabled="runningAction || exportableSources.length === 0"
+      type="button"
+      @click="openSkillSourceExportDialog(exportableSources)"
+    >
+      导出 JSON
+    </button>
   </Teleport>
 
   <section class="manager-stack manager-stack--stretch">
@@ -182,26 +300,15 @@ const remoteSources = computed(() =>
         </div>
         <div class="manager-scroll-region">
           <template v-if="visibleSources.length">
-            <div class="manager-skill-source-groups">
-              <SkillSourceGroup
-                heading="本地 Skills"
-                heading-id="local-skills-heading"
+            <div class="manager-skill-source-list">
+              <SourceRow
+                v-for="source in visibleSources"
+                :key="source.id"
                 :loading="runningAction"
-                :sources="localSources"
+                :source="source"
                 @edit="openSkillSourceEditDialog"
-                @delete="openSkillSourceDeleteDialog"
-                @sync="handleOpenSourceSync"
-              />
-              <SkillSourceGroup
-                heading="远端 Skills"
-                heading-id="remote-skills-heading"
-                :loading="runningAction"
-                :sources="remoteSources"
-                exportable
-                @edit="openSkillSourceEditDialog"
-                @delete="openSkillSourceDeleteDialog"
-                @sync="handleOpenSourceSync"
-                @export="openSkillSourceExportDialog"
+                @update-associated="openSourceUpdateDialog"
+                @remove-associated="openSourceRemovalDialog"
               />
             </div>
           </template>
@@ -213,51 +320,72 @@ const remoteSources = computed(() =>
       <section class="manager-split__col manager-split__col--secondary">
         <div class="manager-split__header">
           <span>技能路径 · {{ configSkillPaths.length }} 项</span>
+          <span v-if="pathOverviewError" class="manager-skill-note" :title="pathOverviewError">计数读取失败</span>
         </div>
         <div class="manager-scroll-region">
           <template v-if="configSkillPaths.length">
             <div class="manager-target-list">
               <AppCard
-                v-for="path in configSkillPaths"
-                :key="path.name"
+                v-for="card in skillPathCards"
+                :key="card.path.name"
+                class="manager-editable-card manager-skill-path-card"
+                @click="handleOpenSkillPathEdit(card.path)"
               >
                 <template #header>
-                  <span class="manager-target-row__name-text">{{ path.name }}</span>
+                  <button
+                    class="manager-editable-card__title-button"
+                    :aria-label="skillPathEditLabel(card)"
+                    :disabled="runningAction"
+                    type="button"
+                    @click.stop="handleOpenSkillPathEdit(card.path)"
+                  >
+                    <span class="manager-target-row__name-text">{{ card.path.name }}</span>
+                    <span
+                      v-if="card.overview && !card.overview.dirLinkTarget"
+                      class="manager-skill-path-installed-count"
+                      :title="`已装 ${card.overview.installedCount} 个技能`"
+                    >{{ card.overview.installedCount }}</span>
+                  </button>
                 </template>
                 <template #ext>
-                  <div class="manager-target-row__actions">
+                  <div class="manager-target-row__actions" @click.stop>
                     <button
                       class="secondary-button"
                       :disabled="runningAction"
                       type="button"
-                      @click="openSkillPathEditDialog(path)"
+                      @click="openSkillPathManageDialog(card.path.name)"
                     >
-                      编辑
-                    </button>
-                    <button
-                      class="danger-button"
-                      :disabled="runningAction"
-                      type="button"
-                      @click="openSkillPathDeleteDialog(path.name)"
-                    >
-                      删除
+                      {{ card.overview?.dirLinkTarget ? "查看技能" : "管理技能" }}
                     </button>
                   </div>
                 </template>
                 <div class="manager-target-row__meta manager-target-row__meta--paths">
                   <span>
                     <strong>目录</strong>
-                    <span>{{ path.dir }}</span>
-                    <!-- 目录不在盘上：可能是待安装，也可能是路径写错，中性提示。 -->
-                    <span
-                      v-if="skillDirLink(path.name)?.exists === false"
-                      class="manager-target-row__pill pill--note"
-                    >目录不存在</span>
+                    <AppTooltip :tip="pathDirDetail(card.path.name)">
+                      <span :class="`manager-path-dir ${pathDirTextClass(card.path.name)}`">{{ card.path.dir }}</span>
+                    </AppTooltip>
                   </span>
                   <!-- 目录是软链接：这个条目不拥有它，内容在别处。 -->
-                  <span v-if="skillDirLink(path.name)?.place" class="manager-target-row__link">
-                    <span class="manager-target-row__pill pill--info">软链接</span>
-                    <span class="manager-target-row__place">{{ skillDirLink(path.name)?.place }}</span>
+                  <span v-if="skillDirLink(card.path.name)?.place" class="manager-target-row__link">
+                    <AppTooltip :tip="pathDirDetail(card.path.name)">
+                      <span class="manager-target-row__place">{{ skillDirLink(card.path.name)?.place }}</span>
+                    </AppTooltip>
+                  </span>
+                  <span
+                    v-if="card.overview
+                      && !card.overview.dirLinkTarget
+                      && (card.overview.pendingCleanupCount > 0 || card.overview.externalCount > 0)"
+                    class="manager-skill-path-counts"
+                  >
+                    <span
+                      v-if="card.overview.pendingCleanupCount > 0"
+                      class="pill pill--note"
+                    >待清理 {{ card.overview.pendingCleanupCount }}</span>
+                    <span
+                      v-if="card.overview.externalCount > 0"
+                      class="pill"
+                    >外部 {{ card.overview.externalCount }}</span>
                   </span>
                 </div>
               </AppCard>
@@ -290,6 +418,7 @@ const remoteSources = computed(() =>
       :state="skillSourceEditDialog"
       @close="closeSkillSourceEditDialog"
       @confirm="handleConfirmSkillSourceEdit"
+      @delete="handleDeleteSourceFromEdit"
       @refresh-preview="handleRefreshSkillSourceEditPreview"
     />
 
@@ -317,17 +446,29 @@ const remoteSources = computed(() =>
       </p>
     </ConfirmDialog>
 
-    <!-- --- source sync --- -->
+    <!-- --- 路径侧技能管理 / 来源侧批量更新与移除 --- -->
 
-    <SourceSyncDialog
-      ref="sourceSyncDialogRef"
-      :loading="sourceSyncDialog.loading"
-      :open="sourceSyncDialog.open"
-      :source="sourceSyncDialog.source"
-      :source-labels="sourceLabels"
+    <SkillPathManageDialog
+      :open="skillPathManageDialog.open"
+      :path-name="skillPathManageDialog.pathName"
+      :sources="configSkillSources"
       :workspace="props.workspace"
-      @close="closeSourceSyncDialog"
-      @confirm="handleConfirmSourceSync"
+      :running-action="runningAction"
+      @close="closeSkillPathManageDialog"
+    />
+
+    <SourceAssociatedUpdateDialog
+      :open="sourceUpdateDialog.open"
+      :source="sourceUpdateDialog.source"
+      :workspace="props.workspace"
+      @close="closeSourceUpdateDialog"
+    />
+
+    <SourceAssociatedRemovalDialog
+      :open="sourceRemovalDialog.open"
+      :source="sourceRemovalDialog.source"
+      :workspace="props.workspace"
+      @close="closeSourceRemovalDialog"
     />
 
     <!-- --- skill path create / delete --- -->
@@ -348,6 +489,7 @@ const remoteSources = computed(() =>
       :project-root-error="skillPathProject.rootError"
       @close="closeSkillPathDialog"
       @confirm="handleSubmitSkillPath"
+      @delete="handleDeleteSkillPathFromEdit"
       @clear-field-error="clearSkillPathFormError"
       @apply-preset="handleApplySkillPathPreset"
       @retry-load-presets="loadSkillPathPresets"
@@ -390,40 +532,4 @@ const remoteSources = computed(() =>
       </div>
     </ConfirmDialog>
 
-    <ConfirmDialog
-      :open="sourceSyncOverwriteDialog.open"
-      dialog-class-name="manager-import-dialog"
-      eyebrow="Sync"
-      title="覆盖已有软链接"
-      title-id="source-sync-overwrite-dialog-title"
-      cancel-label="取消"
-      confirm-button-class-name="danger-button"
-      :confirm-label="sourceSyncOverwriteDialog.loading ? '覆盖中...' : '覆盖并同步'"
-      :loading="sourceSyncOverwriteDialog.loading"
-      :error="sourceSyncOverwriteDialog.error"
-      @close="closeSourceSyncOverwriteDialog"
-      @confirm="confirmSourceSyncOverwrite"
-    >
-      <p class="manager-skill-description">
-        以下技能路径已存在软链接，覆盖会先移除旧链接再写入新链接。
-      </p>
-      <div class="manager-delete-confirm-list">
-        <div
-          v-for="(conflict, index) in sourceSyncOverwriteDialog.conflicts"
-          :key="`${conflict.skillName}-${conflict.pathId}-${index}`"
-          class="manager-import-skill-row manager-import-skill-row--readonly"
-        >
-          <div class="manager-skill-headline">
-            <div class="manager-skill-headline__meta">
-              <span class="manager-skill-name">{{ conflict.skillName }}</span>
-              <span class="manager-skill-updated">
-                {{ conflict.pathId }}
-              </span>
-            </div>
-            <span class="pill danger-pill">{{ conflict.existingKind }}</span>
-          </div>
-          <p class="manager-skill-description">{{ conflict.detail }}</p>
-        </div>
-      </div>
-    </ConfirmDialog>
 </template>

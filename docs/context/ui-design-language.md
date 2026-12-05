@@ -27,7 +27,7 @@ Reins 是开发者本地常驻的控制台:数据是主角,框架退后。视觉
 - 排序/开关类小按钮:开启态 tint,不实心。
 - 错误/加载失败条:`--color-danger-tint` 底 + `--color-danger-line` 描边 + danger 字(AppLoadError、usage-error 同口径)。
 - 输入控件:hover 时边框加深一档,mfocus 时主色边 + 焦点环。
-- 弹窗:16px 圆角、`backdrop-filter: blur(2px)` 的深色幕布、滚动区 `overscroll-behavior: contain`。
+- 弹窗:16px 圆角、`backdrop-filter: blur(2px)` 的深色幕布、滚动区 `overscroll-behavior: contain`；内容默认由 `DialogShell` 的 `.dialog-scroll` 内部滚动（头部与底部操作固定），只有自带内部滚动面的业务布局才显式接管高度分配。
 
 ## 已知未做
 

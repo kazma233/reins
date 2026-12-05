@@ -109,6 +109,9 @@ function openCreate() {
 }
 
 function openEdit(providerId: string) {
+  if (runningAction.value) {
+    return;
+  }
   const provider = (state.value?.providers ?? []).find((item) => item.id === providerId);
   if (!provider) {
     return;
@@ -163,6 +166,16 @@ function requestDeleteProvider(providerId: string) {
   deleteDialog.providerLabel = provider?.label ?? providerId;
   deleteError.value = null;
   deleteDialog.open = true;
+}
+
+// 删除入口收进编辑弹窗左下角：先关编辑，再复用原有删除确认。
+function handleDeleteProviderFromEdit() {
+  const providerId = form.originalProviderId;
+  if (!providerId) {
+    return;
+  }
+  editOpen.value = false;
+  requestDeleteProvider(providerId);
 }
 
 function closeDeleteDialog() {
@@ -252,9 +265,22 @@ function confirmDeleteProvider() {
     <div v-if="loadingState" class="providers-loading">读取中…</div>
 
     <div v-else-if="state && (state.providers ?? []).length > 0" class="providers-card-grid">
-      <AppCard v-for="provider in state.providers ?? []" :key="provider.id">
+      <AppCard
+        v-for="provider in state.providers ?? []"
+        :key="provider.id"
+        class="providers-editable-card"
+        @click="openEdit(provider.id)"
+      >
         <template #header>
-          <h4 class="providers-card__title">{{ provider.label }}</h4>
+          <button
+            class="providers-card__title-button"
+            :aria-label="`编辑提供商：${provider.label}`"
+            :disabled="runningAction"
+            type="button"
+            @click.stop="openEdit(provider.id)"
+          >
+            <span class="providers-card__title">{{ provider.label }}</span>
+          </button>
         </template>
         <template #ext>
           <span class="providers-card__models">{{ (provider.models ?? []).length }} 个模型</span>
@@ -290,15 +316,9 @@ function confirmDeleteProvider() {
             :disabled="runningAction || syncTargetsFor(provider.id).targets.length === 0"
             type="button"
             :title="syncTargetsFor(provider.id).buttonTitle"
-            @click="openSyncDialog(provider.id)"
+            @click.stop="openSyncDialog(provider.id)"
           >
             同步
-          </button>
-          <button class="secondary-button" :disabled="runningAction" type="button" @click="openEdit(provider.id)">
-            编辑
-          </button>
-          <button class="danger-button" :disabled="runningAction" type="button" @click="requestDeleteProvider(provider.id)">
-            删除提供商
           </button>
         </template>
       </AppCard>
@@ -317,6 +337,7 @@ function confirmDeleteProvider() {
       :step="editStep"
       @close="editOpen = false"
       @confirm="confirmEdit"
+      @delete="handleDeleteProviderFromEdit"
     />
 
     <!-- 打开时才挂载：open 与 providerId 同一次更新里置位，弹窗用 immediate 初始化 -->

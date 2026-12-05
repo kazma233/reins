@@ -49,6 +49,26 @@ func readConfigSources(t *testing.T, store *WorkspaceConfigStore) []string {
 	return ids
 }
 
+func TestConfigViewPreservesSkillSourceCreationOrder(t *testing.T) {
+	root := testsupport.TestDir(t, "config-source-order")
+	store := storeWithLocalSources(t, root, "source-z", "source-a")
+
+	state, err := WorkspaceStateInner(store)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	if state.Document == nil || state.Document.Config == nil {
+		t.Fatal("state carries document")
+	}
+	ids := make([]string, 0, len(state.Document.Config.SkillSources))
+	for _, source := range state.Document.Config.SkillSources {
+		ids = append(ids, source.ID)
+	}
+	if !equalStrings(ids, []string{"source-z", "source-a"}) {
+		t.Fatalf("来源应按创建顺序而非 id 字节序：%v", ids)
+	}
+}
+
 func TestDeleteSkillSourceInnerRemovesEntryFromConfigFile(t *testing.T) {
 	_, root := newTestStore(t, "config-delete-single")
 	store := storeWithLocalSources(t, root, "source-a", "source-b")

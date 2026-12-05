@@ -126,17 +126,25 @@ export function GetProjectPathPresets(projectDir: string): $CancellablePromise<$
 }
 
 /**
+ * GetSkillPathContent：单条技能路径的管理弹窗内容（链接 + 外部技能）。
+ */
+export function GetSkillPathContent(pathName: string): $CancellablePromise<$models.SkillPathContent | null> {
+    return $Call.ByID(382235821, pathName);
+}
+
+/**
+ * GetSkillPathOverview：技能路径卡片摘要（2026-12-04 路径优先重构新增；
+ * 旧 get_sync_path_options 的读模型拆成 overview + content）。
+ */
+export function GetSkillPathOverview(): $CancellablePromise<$models.SkillPathOverview[] | null> {
+    return $Call.ByID(2314469259);
+}
+
+/**
  * GetSkillPathPresets 对齐 get_skill_path_presets。
  */
 export function GetSkillPathPresets(): $CancellablePromise<$models.SkillPathPreset[] | null> {
     return $Call.ByID(4071578028);
-}
-
-/**
- * GetSyncPathOptions 对齐 get_sync_path_options。
- */
-export function GetSyncPathOptions(): $CancellablePromise<$models.SyncPathOption[] | null> {
-    return $Call.ByID(1523734472);
 }
 
 /**
@@ -192,6 +200,21 @@ export function PreviewSkillPathCleanup(name: string): $CancellablePromise<$mode
 }
 
 /**
+ * PreviewSourceAssociatedRemoval：来源侧「从已关联路径移除」只读预演。
+ */
+export function PreviewSourceAssociatedRemoval(sourceID: string): $CancellablePromise<$models.SourceAssociatedRemovalPreview | null> {
+    return $Call.ByID(4185119451, sourceID);
+}
+
+/**
+ * PreviewSourceAssociatedUpdate：来源侧「更新已关联路径」只读预演。拉取
+ * 取消槽与 get_sync_skill_options 同槽：预演可能首次 clone 来源。
+ */
+export function PreviewSourceAssociatedUpdate(sourceID: string): $CancellablePromise<$models.SourceAssociatedUpdatePreview | null> {
+    return $Call.ByID(1412860728, sourceID);
+}
+
+/**
  * PreviewSourceSyncConflicts 对齐 preview_source_sync_conflicts。
  */
 export function PreviewSourceSyncConflicts(input: $models.SourceSyncInput): $CancellablePromise<$models.SourceSyncConflict[] | null> {
@@ -207,10 +230,10 @@ export function RefreshGitSkillSource(sourceID: string): $CancellablePromise<$mo
 }
 
 /**
- * RemoveSkillPathLink 对齐 remove_skill_path_link。
+ * RemoveSkillPathEntry：移除一条目录链接或外部技能目录；别名路径拒绝。
  */
-export function RemoveSkillPathLink(pathName: string, destinationPath: string): $CancellablePromise<$models.SkillSyncItem | null> {
-    return $Call.ByID(3063112128, pathName, destinationPath);
+export function RemoveSkillPathEntry(pathName: string, entryName: string, kind: $models.SkillPathEntryKind): $CancellablePromise<$models.SkillSyncItem | null> {
+    return $Call.ByID(3029340836, pathName, entryName, kind);
 }
 
 /**

@@ -68,6 +68,21 @@ func parseMcpConfigType(value string) (agents.McpConfigType, error) {
 	return "", fmt.Errorf("未知 config_type：%s", value)
 }
 
+// SkillPathDirState：技能路径目录本身的盘上状态。missing 是中性「尚未创建」
+// 还是错误路径无法仅凭 Stat 区分；别名断链、非目录、不可访问、不可读分开
+// 呈现，界面才能给出准确的颜色与说明。
+type SkillPathDirState string
+
+const (
+	SkillPathDirReady        SkillPathDirState = "ready"
+	SkillPathDirMissing      SkillPathDirState = "missing"
+	SkillPathDirAlias        SkillPathDirState = "alias"
+	SkillPathDirBrokenLink   SkillPathDirState = "brokenLink"
+	SkillPathDirNotDirectory SkillPathDirState = "notDirectory"
+	SkillPathDirInaccessible SkillPathDirState = "inaccessible"
+	SkillPathDirUnreadable   SkillPathDirState = "unreadable"
+)
+
 // SkillLinkState：技能路径目录下链接的归类（serde camelCase——该枚举
 // 是前端契约里唯一的 camelCase 枚举，拼写以 ts 生成物为准）。
 type SkillLinkState string
@@ -95,6 +110,24 @@ type McpSyncAction string
 const (
 	McpSyncActionCreate McpSyncAction = "create"
 	McpSyncActionRemove McpSyncAction = "remove"
+)
+
+// SkillPathEntryKind：技能路径里可单独移除的条目类型。链接与外部技能目录
+// 的删除确认强度不同，前端按成员引用分流。
+type SkillPathEntryKind string
+
+const (
+	SkillPathEntryLink          SkillPathEntryKind = "link"
+	SkillPathEntryExternalSkill SkillPathEntryKind = "externalSkill"
+)
+
+// SourceAssociatedSkipReason：来源批量更新预演里整条路径被跳过的原因。零值
+// 表示可执行；值即契约，前端按成员引用分流。
+type SourceAssociatedSkipReason string
+
+const (
+	SourceAssociatedSkipAlias    SourceAssociatedSkipReason = "alias"
+	SourceAssociatedSkipConflict SourceAssociatedSkipReason = "conflict"
 )
 
 // ---------------------------------------------------------------------------
@@ -272,9 +305,11 @@ type WorkspaceInspection struct {
 
 // SkillPathInspection：技能路径巡检（dirLink 为「写 null」的 Option）。
 type SkillPathInspection struct {
-	Name      string            `json:"name"`
-	DirExists bool              `json:"dirExists"`
-	DirLink   *SkillDirLinkView `json:"dirLink"`
+	Name           string            `json:"name"`
+	DirExists      bool              `json:"dirExists"`
+	DirState       SkillPathDirState `json:"dirState"`
+	DirStateDetail string            `json:"dirStateDetail"`
+	DirLink        *SkillDirLinkView `json:"dirLink"`
 }
 
 // McpInspection：MCP 条目在各 MCP 路径的巡检。
@@ -472,16 +507,6 @@ type SourceSyncConflict struct {
 	Detail          string `json:"detail"`
 }
 
-// SyncPathOption：同步弹窗的技能路径候选（linkedPathID/dirLinkTarget 为
-// 「写 null」的 Option）。
-type SyncPathOption struct {
-	Name          string                 `json:"name"`
-	Dir           string                 `json:"dir"`
-	LinkedPathID  *string                `json:"linkedPathId"`
-	DirLinkTarget *string                `json:"dirLinkTarget"`
-	Links         []SkillLinkAssociation `json:"links"`
-}
-
 // SkillLinkAssociation：技能路径目录直接子项中发现的目录链接；实际
 // 链接而非 config.yaml 才是安装状态的权威来源。
 type SkillLinkAssociation struct {
@@ -514,6 +539,74 @@ type SyncSkillOption struct {
 type SyncSkillOptionsResult struct {
 	Skills     []SyncSkillOption `json:"skills"`
 	SourceRoot string            `json:"sourceRoot"`
+}
+
+// SkillPathOverview：技能路径卡片摘要。计数只统计条目自己的内容；目录本身
+// 是软链接（别名路径）时内容归链接另一端，计数为 0，前端据 dirLinkTarget
+// 识别只读态。
+type SkillPathOverview struct {
+	Name                string  `json:"name"`
+	Dir                 string  `json:"dir"`
+	DirExists           bool    `json:"dirExists"`
+	LinkedPathID        *string `json:"linkedPathId"`
+	DirLinkTarget       *string `json:"dirLinkTarget"`
+	InstalledCount      int     `json:"installedCount"`
+	PendingCleanupCount int     `json:"pendingCleanupCount"`
+	ExternalCount       int     `json:"externalCount"`
+}
+
+// SkillPathContent：技能路径管理弹窗的完整内容。links 是所有目录链接的
+// 归类，externalSkills 是直接子目录里的真实技能目录（非 Reins 写入）。
+type SkillPathContent struct {
+	Name           string                 `json:"name"`
+	Dir            string                 `json:"dir"`
+	DirExists      bool                   `json:"dirExists"`
+	LinkedPathID   *string                `json:"linkedPathId"`
+	DirLinkTarget  *string                `json:"dirLinkTarget"`
+	Links          []SkillLinkAssociation `json:"links"`
+	ExternalSkills []ExternalSkillView    `json:"externalSkills"`
+}
+
+// ExternalSkillView：技能路径直接子目录里的真实技能目录。只认直接子目录、
+// 自身含 SKILL.md 的目录；分类目录与普通文件不在这里出现。
+type ExternalSkillView struct {
+	Name        string  `json:"name"`
+	Path        string  `json:"path"`
+	Description *string `json:"description,omitempty"`
+}
+
+// SourceAssociatedUpdatePath：来源批量更新预演里的单条已关联路径。
+// skipReason 为空表示可执行；alias/conflict 表示整条路径跳过。
+type SourceAssociatedUpdatePath struct {
+	PathID       string                     `json:"pathId"`
+	Dir          string                     `json:"dir"`
+	SkipReason   SourceAssociatedSkipReason `json:"skipReason"`
+	Conflicts    []SourceSyncConflict       `json:"conflicts"`
+	AddCount     int                        `json:"addCount"`
+	RemoveCount  int                        `json:"removeCount"`
+	RefreshCount int                        `json:"refreshCount"`
+}
+
+// SourceAssociatedUpdatePreview：来源侧「更新已关联路径」的预演结果。
+// sourceRoot/skills 是执行阶段的快照，避免逐路径重复发现/拉取。
+type SourceAssociatedUpdatePreview struct {
+	SourceRoot string                       `json:"sourceRoot"`
+	Skills     []SyncSkillOption            `json:"skills"`
+	Paths      []SourceAssociatedUpdatePath `json:"paths"`
+	Warnings   []string                     `json:"warnings"`
+}
+
+// SourceAssociatedRemovalPath：来源批量移除预演里的单条路径。
+type SourceAssociatedRemovalPath struct {
+	PathID string          `json:"pathId"`
+	Dir    string          `json:"dir"`
+	Links  []SkillSyncItem `json:"links"`
+}
+
+// SourceAssociatedRemovalPreview：来源侧「从已关联路径移除」的预演结果。
+type SourceAssociatedRemovalPreview struct {
+	Paths    []SourceAssociatedRemovalPath `json:"paths"`
+	Warnings []string                      `json:"warnings"`
 }
 
 // SkillSourceRefreshResult：refresh_git_skill_source 的返回；cancelled=true
@@ -956,6 +1049,9 @@ type ResolvedSkillSourceDefinition struct {
 	Description         *string
 	IncludeNamePatterns []string
 	IncludePathPatterns []string
+	// Order：config.yaml 里的列表序号，即创建顺序。导入总在末尾追加；
+	// 视图按此排序，不再按 UUID 字节序打乱。
+	Order int
 }
 
 // ResolvedMcpConfig：解析完成的 MCP 条目。
@@ -1003,6 +1099,20 @@ func sortedKeys[V any](values map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// sortedSkillSourceIDs：来源列表按创建顺序（config.yaml 列表序号）排序；
+// 手工构造、缺少 Order 的条目退回 ID 字节序，保持旧测试的可预测性。
+func sortedSkillSourceIDs(values map[string]*ResolvedSkillSourceDefinition) []string {
+	ids := sortedKeys(values)
+	sort.SliceStable(ids, func(i, j int) bool {
+		left, right := values[ids[i]], values[ids[j]]
+		if left != nil && right != nil && left.Order != right.Order {
+			return left.Order < right.Order
+		}
+		return ids[i] < ids[j]
+	})
+	return ids
 }
 
 // normalizeRawManagerConfig：落盘前的 nil 集合归一。serde 的 BTreeMap/Vec

@@ -14,6 +14,7 @@ import type { WorkspaceStateContext } from "../../composables/useWorkspaceState"
 import { McpSyncAction } from "../../types";
 import type {
   McpInspection,
+  McpPathView,
   WorkspaceConfigDocument,
   WorkspaceInspection,
 } from "../../types";
@@ -86,6 +87,25 @@ const {
 const configMcps = computed(() => configDocument.value?.config?.mcps ?? []);
 const configMcpPaths = computed(() => configDocument.value?.config?.mcpPaths ?? []);
 
+function handleOpenMcpPathEdit(path: McpPathView) {
+  if (props.runningAction) return;
+  openMcpPathEditDialog(path);
+}
+
+function handleDeleteMcpPathFromEdit() {
+  const name = mcpPathDialog.form.originalName;
+  if (!name) return;
+  closeMcpPathDialog();
+  openMcpPathDeleteDialog(name);
+}
+
+function handleDeleteMcpFromEdit() {
+  const name = mcpCreateDialog.form.originalName;
+  if (!name) return;
+  closeMcpCreateDialog();
+  openMcpDeleteDialog([name]);
+}
+
 const inspectionMap = computed<Map<string, McpInspection>>(
   () => new Map((inspection.value?.mcps ?? []).map((mcp) => [mcp.name, mcp])),
 );
@@ -152,7 +172,6 @@ const confirmRemoveItems = computed(() =>
                 :inspection="inspectionMap.get(mcp.name) ?? null"
                 :loading="runningAction"
                 @edit-mcp="openMcpEditDialog"
-                @request-delete-mcp="openMcpDeleteDialog"
               />
             </div>
           </template>
@@ -172,29 +191,19 @@ const confirmRemoveItems = computed(() =>
               <AppCard
                 v-for="path in configMcpPaths"
                 :key="path.name"
+                class="manager-editable-card manager-mcp-path-card"
+                @click="handleOpenMcpPathEdit(path)"
               >
                 <template #header>
-                  <span class="manager-target-row__name-text">{{ path.name }}</span>
-                </template>
-                <template #ext>
-                  <div class="manager-target-row__actions">
-                    <button
-                      class="secondary-button"
-                      :disabled="runningAction"
-                      type="button"
-                      @click="openMcpPathEditDialog(path)"
-                    >
-                      编辑
-                    </button>
-                    <button
-                      class="danger-button"
-                      :disabled="runningAction"
-                      type="button"
-                      @click="openMcpPathDeleteDialog(path.name)"
-                    >
-                      删除
-                    </button>
-                  </div>
+                  <button
+                    class="manager-editable-card__title-button"
+                    :aria-label="`编辑 MCP 路径：${path.name}`"
+                    :disabled="runningAction"
+                    type="button"
+                    @click.stop="handleOpenMcpPathEdit(path)"
+                  >
+                    <span class="manager-target-row__name-text">{{ path.name }}</span>
+                  </button>
                 </template>
                 <div class="manager-target-row__meta manager-target-row__meta--paths">
                   <span><strong>配置</strong><span>{{ path.configPath }}</span></span>
@@ -298,6 +307,7 @@ const confirmRemoveItems = computed(() =>
     @clear-field-error="clearMcpFormError"
     @close="closeMcpCreateDialog"
     @confirm="handleCreateWorkspaceMcp"
+    @delete="handleDeleteMcpFromEdit"
   />
 
   <ConfirmDialog
@@ -354,6 +364,7 @@ const confirmRemoveItems = computed(() =>
     :project-root-error="mcpPathProject.rootError"
     @close="closeMcpPathDialog"
     @confirm="handleSubmitMcpPath"
+    @delete="handleDeleteMcpPathFromEdit"
     @clear-field-error="clearMcpPathFormError"
     @apply-preset="handleApplyMcpPathPreset"
     @select-config-type="handleSelectMcpPathConfigType"

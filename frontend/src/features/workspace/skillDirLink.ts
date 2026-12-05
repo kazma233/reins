@@ -1,6 +1,6 @@
 import { computed } from "vue";
 
-import type { WorkspaceInspection } from "./types";
+import { SkillPathDirState, type WorkspaceInspection } from "./types";
 
 export type SkillDirLinkLookup = {
   // 链接指向的原始目的地：界面显示的就是「这个链接挂在哪」。落点不是
@@ -9,7 +9,44 @@ export type SkillDirLinkLookup = {
   // 技能路径的目录在盘上是否存在：可能是待安装，也可能是路径写错——
   // 界面中性提示，不下结论。
   exists: boolean;
+  state: SkillPathDirState;
+  detail: string;
 };
+
+export type SkillPathDirStateInfo = {
+  textClass: string;
+};
+
+const DIR_STATE_INFO: Record<SkillPathDirState, SkillPathDirStateInfo> = {
+  [SkillPathDirState.SkillPathDirReady]: {
+    textClass: "manager-path-dir--muted",
+  },
+  [SkillPathDirState.SkillPathDirMissing]: {
+    textClass: "manager-path-dir--warning",
+  },
+  [SkillPathDirState.SkillPathDirAlias]: {
+    textClass: "manager-path-dir--info",
+  },
+  [SkillPathDirState.SkillPathDirBrokenLink]: {
+    textClass: "manager-path-dir--danger",
+  },
+  [SkillPathDirState.SkillPathDirNotDirectory]: {
+    textClass: "manager-path-dir--danger",
+  },
+  [SkillPathDirState.SkillPathDirInaccessible]: {
+    textClass: "manager-path-dir--danger",
+  },
+  [SkillPathDirState.SkillPathDirUnreadable]: {
+    textClass: "manager-path-dir--danger",
+  },
+  [SkillPathDirState.$zero]: {
+    textClass: "manager-path-dir--muted",
+  },
+};
+
+export function skillPathDirStateInfo(state: SkillPathDirState): SkillPathDirStateInfo {
+  return DIR_STATE_INFO[state] ?? DIR_STATE_INFO[SkillPathDirState.$zero];
+}
 
 // 技能路径列表的 inspection 行索引：按条目名查落点归属与存在性，与后端
 // inspection 的条目名口径一致。
@@ -22,6 +59,8 @@ export function buildSkillDirLinkMap(
     map.set(path.name, {
       place: path.dirLink?.linkTarget ?? "",
       exists: path.dirExists,
+      state: path.dirState ?? SkillPathDirState.$zero,
+      detail: path.dirStateDetail ?? "",
     });
   }
   return map;

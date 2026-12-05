@@ -1,4 +1,10 @@
-import { SkillLinkState, type SkillLinkAssociation, type SkillSourceConfigView, type SyncPathOption } from "./types";
+import { extractErrorMessage } from "@shared/lib/errors";
+import {
+  SkillLinkState,
+  type SkillLinkAssociation,
+  type SkillSourceConfigView,
+  type SourceSyncResult,
+} from "./types";
 
 export type SkillLinkStateInfo = {
   label: string;
@@ -8,10 +14,10 @@ export type SkillLinkStateInfo = {
 
 // $zero 是 bindings 枚举的 Go 零值占位，wire 上不会有意出现；映射为中性降级值。
 const STATE_INFO: Record<SkillLinkAssociation["state"], SkillLinkStateInfo> = {
-  [SkillLinkState.LinkStateLinked]: { label: "已关联", tone: "linked", pendingCleanup: false },
-  [SkillLinkState.LinkStateExcluded]: { label: "待清理: 已排除", tone: "cleanup", pendingCleanup: true },
-  [SkillLinkState.LinkStateSourceMissed]: { label: "待清理: 源已删除", tone: "cleanup", pendingCleanup: true },
-  [SkillLinkState.LinkStateUnmanaged]: { label: "非受管来源", tone: "unmanaged", pendingCleanup: false },
+  [SkillLinkState.LinkStateLinked]: { label: "已装", tone: "linked", pendingCleanup: false },
+  [SkillLinkState.LinkStateExcluded]: { label: "已排除", tone: "cleanup", pendingCleanup: true },
+  [SkillLinkState.LinkStateSourceMissed]: { label: "源已缺失", tone: "cleanup", pendingCleanup: true },
+  [SkillLinkState.LinkStateUnmanaged]: { label: "非受管链接", tone: "unmanaged", pendingCleanup: false },
   [SkillLinkState.$zero]: { label: "", tone: "unmanaged", pendingCleanup: false },
 };
 
@@ -32,8 +38,6 @@ export function skillLinkSourceLabel(
   if (currentSourceId && matchedSourceIds.includes(currentSourceId)) {
     const otherSourceIds = matchedSourceIds.filter((sourceId) => sourceId !== currentSourceId);
     if (otherSourceIds.length === 0) {
-      // 纯当前来源的链接:行底色已标出归属,不再重复一行「当前来源」。
-      // 混合归属时仍要报出其它来源的名字,那是别处看不到的信息。
       return "";
     }
     return `当前来源 · ${otherSourceIds.map(getSourceLabel).join("、")}`;
@@ -72,45 +76,8 @@ export function hasCurrentSourceSkillLinks(
   );
 }
 
-// 目录是软链接的路径：那个目录不属于它，内容由链接另一端负责，因此不参与
-// 同步选择。判定只看「是不是链接」——能叫出归属（linkedPathId）与叫不出
-// （外部目录、断链）一样不可选，后者此前会静默失效。
-export function skillDirIsAlias(path: SyncPathOption): boolean {
-  return Boolean(path.dirLinkTarget ?? path.linkedPathId);
-}
-
-// 能被勾选的路径：目录是软链接（内容归另一条路径或外部）的都不参与同步选择。
-export function isSelectableSyncPath(path: SyncPathOption): boolean {
-  return !skillDirIsAlias(path);
-}
-
-// 可勾选路径的 id 列表：同步弹窗与路径分组组件的全选/计数共用同一份判定。
-export function selectableSyncPathIds(paths: SyncPathOption[]): string[] {
-  return paths.filter(isSelectableSyncPath).map((path) => path.name);
-}
-
-// 打开同步弹窗时的路径预选：只挑已经装了当前来源内容的那批（列表里带
-// 「关联」标签的路径），让用户接着把来源新增的 skill 补过去，不用每次重新勾。
-export function defaultSelectedSyncPathIds(
-  paths: SyncPathOption[],
-  currentSourceId?: string,
-): string[] {
-  return paths
-    .filter(isSelectableSyncPath)
-    .filter((path) => hasCurrentSourceSkillLinks(path.links ?? [], currentSourceId))
-    .map((path) => path.name);
-}
-
-// 只有非受管来源的链接可以逐条移除：它们不属于任何已配置来源，没有来源级的
-// 清理入口；待清理项仍归属当前来源，由移除同步或下次同步统一处理。
-export function canRemoveSkillLink(link: SkillLinkAssociation): boolean {
-  return link.state === SkillLinkState.LinkStateUnmanaged;
-}
-
 // 展示链接的源路径:按当前来源取后端统一下发的相对路径(与安装面同一套
-// Windows/大小写口径),查不到(非归属来源、未指定)退回绝对路径。此前的
-// 前端归一化(Windows 前缀剥离、大小写折叠、尾斜杠清理)是对后端 classify
-// 已算出值的重实现,已删。
+// Windows/大小写口径),查不到(非归属来源、未指定)退回绝对路径。
 export function skillLinkSourcePath(
   link: SkillLinkAssociation,
   currentSourceId?: string,
@@ -124,4 +91,39 @@ export function skillLinkSourcePath(
 
 export function pendingSkillLinkCleanupCount(links: SkillLinkAssociation[]): number {
   return links.filter((link) => skillLinkStateInfo(link.state).pendingCleanup).length;
+}
+
+// 同步类命令的回执：一句话文案加成败。路径侧按来源、来源侧按路径逐条执行，
+// 回执形态相同，文案只在这里拼一次。
+export type SyncReceipt = {
+  text: string;
+  failed: boolean;
+};
+
+// 命令自带 warnings 说明部分落点没按预期处理，按失败呈现而不是报成功。
+export function syncApplyReceipt(result: SourceSyncResult): SyncReceipt {
+  const warnings = result.warnings ?? [];
+  if (warnings.length > 0) return { text: warnings.join("；"), failed: true };
+  return {
+    text: `移除 ${(result.removed ?? []).length} 个旧链接，写入/刷新 ${(result.applied ?? []).length} 个链接。`,
+    failed: false,
+  };
+}
+
+export function syncRemoveReceipt(result: SourceSyncResult): SyncReceipt {
+  return { text: `移除 ${(result.removed ?? []).length} 个链接。`, failed: false };
+}
+
+// 批量入口逐条执行时，单条失败不能中断其余条目：把「执行、成功取文案、失败
+// 取错误」收在一处，调用方只管把回执记下来。
+export async function settleReceipt(
+  action: () => Promise<SourceSyncResult>,
+  summarize: (result: SourceSyncResult) => SyncReceipt,
+  failure: string,
+): Promise<SyncReceipt> {
+  try {
+    return summarize(await action());
+  } catch (error) {
+    return { text: extractErrorMessage(error, failure), failed: true };
+  }
 }

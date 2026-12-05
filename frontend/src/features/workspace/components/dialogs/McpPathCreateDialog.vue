@@ -43,6 +43,7 @@ const props = defineProps<McpPathCreateDialogProps>();
 defineEmits<{
   close: [];
   confirm: [];
+  delete: [];
   clearFieldError: [field: string];
   applyPreset: [presetName: string];
   selectConfigType: [configType: string];
@@ -88,6 +89,15 @@ const activeExamples = computed<McpFormatExample[]>(() =>
     @close="$emit('close')"
   >
     <template #actions>
+      <button
+        v-if="!isCreate"
+        class="danger-button manager-edit-dialog__delete"
+        :disabled="loading"
+        type="button"
+        @click="$emit('delete')"
+      >
+        删除 MCP 路径
+      </button>
       <button
         class="primary-button"
         :disabled="loading"

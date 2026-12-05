@@ -139,6 +139,37 @@
   font-weight: 600;
 }
 
+/* 可点击编辑的卡片：卡片主体点开编辑，业务操作按钮自行 stop。 */
+.providers-editable-card {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .providers-editable-card:hover {
+    border-color: var(--color-muted-soft);
+  }
+}
+
+.providers-card__title-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.providers-card__title-button:disabled {
+  cursor: default;
+}
+
 .providers-card__models {
   color: var(--color-muted);
   font-size: var(--font-size-sm);
@@ -285,6 +316,11 @@
 }
 
 /* 表单（编辑弹窗 / 应用弹窗共用） */
+
+/* 编辑弹窗的删除放左下角：动作行尾部对齐只把保存按钮留在右侧。 */
+.providers-edit-dialog__delete {
+  margin-right: auto;
+}
 
 .providers-field {
   display: flex;

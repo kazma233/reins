@@ -8,9 +8,13 @@ import type {
   WorkspaceSelection,
   WorkspaceMcpMutationResult,
   WorkspacePathMutationResult,
-  SyncPathOption,
+  SkillPathContent,
+  SkillPathOverview,
+  SkillPathEntryKind,
   SyncSkillOptionsResult,
   SkillSyncItem,
+  SourceAssociatedRemovalPreview,
+  SourceAssociatedUpdatePreview,
   SourceSyncInput,
   SourceSyncConflict,
   SourceSyncResult,
@@ -306,8 +310,24 @@ export function deleteSkillSources(sourceIds: string[]): Promise<void> {
   return bindingsCall(WorkspaceService.DeleteSkillSources(sourceIds));
 }
 
-export function getSyncPathOptions(): Promise<SyncPathOption[]> {
-  return bindingsCall(WorkspaceService.GetSyncPathOptions());
+export function getSkillPathOverview(): Promise<SkillPathOverview[]> {
+  return bindingsCall(WorkspaceService.GetSkillPathOverview());
+}
+
+export function getSkillPathContent(pathName: string): Promise<SkillPathContent> {
+  return bindingsCall(WorkspaceService.GetSkillPathContent(pathName));
+}
+
+export function previewSourceAssociatedUpdate(
+  sourceId: string
+): Promise<SourceAssociatedUpdatePreview> {
+  return bindingsCall(WorkspaceService.PreviewSourceAssociatedUpdate(sourceId));
+}
+
+export function previewSourceAssociatedRemoval(
+  sourceId: string
+): Promise<SourceAssociatedRemovalPreview> {
+  return bindingsCall(WorkspaceService.PreviewSourceAssociatedRemoval(sourceId));
 }
 
 export function getSyncSkillOptions(sourceId: string): Promise<SyncSkillOptionsResult> {
@@ -333,9 +353,10 @@ export function removeSourceSync(
   return bindingsCall(WorkspaceService.RemoveSourceSync(sourceId, pathNames));
 }
 
-export function removeSkillPathLink(
+export function removeSkillPathEntry(
   pathName: string,
-  destinationPath: string
+  entryName: string,
+  kind: SkillPathEntryKind
 ): Promise<SkillSyncItem> {
-  return bindingsCall(WorkspaceService.RemoveSkillPathLink(pathName, destinationPath));
+  return bindingsCall(WorkspaceService.RemoveSkillPathEntry(pathName, entryName, kind));
 }

@@ -51,6 +51,9 @@ body.dialog-open {
   padding: 0 16px;
 }
 
+/* 默认滚动契约：头部与底部操作固定，.dialog-scroll 是唯一滚动容器，
+   内容超出卡片可用高度时自动出现内部滚动条。只有自带内部滚动面的业务
+   布局（如 MCP 矩阵）才允许在域样式里显式覆盖这一行为。 */
 .dialog-scroll {
   max-height: min(68vh, 640px);
   overflow: auto;

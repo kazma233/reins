@@ -18,6 +18,7 @@ const props = defineProps<McpCreateDialogProps>();
 const emit = defineEmits<{
   close: [];
   confirm: [];
+  delete: [];
   clearFieldError: [field: string];
 }>();
 
@@ -36,6 +37,15 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
     @close="$emit('close')"
   >
     <template #actions>
+      <button
+        v-if="form.originalName"
+        class="danger-button manager-edit-dialog__delete"
+        :disabled="loading"
+        type="button"
+        @click="$emit('delete')"
+      >
+        删除 MCP 服务
+      </button>
       <button
         class="primary-button"
         :disabled="loading"

@@ -123,7 +123,7 @@ func assertLinkMissing(t *testing.T, path string) {
 // 同步弹窗的路径候选与链接归类
 // ---------------------------------------------------------------------------
 
-func TestSyncPathOptionsReportAllLinkStates(t *testing.T) {
+func TestSkillPathScanReportAllLinkStates(t *testing.T) {
 	root := testsupport.TestDir(t, "sync-path-link-states")
 	sourceRoot := filepath.Join(root, "source")
 	pathSkillDir := filepath.Join(root, "target", "skills")
@@ -147,9 +147,9 @@ func TestSyncPathOptionsReportAllLinkStates(t *testing.T) {
 
 	config := resolvedConfigOf(resolvedSkillPathFor("codex", pathSkillDir))
 	sources := []skillLinkSource{linkTestSource("local", sourceRoot, "linked")}
-	options, err := buildSyncPathOptionsWithSources(config, sources)
+	options, err := scanSkillPathOptions(config, sources)
 	if err != nil {
-		t.Fatalf("buildSyncPathOptionsWithSources: %v", err)
+		t.Fatalf("scanSkillPathOptions: %v", err)
 	}
 	links := options[0].Links
 
@@ -174,7 +174,7 @@ func TestSyncPathOptionsReportAllLinkStates(t *testing.T) {
 }
 
 // 来源根目录本身是别名时，缺失 skill 的链接仍要被发现并标注 SourceMissing。
-func TestSyncPathOptionsKeepMissingSkillWhenSourceRootIsLinked(t *testing.T) {
+func TestSkillPathScanKeepMissingSkillWhenSourceRootIsLinked(t *testing.T) {
 	root := testsupport.TestDir(t, "missing-skill-through-linked-source-root")
 	sourceRoot := filepath.Join(root, "source")
 	linkedSourceRoot := filepath.Join(root, "linked-source")
@@ -192,9 +192,9 @@ func TestSyncPathOptionsKeepMissingSkillWhenSourceRootIsLinked(t *testing.T) {
 
 	config := resolvedConfigOf(resolvedSkillPathFor("codex", pathSkillDir))
 	sources := []skillLinkSource{linkTestSource("local", linkedSourceRoot)}
-	options, err := buildSyncPathOptionsWithSources(config, sources)
+	options, err := scanSkillPathOptions(config, sources)
 	if err != nil {
-		t.Fatalf("buildSyncPathOptionsWithSources: %v", err)
+		t.Fatalf("scanSkillPathOptions: %v", err)
 	}
 	if len(options[0].Links) == 0 {
 		t.Fatal("missing skill link should be found")
@@ -209,7 +209,7 @@ func TestSyncPathOptionsKeepMissingSkillWhenSourceRootIsLinked(t *testing.T) {
 }
 
 // 来源根目录重叠时，一条链接可以同时归属多个来源；包含过滤逐来源独立判定。
-func TestSyncPathOptionsKeepAllOverlappingSourceMatches(t *testing.T) {
+func TestSkillPathScanKeepAllOverlappingSourceMatches(t *testing.T) {
 	root := testsupport.TestDir(t, "sync-target-overlapping-sources")
 	outerRoot := filepath.Join(root, "sources")
 	innerRoot := filepath.Join(outerRoot, "nested")
@@ -226,9 +226,9 @@ func TestSyncPathOptionsKeepAllOverlappingSourceMatches(t *testing.T) {
 		linkTestSource("outer", outerRoot),
 		linkTestSource("inner", innerRoot),
 	}
-	options, err := buildSyncPathOptionsWithSources(config, sources)
+	options, err := scanSkillPathOptions(config, sources)
 	if err != nil {
-		t.Fatalf("buildSyncPathOptionsWithSources: %v", err)
+		t.Fatalf("scanSkillPathOptions: %v", err)
 	}
 	if len(options[0].Links) == 0 {
 		t.Fatal("skill link should be found")
@@ -244,7 +244,7 @@ func TestSyncPathOptionsKeepAllOverlappingSourceMatches(t *testing.T) {
 
 // 整目录继承（replica 的 skills 目录指向 owner 的）不重复列出关联：
 // 同一批物理链接不误报为多份安装。
-func TestSyncPathOptionsDoNotDuplicateManagedDirectoryInheritance(t *testing.T) {
+func TestSkillPathScanDoNotDuplicateManagedDirectoryInheritance(t *testing.T) {
 	root := testsupport.TestDir(t, "sync-target-directory-inheritance")
 	sourceRoot := filepath.Join(root, "source")
 	ownerSkillDir := filepath.Join(root, "owner", "skills")
@@ -267,11 +267,11 @@ func TestSyncPathOptionsDoNotDuplicateManagedDirectoryInheritance(t *testing.T) 
 		resolvedSkillPathFor("replica", replicaSkillDir),
 	)
 	sources := []skillLinkSource{linkTestSource("local", sourceRoot)}
-	options, err := buildSyncPathOptionsWithSources(config, sources)
+	options, err := scanSkillPathOptions(config, sources)
 	if err != nil {
-		t.Fatalf("buildSyncPathOptionsWithSources: %v", err)
+		t.Fatalf("scanSkillPathOptions: %v", err)
 	}
-	var owner, replica *SyncPathOption
+	var owner, replica *skillPathScanOption
 	for i := range options {
 		switch options[i].Name {
 		case "owner":
@@ -300,7 +300,7 @@ func TestSyncPathOptionsDoNotDuplicateManagedDirectoryInheritance(t *testing.T) 
 // 链接另一端不是受管路径（外部目录或断链）时，命名归属为空，但「落点是别名」
 // 这件事必须带给界面——否则前端会保持可勾，勾了之后后端静默跳过（用户可见的
 // 静默失效）。这里锁住归属字段仍然有值。
-func TestSyncPathOptionsReportAliasSkillDirWithoutNamedOwner(t *testing.T) {
+func TestSkillPathScanReportAliasSkillDirWithoutNamedOwner(t *testing.T) {
 	root := testsupport.TestDir(t, "sync-target-external-alias")
 	externalSkillDir := filepath.Join(root, "external", "skills")
 	aliasSkillDir := filepath.Join(root, "project", "skills")
@@ -327,11 +327,11 @@ func TestSyncPathOptionsReportAliasSkillDirWithoutNamedOwner(t *testing.T) {
 		resolvedSkillPathFor("alias", aliasSkillDir),
 		resolvedSkillPathFor("broken", brokenSkillDir),
 	)
-	options, err := buildSyncPathOptionsWithSources(config, []skillLinkSource{linkTestSource("local", filepath.Join(root, "source"))})
+	options, err := scanSkillPathOptions(config, []skillLinkSource{linkTestSource("local", filepath.Join(root, "source"))})
 	if err != nil {
-		t.Fatalf("buildSyncPathOptionsWithSources: %v", err)
+		t.Fatalf("scanSkillPathOptions: %v", err)
 	}
-	byID := func(id string) *SyncPathOption {
+	byID := func(id string) *skillPathScanOption {
 		for i := range options {
 			if options[i].Name == id {
 				return &options[i]
@@ -699,9 +699,9 @@ func TestRemovePathSkillLinkOnlyDeletesLinksInsidePathSkillDir(t *testing.T) {
 	}
 }
 
-// 弹窗把扫描出来的 destination_path 原样回传给单条移除命令，所以展示用的
-// 路径字符串必须能通过后端的目录归属校验。
-func TestRemovePathSkillLinkAcceptsDestinationPathFromSyncOptions(t *testing.T) {
+// 弹窗把扫描出来的条目名原样回传给单条移除命令，所以展示侧的扫描结果必须
+// 能通过后端的目录归属校验。
+func TestRemoveSkillPathEntryAcceptsEntryNameFromPathContent(t *testing.T) {
 	root := testsupport.TestDir(t, "remove-link-round-trip")
 	unmanagedRoot := filepath.Join(root, "external")
 	pathSkillDir := filepath.Join(root, "target", "skills")
@@ -712,26 +712,20 @@ func TestRemovePathSkillLinkAcceptsDestinationPathFromSyncOptions(t *testing.T) 
 	mustSymlink(t, filepath.Join(unmanagedRoot, "external"), filepath.Join(pathSkillDir, "external"))
 
 	store := writeLinkStore(t, root)
-	options, err := BuildSyncPathOptions(store)
+	content, err := BuildSkillPathContent(store, "codex")
 	if err != nil {
-		t.Fatalf("BuildSyncPathOptions: %v", err)
+		t.Fatalf("BuildSkillPathContent: %v", err)
 	}
-	var option *SyncPathOption
-	for i := range options {
-		if options[i].Name == "codex" {
-			option = &options[i]
-		}
-	}
-	if option == nil || len(option.Links) == 0 {
+	if len(content.Links) == 0 {
 		t.Fatal("unmanaged link is scanned")
 	}
-	link := option.Links[0]
+	link := content.Links[0]
 	if link.State != LinkStateUnmanaged {
 		t.Fatalf("state：%s", link.State)
 	}
-	removed, err := RemovePathSkillLinkInner(store, option.Name, link.DestinationPath)
+	removed, err := RemoveSkillPathEntryInner(store, "codex", link.SkillName, SkillPathEntryLink)
 	if err != nil {
-		t.Fatalf("RemovePathSkillLinkInner: %v", err)
+		t.Fatalf("RemoveSkillPathEntryInner: %v", err)
 	}
 	if removed.SkillName != "external" {
 		t.Fatalf("removed：%+v", removed)

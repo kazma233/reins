@@ -32,9 +32,9 @@
 ### 配置与分发
 
 - 集中管理 Skills 和 MCP 配置
-- 管理多个 target，内置 `codex` / `claude` / `opencode` / `zcode` / `pi` / `grokbuild` / `dsh` 七种 preset
-- 从本地目录或 Git 仓库导入 Skills（Git 支持批量导入），并同步到选定的 target
-- 预览并写入 MCP 配置，检查其在各 target 上的安装状态；Pi（≥0.99）的 MCP 写 `~/.pi/agent/mcp.json` 顶层 `mcpServers`，legacy SSE transport 不受支持（分发界面置灰）
+- 管理多个技能路径与 MCP 路径，内置 `codex` / `claude` / `opencode` / `zcode` / `pi` / `grokbuild` / `dsh` 七种 preset
+- 从本地目录或 Git 仓库导入 Skills（Git 支持批量导入）；路径侧「管理技能」按来源选择部分/全部技能，来源侧「更新关联」把来源变化批量传播到已关联路径
+- 预览并写入 MCP 配置，检查其在各 MCP 路径上的安装状态；Pi（≥0.99）的 MCP 写 `~/.pi/agent/mcp.json` 顶层 `mcpServers`，legacy SSE transport 不受支持（分发界面置灰）
 - 新增技能路径或 MCP 路径时可先选项目根目录，再点工具名按项目内固定布局拼接完整路径；手填、原生目录/文件选择器与全局预设都保留
 
 ### 模型配置
@@ -49,9 +49,9 @@
 
 ### Skills 与软链分发
 
-Skills 来源支持本地目录与 Git 仓库（Git 支持 ref 与 include name/path patterns、批量导入）。`编辑` 只改 `config.yaml`，不动已有软链；`同步` 打开弹窗选择 skills 与 targets，目标处同名冲突先预览确认；`移除同步` 清理该来源分发到所选 targets 的软链；`强制拉取` 忽略自动更新间隔立即更新 git cache；`删除` 移除来源条目、其软链与不再被其他来源引用的 git cache。
+Skills 来源支持本地目录与 Git 仓库（Git 支持 ref 与 include name/path patterns、批量导入）。`编辑` 只改 `config.yaml`，不动已有软链；路径侧「管理技能」显示该技能路径里已装/待清理/非受管链接与外部技能，按来源选择部分或全部技能，取消勾选已装技能会在应用时移除；来源侧「更新关联」强制拉取 git 后把来源变化批量收敛到已关联路径（冲突路径跳过），「移除关联」只删该来源的链接。外部技能（直接子目录、含 `SKILL.md` 的真实目录）可逐个强确认删除；别名路径只读。
 
-分发统一用目录软链，不做真实拷贝：local 源软链指向源路径，git 源 clone 到 `<reins 目录>/git/<owner>/<repo>/` 后软链指向 clone（默认 24 小时增量更新一次）。`config.yaml` 不保存安装注册表，target 目录里的软链即分发状态；Reins 只删除解析后指向来源根目录的软链，不碰真实目录、普通文件与指向其它位置的软链（同步弹窗内可逐条移除非受管软链）。技能不再匹配 patterns 时不自动撤回，再次同步时按本次勾选重建。
+分发统一用目录软链，不做真实拷贝：local 源软链指向源路径，git 源 clone 到 `<reins 目录>/git/<owner>/<repo>/` 后软链指向 clone（默认 24 小时增量更新一次，来源侧更新会强制拉取）。`config.yaml` 不保存安装注册表，技能路径目录里的软链即分发状态；Reins 只删除解析后指向来源根目录的软链，不碰真实目录、普通文件与指向其它位置的软链（路径侧可逐条移除非受管链接；外部技能删除需强确认）。路径侧对受管技能的移除不是永久排除，来源侧批量更新会按匹配规则重新装回。
 
 ## 参考项目
 

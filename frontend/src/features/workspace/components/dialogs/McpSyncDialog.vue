@@ -151,7 +151,7 @@ function handleConfirm() {
 <template>
   <DialogShell
     :open="open"
-    dialog-class-name="manager-import-dialog manager-sync-dialog"
+    dialog-class-name="manager-import-dialog manager-sync-dialog manager-sync-dialog--contained"
     eyebrow="MCP 同步"
     title="同步 MCP 服务到 MCP 路径"
     title-id="mcp-sync-dialog-title"

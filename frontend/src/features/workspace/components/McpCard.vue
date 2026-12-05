@@ -6,7 +6,7 @@ import { McpPathState, McpTransport } from "../types";
 import type { McpConfigView, McpInspection } from "../types";
 
 // MCP 卡片是展示面：装卸统一走同步弹窗（决策记录
-// 2026-11-28-mcp-matrix-sync.md 第 4 条），这里只留状态 pill + 修改/删除。
+// 2026-11-28-mcp-matrix-sync.md 第 4 条）；点击卡片编辑，删除在编辑弹窗内。
 type McpCardProps = {
   mcp: McpConfigView;
   inspection: McpInspection | null;
@@ -17,10 +17,14 @@ const props = withDefaults(defineProps<McpCardProps>(), {
   loading: false,
 });
 
-defineEmits<{
+const emit = defineEmits<{
   editMcp: [mcp: McpConfigView];
-  requestDeleteMcp: [serverNames: string[]];
 }>();
+
+function handleEdit() {
+  if (props.loading) return;
+  emit("editMcp", props.mcp);
+}
 
 function formatMcpSummary(): string {
   if (props.mcp.transport === McpTransport.TransportStdio) {
@@ -37,12 +41,20 @@ const pathStates = computed(() => props.inspection?.paths ?? []);
 </script>
 
 <template>
-  <AppCard>
+  <AppCard class="manager-editable-card" @click="handleEdit">
     <template #header>
-      <span class="manager-skill-name">{{ mcp.name }}</span>
-      <span v-if="mcp.createdAt" class="manager-skill-updated">
-        新增于 {{ createdAtLabel }}
-      </span>
+      <button
+        class="manager-editable-card__title-button"
+        :aria-label="`编辑 MCP 服务：${mcp.name}`"
+        :disabled="loading"
+        type="button"
+        @click.stop="handleEdit"
+      >
+        <span class="manager-skill-name">{{ mcp.name }}</span>
+        <span v-if="mcp.createdAt" class="manager-skill-updated">
+          新增于 {{ createdAtLabel }}
+        </span>
+      </button>
     </template>
     <template #headerMeta>
       <span v-if="mcp.homepage" class="manager-header-path"><strong>主页</strong>{{ mcp.homepage }}</span>
@@ -61,23 +73,5 @@ const pathStates = computed(() => props.inspection?.paths ?? []);
       </span>
     </div>
 
-    <template #actions>
-      <button
-        class="secondary-button"
-        :disabled="loading"
-        type="button"
-        @click="$emit('editMcp', mcp)"
-      >
-        修改
-      </button>
-      <button
-        class="danger-button"
-        :disabled="loading"
-        type="button"
-        @click="$emit('requestDeleteMcp', [mcp.name])"
-      >
-        删除
-      </button>
-    </template>
   </AppCard>
 </template>

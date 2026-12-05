@@ -10,7 +10,10 @@ export {
     McpPathState,
     McpSyncAction,
     McpTransport,
-    SkillLinkState
+    SkillLinkState,
+    SkillPathDirState,
+    SkillPathEntryKind,
+    SourceAssociatedSkipReason
 } from "./models.js";
 
 export type {
@@ -18,6 +21,7 @@ export type {
     BatchGitSkillImportItemResult,
     BatchGitSkillImportResult,
     DiscoveredSkill,
+    ExternalSkillView,
     McpConfigView,
     McpFormatExample,
     McpFormatInfo,
@@ -38,7 +42,9 @@ export type {
     SkillDiscoveryResultView,
     SkillLinkAssociation,
     SkillPathCleanupPreview,
+    SkillPathContent,
     SkillPathInspection,
+    SkillPathOverview,
     SkillPathPreset,
     SkillPathView,
     SkillSourceConfigView,
@@ -46,10 +52,13 @@ export type {
     SkillSourceRefreshResult,
     SkillSourceRelative,
     SkillSyncItem,
+    SourceAssociatedRemovalPath,
+    SourceAssociatedRemovalPreview,
+    SourceAssociatedUpdatePath,
+    SourceAssociatedUpdatePreview,
     SourceSyncConflict,
     SourceSyncInput,
     SourceSyncResult,
-    SyncPathOption,
     SyncSkillOption,
     SyncSkillOptionsResult,
     ValidationReport,

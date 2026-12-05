@@ -47,6 +47,9 @@ entryKeyFor 口径，如 dsh 的清洗名），工具配置里用户手工添加
 McpCard 移除逐路径启停按钮与「同步到路径 (N)」按钮，只留每条路径的状态
 pill（不可点）+ 修改/删除；所有装卸收敛到同步弹窗。
 
+（2026-12-05 修订：McpCard 改为点击卡片进编辑、删除入口收进编辑弹窗，卡片上
+不再有修改/删除按钮；状态 pill 仍不可点。见 [workspace 面板卡片入口](2026-12-05-workspace-panel-entry-and-display.md)。）
+
 ### 5. 命令面收口
 
 - 新增 `preview_mcp_sync`（聚合预演）与 `sync_mcps_to_paths`（矩阵同步）。

@@ -45,20 +45,6 @@ func includePatternsOf(source *ResolvedSkillSourceDefinition) ([]string, []strin
 	return source.IncludeNamePatterns, source.IncludePathPatterns
 }
 
-// BuildSyncPathOptions：同步弹窗的全部技能路径候选，并标注目录是目录链接
-// （别名路径）的条目，让界面禁用并展示。
-func BuildSyncPathOptions(store *WorkspaceConfigStore) ([]SyncPathOption, error) {
-	config, err := store.Parse()
-	if err != nil {
-		return nil, err
-	}
-	sources, err := buildSkillLinkSources(store, config)
-	if err != nil {
-		return nil, err
-	}
-	return buildSyncPathOptionsWithSources(config, sources)
-}
-
 // skillLinkSource：链接归类用的来源投影。
 type skillLinkSource struct {
 	id                  string
@@ -86,9 +72,19 @@ func buildSkillLinkSources(store *WorkspaceConfigStore, config *ResolvedManagerC
 	return sources, nil
 }
 
-// buildSyncPathOptionsWithSources：与 source 根路径解析分离，保证关联
-// 分类不会 clone/pull git source。
-func buildSyncPathOptionsWithSources(config *ResolvedManagerConfig, sources []skillLinkSource) ([]SyncPathOption, error) {
+// skillPathScanOption：路径扫描的中间形态（链接归类 + 别名归属）。只服务
+// 路径摘要/内容与安装面测试，不是 wire 契约。
+type skillPathScanOption struct {
+	Name          string
+	Dir           string
+	LinkedPathID  *string
+	DirLinkTarget *string
+	Links         []SkillLinkAssociation
+}
+
+// scanSkillPathOptions：与 source 根路径解析分离，保证关联分类不会
+// clone/pull git source。
+func scanSkillPathOptions(config *ResolvedManagerConfig, sources []skillLinkSource) ([]skillPathScanOption, error) {
 	// 落点的链接状态由寻址层统一提供（是不是链接、内容属于谁、解出的真实
 	// 目录），本地不再自己 canonicalize 一遍。
 	links, err := config.skillDirLinks()
@@ -96,7 +92,7 @@ func buildSyncPathOptionsWithSources(config *ResolvedManagerConfig, sources []sk
 		return nil, err
 	}
 
-	options := make([]SyncPathOption, 0, len(links))
+	options := make([]skillPathScanOption, 0, len(links))
 	for _, entry := range links {
 		// 目录是软链接时：能对上受管技能路径就给出它的条目名（命名归属），
 		// 对不上就把链接解出的真实目录带出去——界面的「内容属谁 / 文件在哪」
@@ -120,7 +116,7 @@ func buildSyncPathOptionsWithSources(config *ResolvedManagerConfig, sources []sk
 			owner := entry.link.LinkedPathID
 			linkedPathID = &owner
 		}
-		options = append(options, SyncPathOption{
+		options = append(options, skillPathScanOption{
 			Name:          entry.name,
 			Dir:           support.DisplayPath(entry.path.Dir),
 			LinkedPathID:  linkedPathID,
@@ -422,16 +418,22 @@ func sourceSyncConflicts(config *ResolvedManagerConfig, sourceRoot string, selec
 	}
 	conflicts := make([]SourceSyncConflict, 0, len(installConflicts))
 	for _, conflict := range installConflicts {
-		conflicts = append(conflicts, SourceSyncConflict{
-			SkillName:       conflict.skillName,
-			PathID:          conflict.pathID,
-			SourcePath:      support.DisplayPath(conflict.sourcePath),
-			DestinationPath: support.DisplayPath(conflict.destinationPath),
-			ExistingKind:    conflict.existingKind,
-			Detail:          conflict.detail,
-		})
+		conflicts = append(conflicts, toSourceSyncConflict(conflict))
 	}
 	return conflicts, nil
+}
+
+// toSourceSyncConflict：安装面冲突 → wire 条目。预演与路径侧聚合共用同一
+// 转换，避免两处字段口径分叉。
+func toSourceSyncConflict(conflict installConflict) SourceSyncConflict {
+	return SourceSyncConflict{
+		SkillName:       conflict.skillName,
+		PathID:          conflict.pathID,
+		SourcePath:      support.DisplayPath(conflict.sourcePath),
+		DestinationPath: support.DisplayPath(conflict.destinationPath),
+		ExistingKind:    conflict.existingKind,
+		Detail:          conflict.detail,
+	}
 }
 
 func validateSyncSnapshotRoot(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition, sourceRoot string) (string, error) {
@@ -978,8 +980,8 @@ func removeSourceSymlinksWithRoot(config *ResolvedManagerConfig, sourceRoot stri
 	return removed, nil
 }
 
-// RemovePathSkillLinkInner：移除单条技能路径上的目录链接，用于同步弹窗里
-// 逐条清理非受管控条目。只删链接本身：先确认目标确实是目录链接，再删，
+// RemovePathSkillLinkInner：移除单条技能路径上的目录链接；路径侧单条移除的
+// 链接分支复用这里。只删链接本身：先确认目标确实是目录链接，再删，
 // 真实目录/文件一律拒绝。
 func RemovePathSkillLinkInner(store *WorkspaceConfigStore, pathName string, destinationPath string) (*SkillSyncItem, error) {
 	config, err := store.Parse()

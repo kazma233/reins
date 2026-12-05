@@ -17,6 +17,7 @@ const props = defineProps<SkillSourceEditDialogProps>();
 defineEmits<{
   close: [];
   confirm: [];
+  delete: [];
   refreshPreview: [];
 }>();
 
@@ -64,6 +65,14 @@ function handlePathPatternsInput(value: string) {
     @close="$emit('close')"
   >
     <template #actions>
+      <button
+        class="danger-button manager-edit-dialog__delete"
+        :disabled="loading"
+        type="button"
+        @click="$emit('delete')"
+      >
+        删除来源
+      </button>
       <button
         class="primary-button"
         :disabled="loading"

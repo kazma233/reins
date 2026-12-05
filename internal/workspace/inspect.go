@@ -4,7 +4,10 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 
 	"reins/internal/agents"
@@ -51,13 +54,20 @@ func inspectAppStateDocument(rawContent string, configPath string, env *support.
 	skillPaths := make([]SkillPathInspection, 0, len(config.SkillPaths))
 	for _, name := range sortedKeys(config.SkillPaths) {
 		path := config.SkillPaths[name]
-		inspection := SkillPathInspection{
-			Name:      name,
-			DirExists: pathExistsFollow(path.Dir),
-			DirLink:   nil,
-		}
+		var link SkillDirLink
 		if entry, linked := linkOf(links, name); linked {
-			inspection.DirLink = entry.link.View()
+			link = entry.link
+		}
+		state, detail := inspectSkillPathDir(path.Dir, link)
+		inspection := SkillPathInspection{
+			Name:           name,
+			DirExists:      pathExistsFollow(path.Dir),
+			DirState:       state,
+			DirStateDetail: detail,
+			DirLink:        nil,
+		}
+		if link.IsLink {
+			inspection.DirLink = link.View()
 		}
 		skillPaths = append(skillPaths, inspection)
 	}
@@ -165,4 +175,61 @@ func readExistingMCPEntriesCached(
 func pathExistsFollow(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// inspectSkillPathDir：技能路径目录的状态机。存在性布尔无法区分「尚未创建」
+// 「路径写错」「断链」「不是目录」「无权限」「目录不可读」，这里一次给出
+// 状态与可读说明，界面只做颜色和 tooltip 映射。
+func inspectSkillPathDir(path string, link SkillDirLink) (SkillPathDirState, string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			if link.IsLink {
+				return SkillPathDirBrokenLink, fmt.Sprintf(
+					"目录是软链接，但链接目标不存在：%s。", support.DisplayPath(link.LinkTarget))
+			}
+			return SkillPathDirMissing, "目录尚未创建；应用时会自动创建。若路径写错，请编辑技能路径。"
+		}
+		if link.IsLink {
+			return SkillPathDirInaccessible, fmt.Sprintf(
+				"无法访问软链接目标（%s）：%v。", support.DisplayPath(link.LinkTarget), err)
+		}
+		return SkillPathDirInaccessible, fmt.Sprintf("无法访问目录：%v。", err)
+	}
+
+	if !info.IsDir() {
+		if link.IsLink {
+			return SkillPathDirNotDirectory, fmt.Sprintf(
+				"软链接目标不是目录：%s。", support.DisplayPath(link.LinkTarget))
+		}
+		return SkillPathDirNotDirectory, "路径存在，但不是目录。"
+	}
+
+	if err := probeDirectoryReadable(path); err != nil {
+		if link.IsLink {
+			return SkillPathDirUnreadable, fmt.Sprintf(
+				"软链接目标目录存在，但无法读取内容：%v。", err)
+		}
+		return SkillPathDirUnreadable, fmt.Sprintf("目录存在，但无法读取内容：%v。", err)
+	}
+
+	if link.IsLink {
+		return SkillPathDirAlias, fmt.Sprintf(
+			"目录是软链接，内容由 %s 负责。", support.DisplayPath(link.LinkTarget))
+	}
+	return SkillPathDirReady, "目录存在，可正常访问。"
+}
+
+// probeDirectoryReadable：只尝试打开并读一个目录项，不整目录扫描；权限不足
+// 或 I/O 错误在这里暴露，空目录的 io.EOF 是正常结果。
+func probeDirectoryReadable(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if _, err := dir.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
 }
