@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppPageHeader from "@shared/ui/AppPageHeader.vue";
 import { WORKSPACE_TAB_COPY } from "./model";
 import type { WorkspaceTab } from "./types";
@@ -52,10 +53,8 @@ onMounted(() => {
         <div class="manager-content__actions-main">
           <h3 class="manager-content__actions-title">
             {{ workspaceTabCopy?.title }}
+            <AppInfoTip v-if="workspaceTabCopy" :tip="workspaceTabCopy.hint" />
           </h3>
-          <p class="manager-content__actions-hint">
-            {{ workspaceTabCopy?.hint }}
-          </p>
         </div>
         <div id="workspace-panel-actions" class="manager-content__panel-actions"></div>
       </div>

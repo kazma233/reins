@@ -13,6 +13,8 @@ type AppTooltipProps = {
   placement?: "bottom" | "top";
   // 靠右侧的触发元素用 end：气泡右边界对齐触发元素，向左展开
   align?: "start" | "end";
+  // 触发元素是内联盒子时，用它单独校正基线对齐
+  triggerClass?: string;
 };
 
 const props = withDefaults(defineProps<AppTooltipProps>(), {
@@ -24,6 +26,8 @@ const triggerRef = ref<HTMLElement | null>(null);
 const bubbleRef = ref<HTMLElement | null>(null);
 const visible = ref(false);
 const offset = ref({ top: 0, left: 0 });
+const HIDE_DELAY_MS = 120;
+let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
 const bubbleStyle = computed(() => ({
   top: `${offset.value.top}px`,
@@ -51,18 +55,44 @@ function updateOffset() {
   });
 }
 
+function clearHideTimer() {
+  if (hideTimer === null) return;
+  clearTimeout(hideTimer);
+  hideTimer = null;
+}
+
 function hide() {
+  clearHideTimer();
   visible.value = false;
   document.removeEventListener("scroll", hide, true);
+  document.removeEventListener("keydown", handleKeyDown, true);
   window.removeEventListener("resize", hide);
+}
+
+// 留一点时间让指针从触发元素移进气泡：气泡本身可 hover，提示内容不会被
+// 指针一离开图标就收走（WCAG 1.4.13 的可悬停要求）。
+function scheduleHide() {
+  clearHideTimer();
+  hideTimer = setTimeout(hide, HIDE_DELAY_MS);
+}
+
+// 提示也是可关闭内容：焦点在触发元素上时先收起气泡，不让外层弹窗的
+// Esc 同时关掉整个弹窗；再按一次 Esc 才由弹窗处理。
+function handleKeyDown(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !visible.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  hide();
 }
 
 function show() {
   if (!props.tip) return;
+  clearHideTimer();
   updateOffset();
   visible.value = true;
   // 触发元素会随滚动 / 改窗口移动，浮层不跟随，直接收起避免指向错位置
   document.addEventListener("scroll", hide, true);
+  document.addEventListener("keydown", handleKeyDown, true);
   window.addEventListener("resize", hide);
 }
 
@@ -79,9 +109,9 @@ onBeforeUnmount(hide);
 <template>
   <span
     ref="triggerRef"
-    class="app-tooltip"
+    :class="joinClasses('app-tooltip', triggerClass)"
     @mouseenter="show"
-    @mouseleave="hide"
+    @mouseleave="scheduleHide"
     @focusin="show"
     @focusout="hide"
   >
@@ -94,6 +124,8 @@ onBeforeUnmount(hide);
       :class="joinClasses('app-tooltip__bubble', visible && 'app-tooltip__bubble--visible')"
       :style="bubbleStyle"
       aria-hidden="true"
+      @mouseenter="clearHideTimer"
+      @mouseleave="scheduleHide"
     >
       {{ tip }}
     </span>

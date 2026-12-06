@@ -348,13 +348,6 @@
   margin-right: auto;
 }
 
-.providers-field__hint {
-  margin: -2px 0 0;
-  color: var(--color-muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-}
-
 /* 表单内的 select 统一由 AppSelect 自绘（含下拉箭头背景），
    这里不再写 .providers-field select 规则，避免与 app-select.css 级联冲突。 */
 

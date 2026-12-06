@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { type SkillPathFormState } from "../../model";
 import type { ProjectPathAgentOption, SkillPathPreset } from "../../types";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import ProjectPathPresets from "../ProjectPathPresets.vue";
@@ -84,11 +85,11 @@ const isCreate = computed(() => props.form.originalName === null);
 
       <div v-if="isCreate" class="manager-form-section">
         <div class="manager-form-section__header">
-          <h4 class="manager-form-section__title">快捷填充</h4>
+          <h4 class="manager-form-section__title">
+            快捷填充
+            <AppInfoTip tip="选工具预设或项目内路径，自动回填下方字段；所有值仍可修改。" />
+          </h4>
           <span class="manager-form-section__badge">可选</span>
-          <p class="manager-form-section__hint">
-            选工具预设或项目内路径，自动回填下方字段；所有值仍可修改。
-          </p>
         </div>
 
         <div class="manager-quickfill">
@@ -138,9 +139,6 @@ const isCreate = computed(() => props.form.originalName === null);
       <div class="manager-form-section">
         <div class="manager-form-section__header">
           <h4 class="manager-form-section__title">路径详情</h4>
-          <p class="manager-form-section__hint">
-            带 <span class="manager-required-mark">*</span> 的字段必填。
-          </p>
         </div>
 
         <div class="manager-stack">
@@ -148,13 +146,13 @@ const isCreate = computed(() => props.form.originalName === null);
             <span>
               名称
               <span class="manager-required-mark"> *</span>
+              <AppInfoTip tip="这条技能路径的显示名，例如工具名或用途。" />
               <AppFieldError
                 class="manager-field__error"
                 id="skill-path-name-error"
                 :message="form.errors.name ?? null"
               />
             </span>
-            <small class="manager-field__hint">这条技能路径的显示名，例如工具名或用途。</small>
             <input
               v-model="form.name"
               :aria-describedby="form.errors.name ? 'skill-path-name-error' : undefined"
@@ -169,13 +167,13 @@ const isCreate = computed(() => props.form.originalName === null);
               <span>
                 技能目录
                 <span class="manager-required-mark"> *</span>
+                <AppInfoTip tip="skill 会以目录链接装进这个目录。" />
                 <AppFieldError
                   class="manager-field__error"
                   id="skill-path-dir-error"
                   :message="form.errors.dir ?? null"
                 />
               </span>
-              <small class="manager-field__hint">skill 会以目录链接装进这个目录。</small>
               <input
                 v-model="form.dir"
                 :aria-describedby="form.errors.dir ? 'skill-path-dir-error' : undefined"

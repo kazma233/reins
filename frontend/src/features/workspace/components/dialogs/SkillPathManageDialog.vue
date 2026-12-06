@@ -9,9 +9,11 @@ import {
   syncSourceToPaths,
 } from "../../api";
 import { extractErrorMessage } from "@shared/lib/errors";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppTooltip from "@shared/ui/AppTooltip.vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
+import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import PathStatusRow from "../PathStatusRow.vue";
 import SelectAllCheckbox from "../SelectAllCheckbox.vue";
 import SkillOptionRow from "../SkillOptionRow.vue";
@@ -631,23 +633,27 @@ watch(
       <div class="empty-state error-text">{{ loadError }}</div>
     </template>
     <template v-else-if="content">
-      <p v-if="readOnly" class="manager-skill-path-alias-note">
-        该技能路径的目录是软链接，内容由链接另一端负责
-        <template v-if="content.linkedPathId">（归属于技能路径 {{ content.linkedPathId }}）</template>。
-        这里只读展示，请到所有者路径管理。
-      </p>
-      <p v-else class="manager-sync-dialog__hint">
-        勾选就是这个路径的期望状态：取消已装技能会在应用时移除；未勾选的新技能不会安装。
-        每个来源独立收敛，失败不影响其他来源。单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加。
-      </p>
+      <div v-sticky-shadow class="dialog-sticky-toolbar">
+        <p v-if="readOnly" class="manager-skill-path-alias-note">
+          该技能路径的目录是软链接，内容由链接另一端负责
+          <template v-if="content.linkedPathId">（归属于技能路径 {{ content.linkedPathId }}）</template>。
+          这里只读展示，请到所有者路径管理。
+        </p>
+        <p v-else class="manager-sync-dialog__hint">
+          勾选即为期望状态；取消已装技能会在应用时移除
+          <AppInfoTip
+            tip="未勾选的新技能不会安装。每个来源独立收敛，失败不影响其他来源。单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加。"
+          />
+        </p>
 
-      <input
-        v-if="sections.length > 0"
-        v-model="skillSearch"
-        class="manager-search-input"
-        placeholder="搜索技能名、路径或描述"
-        type="text"
-      />
+        <input
+          v-if="sections.length > 0"
+          v-model="skillSearch"
+          class="manager-search-input"
+          placeholder="搜索技能名、路径或描述"
+          type="text"
+        />
+      </div>
 
       <div class="manager-stack">
         <section

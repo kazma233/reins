@@ -8,6 +8,7 @@ import {
 } from "../../api";
 import { extractErrorMessage } from "@shared/lib/errors";
 import DialogShell from "@shared/ui/DialogShell.vue";
+import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import PathStatusRow, { type PathStatus } from "../PathStatusRow.vue";
 import { settleReceipt, syncApplyReceipt, type SyncReceipt } from "../../syncAssociations";
 import { SourceAssociatedSkipReason } from "../../types";
@@ -215,13 +216,15 @@ watch(
       <div class="empty-state error-text">{{ error }}</div>
     </template>
     <template v-else-if="preview">
-      <p class="manager-sync-dialog__hint">
-        按来源的匹配规则收敛已关联路径：新增 {{ summary.add }}、净移除 {{ summary.remove }}、刷新 {{ summary.refresh }}。
-        冲突路径整条跳过，其余路径仍会更新。
-      </p>
-      <p v-if="skippedPaths.length > 0" class="manager-skill-note">
-        跳过的路径不会被覆盖；请到对应技能路径的「管理技能」里处理冲突。
-      </p>
+      <div v-sticky-shadow class="dialog-sticky-toolbar">
+        <p class="manager-sync-dialog__hint">
+          按来源的匹配规则收敛已关联路径：新增 {{ summary.add }}、净移除 {{ summary.remove }}、刷新 {{ summary.refresh }}。
+          冲突路径整条跳过，其余路径仍会更新。
+        </p>
+        <p v-if="skippedPaths.length > 0" class="manager-skill-note">
+          跳过的路径不会被覆盖；请到对应技能路径的「管理技能」里处理冲突。
+        </p>
+      </div>
       <div v-if="paths.length === 0" class="empty-state">
         这个来源还没有已关联路径。请到对应技能路径的「管理技能」里添加。
       </div>

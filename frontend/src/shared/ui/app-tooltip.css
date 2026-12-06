@@ -31,4 +31,6 @@
 .app-tooltip__bubble--visible {
   opacity: 1;
   visibility: visible;
+  /* 允许指针移入气泡继续阅读 / 复制，移出后再延迟收起。 */
+  pointer-events: auto;
 }

@@ -70,6 +70,35 @@ body.dialog-open {
   gap: 16px;
 }
 
+/* 内容区顶部的说明/搜索条：滚到顶端后吸附，不跟着列表一起滚走。
+   只用于列表型弹窗；表单型弹窗仍让说明随内容滚动，避免占住操作空间。 */
+.dialog-sticky-toolbar {
+  position: sticky;
+  /* .dialog-scroll 顶部有 12px 内边距；负偏移让吸附时贴住弹窗头部，
+     不在工具条上方留出一条能看到滚动内容的缝。 */
+  top: -12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  /* 静止时边框透明，保留 1px 盒尺寸，吸附时不会因为加边框而抖动。 */
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: var(--color-canvas);
+  transition:
+    box-shadow 0.16s ease,
+    border-color 0.16s ease,
+    border-radius 0.16s ease;
+}
+
+/* 只有吸附到顶部、内容从下面滚过时才显示浮起外观。 */
+.dialog-sticky-toolbar.is-stuck {
+  border-color: var(--color-hairline);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 20px rgba(15, 18, 26, 0.12);
+}
+
 .dialog-hero {
   display: flex;
   align-items: flex-start;

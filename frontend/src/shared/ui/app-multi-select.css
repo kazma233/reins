@@ -62,11 +62,20 @@
   width: max-content;
   min-width: 100%;
   max-width: 280px;
+  box-sizing: border-box;
   padding: 6px;
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-md);
   background: var(--color-canvas);
   box-shadow: var(--shadow-pop);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 底部放不下时贴着触发元素向上展开。 */
+.app-multi-select__panel--top {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .app-multi-select__option {

@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import AppResultBadge from "@shared/ui/AppResultBadge.vue";
 import { extractErrorMessage } from "@shared/lib/errors";
@@ -244,11 +245,12 @@ function confirmDeleteProvider() {
   <section class="providers-panel">
     <div class="providers-section-header">
       <div>
-        <h3 class="providers-section-title">聚合提供商</h3>
-        <p class="providers-section-hint">
-          提供商元数据与 API Key（明文）保存在 {{ state?.configPath ?? "providers.yaml" }}。官方
-          OpenAI / Anthropic 不在此纳管。
-        </p>
+        <h3 class="providers-section-title">
+          聚合提供商
+          <AppInfoTip
+            :tip="`提供商元数据与 API Key（明文）保存在 ${state?.configPath ?? 'providers.yaml'}。官方 OpenAI / Anthropic 不在此纳管。`"
+          />
+        </h3>
       </div>
       <div class="providers-card__actions">
         <button class="primary-button" type="button" @click="openCreate">新增提供商</button>

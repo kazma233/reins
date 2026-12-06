@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { previewSourceAssociatedRemoval, removeSourceSync } from "../../api";
 import { extractErrorMessage } from "@shared/lib/errors";
 import DialogShell from "@shared/ui/DialogShell.vue";
+import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import { settleReceipt, syncRemoveReceipt, type SyncReceipt } from "../../syncAssociations";
 import type { SkillSourceConfigView, SourceAssociatedRemovalPreview } from "../../types";
 import type { WorkspaceStateContext } from "../../composables/useWorkspaceState";
@@ -121,9 +122,11 @@ watch(
       <div class="empty-state error-text">{{ error }}</div>
     </template>
     <template v-else-if="preview">
-      <p class="manager-sync-dialog__hint">
-        只删除解析后落在该来源根目录下的目录链接；来源目录、真实目录和普通文件不会被删除。
-      </p>
+      <div v-sticky-shadow class="dialog-sticky-toolbar">
+        <p class="manager-sync-dialog__hint">
+          只删除解析后落在该来源根目录下的目录链接；来源目录、真实目录和普通文件不会被删除。
+        </p>
+      </div>
       <div v-if="paths.length === 0" class="empty-state">
         没有可移除的已关联链接。
       </div>

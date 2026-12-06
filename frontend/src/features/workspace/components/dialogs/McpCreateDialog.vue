@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import AppCheckbox from "@shared/ui/AppCheckbox.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import { McpTransport } from "../../types";
 import type { McpFormState } from "../../mcpForm";
@@ -63,13 +64,13 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
         <span>
           名称
           <span class="manager-required-mark"> *</span>
+          <AppInfoTip tip="唯一标识。会作为配置里的 mcp 名称。" />
           <AppFieldError
             class="manager-field__error"
             id="mcp-name-error"
             :message="form.errors.name ?? null"
           />
         </span>
-        <small class="manager-field__hint">唯一标识。会作为配置里的 mcp 名称。</small>
         <input
           v-model="form.name"
           :aria-describedby="form.errors.name ? 'mcp-name-error' : undefined"
@@ -80,8 +81,10 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
       </label>
 
       <label class="manager-field">
-        <span>主页</span>
-        <small class="manager-field__hint">选填。用于记录作者主页、项目地址或文档地址，不参与连接。</small>
+        <span>
+          主页
+          <AppInfoTip tip="选填。用于记录作者主页、项目地址或文档地址，不参与连接。" />
+        </span>
         <input
           v-model="form.homepage"
           type="text"
@@ -90,8 +93,10 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
       </label>
 
       <div class="manager-stack">
-        <span class="manager-field__label">传输方式</span>
-        <p class="manager-field__hint">`stdio` 使用本地命令启动，`http` 和 `sse` 使用远程连接。</p>
+        <span class="manager-field__label">
+          传输方式
+          <AppInfoTip tip="`stdio` 使用本地命令启动，`http` 和 `sse` 使用远程连接。" />
+        </span>
         <div class="manager-segmented manager-segmented--triple">
           <button
             :class="`manager-segmented__button${form.transport === McpTransport.TransportStdio ? ' is-active' : ''}`"
@@ -123,13 +128,13 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
             <span>
               Command
               <span class="manager-required-mark"> *</span>
+              <AppInfoTip tip="本地启动命令，比如 `npx`、`uvx`、`docker`。" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-command-error"
                 :message="form.errors.command ?? null"
               />
             </span>
-            <small class="manager-field__hint">本地启动命令，比如 `npx`、`uvx`、`docker`。</small>
             <input
               v-model="form.command"
               :aria-describedby="form.errors.command ? 'mcp-command-error' : undefined"
@@ -139,20 +144,22 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
             />
           </label>
           <label class="manager-field">
-            <span>Args</span>
-            <small class="manager-field__hint">每行一个参数，按顺序写入数组，空行会忽略。</small>
+            <span>
+              Args
+              <AppInfoTip tip="每行一个参数，按顺序写入数组，空行会忽略。" />
+            </span>
             <textarea v-model="form.args" class="manager-editor manager-textarea" rows="4" />
           </label>
           <label class="manager-field">
             <span>
               Env
+              <AppInfoTip tip="每行一条 `KEY=VALUE`。只有符合格式的内容会进入预览。" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-env-error"
                 :message="form.errors.env ?? null"
               />
             </span>
-            <small class="manager-field__hint">每行一条 `KEY=VALUE`。只有符合格式的内容会进入预览。</small>
             <textarea
               v-model="form.env"
               :aria-describedby="form.errors.env ? 'mcp-env-error' : undefined"
@@ -171,13 +178,13 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
             <span>
               连接地址
               <span class="manager-required-mark"> *</span>
+              <AppInfoTip tip="远程 mcp 服务地址，`http` 和 `sse` 都填这里。" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-url-error"
                 :message="form.errors.url ?? null"
               />
             </span>
-            <small class="manager-field__hint">远程 mcp 服务地址，`http` 和 `sse` 都填这里。</small>
             <input
               v-model="form.url"
               :aria-describedby="form.errors.url ? 'mcp-url-error' : undefined"
@@ -189,13 +196,13 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
           <label class="manager-field">
             <span>
               Headers
+              <AppInfoTip tip="每行一条 `KEY=VALUE`，会写入远程请求头。" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-headers-error"
                 :message="form.errors.headers ?? null"
               />
             </span>
-            <small class="manager-field__hint">每行一条 `KEY=VALUE`，会写入远程请求头。</small>
             <textarea
               v-model="form.headers"
               :aria-describedby="form.errors.headers ? 'mcp-headers-error' : undefined"
@@ -211,13 +218,13 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
       <label class="manager-field">
         <span>
           Timeout
+          <AppInfoTip tip="选填，单位毫秒。留空则不写入。" />
           <AppFieldError
             class="manager-field__error"
             id="mcp-timeout-error"
             :message="form.errors.timeout ?? null"
           />
         </span>
-        <small class="manager-field__hint">选填，单位毫秒。留空则不写入。</small>
         <input
           v-model="form.timeout"
           :aria-describedby="form.errors.timeout ? 'mcp-timeout-error' : undefined"

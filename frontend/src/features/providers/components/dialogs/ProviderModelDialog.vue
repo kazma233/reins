@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from "vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppInput from "@shared/ui/AppInput.vue";
 import AppSelect from "@shared/ui/AppSelect.vue";
 import type { ModelsDevMeta, ProviderModelInput } from "@bindings/reins/internal/providers/models";
@@ -203,7 +204,10 @@ function confirm() {
         />
       </div>
       <label class="providers-field providers-field--span-2">
-        <span>思考等级（逗号分隔：off/minimal/low/medium/high/xhigh/max）</span>
+        <span>
+          思考等级
+          <AppInfoTip tip="逗号分隔：off/minimal/low/medium/high/xhigh/max。" />
+        </span>
         <AppInput
           :model-value="reasoningLevelsText(draft.reasoningLevels)"
           size="sm"

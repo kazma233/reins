@@ -1,0 +1,53 @@
+/* 图标单独触发 AppTooltip，触发盒的基线是图标底边；下移一点让图标与
+   相邻文字视觉居中。 */
+.app-info-tip__trigger {
+  vertical-align: -0.125em;
+}
+
+/* 字段标签后的信息入口：图标比正文弱，hover / focus 时提亮。
+   用自定义属性画 stroke，避开 .providers-field span / .manager-field span
+   这类「字段内所有 span 一律正文色」的级联覆盖。 */
+.app-info-tip {
+  --info-tip-color: var(--color-muted);
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  cursor: help;
+  /* AppSelect 的 label 统一 pointer-events: none，信息图标要单独恢复。 */
+  pointer-events: auto;
+}
+
+/* 14px 图标保持轻量，命中区扩到 24×24，避免精确点击。 */
+.app-info-tip::before {
+  position: absolute;
+  inset: -5px;
+  content: "";
+}
+
+.app-info-tip svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--info-tip-color);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .app-info-tip:hover {
+    --info-tip-color: var(--color-ink);
+  }
+}
+
+.app-info-tip:focus-visible {
+  --info-tip-color: var(--color-ink);
+  border-radius: 50%;
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

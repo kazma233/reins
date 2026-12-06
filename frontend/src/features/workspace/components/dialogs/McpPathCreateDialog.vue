@@ -9,6 +9,7 @@ import type {
   ProjectPathAgentOption,
 } from "../../types";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import ProjectPathPresets from "../ProjectPathPresets.vue";
@@ -76,6 +77,10 @@ const activeDescription = computed(() =>
 const activeExamples = computed<McpFormatExample[]>(() =>
   isCreate.value ? (activeFormat.value?.formatExamples ?? []) : (props.formatExamples ?? []),
 );
+const configFormatHint = computed(() => {
+  const base = "配置文件的条目形态由格式决定；创建后不可更换。示例按该格式的约定前缀生成。";
+  return activeDescription.value ? `${base} ${activeDescription.value}` : base;
+});
 </script>
 
 <template>
@@ -113,11 +118,11 @@ const activeExamples = computed<McpFormatExample[]>(() =>
 
       <div v-if="isCreate" class="manager-form-section">
         <div class="manager-form-section__header">
-          <h4 class="manager-form-section__title">快捷填充</h4>
+          <h4 class="manager-form-section__title">
+            快捷填充
+            <AppInfoTip tip="选工具预设或项目内路径，自动回填下方字段；所有值仍可修改。" />
+          </h4>
           <span class="manager-form-section__badge">可选</span>
-          <p class="manager-form-section__hint">
-            选工具预设或项目内路径，自动回填下方字段；所有值仍可修改。
-          </p>
         </div>
 
         <div class="manager-quickfill">
@@ -167,9 +172,6 @@ const activeExamples = computed<McpFormatExample[]>(() =>
       <div class="manager-form-section">
         <div class="manager-form-section__header">
           <h4 class="manager-form-section__title">路径详情</h4>
-          <p class="manager-form-section__hint">
-            带 <span class="manager-required-mark">*</span> 的字段必填。
-          </p>
         </div>
 
         <div class="manager-stack">
@@ -177,13 +179,13 @@ const activeExamples = computed<McpFormatExample[]>(() =>
             <span>
               名称
               <span class="manager-required-mark"> *</span>
+              <AppInfoTip tip="这条 MCP 路径的显示名。" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-path-name-error"
                 :message="form.errors.name ?? null"
               />
             </span>
-            <small class="manager-field__hint">这条 MCP 路径的显示名。</small>
             <input
               v-model="form.name"
               :aria-describedby="form.errors.name ? 'mcp-path-name-error' : undefined"
@@ -198,13 +200,13 @@ const activeExamples = computed<McpFormatExample[]>(() =>
               <span>
                 MCP 配置文件
                 <span class="manager-required-mark"> *</span>
+                <AppInfoTip tip="MCP 条目写进这个配置文件。" />
                 <AppFieldError
                   class="manager-field__error"
                   id="mcp-path-config-error"
                   :message="form.errors.configPath ?? null"
                 />
               </span>
-              <small class="manager-field__hint">MCP 条目写进这个配置文件。</small>
               <input
                 v-model="form.configPath"
                 :aria-describedby="form.errors.configPath ? 'mcp-path-config-error' : undefined"
@@ -229,6 +231,7 @@ const activeExamples = computed<McpFormatExample[]>(() =>
             <span class="manager-field__label">
               配置格式
               <span class="manager-required-mark"> *</span>
+              <AppInfoTip :tip="configFormatHint" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-path-type-error"
@@ -255,11 +258,7 @@ const activeExamples = computed<McpFormatExample[]>(() =>
                 {{ info.configType }}
               </button>
             </div>
-            <small class="manager-field__hint">
-              配置文件的条目形态由格式决定；创建后不可更换。示例按该格式的约定前缀生成。
-            </small>
-            <template v-if="activeDescription">
-              <small class="manager-field__hint">{{ activeDescription }}</small>
+            <template v-if="activeExamples.length > 0">
               <div class="manager-format-examples">
                 <div
                   v-for="example in activeExamples"
@@ -276,15 +275,13 @@ const activeExamples = computed<McpFormatExample[]>(() =>
           <label class="manager-field">
             <span>
               configPrefix
+              <AppInfoTip tip="写入配置文件的节点路径。部分格式（按文件结构定位条目）没有前缀概念，留空即可；预设回填的值是该工具的固定约定。" />
               <AppFieldError
                 class="manager-field__error"
                 id="mcp-path-prefix-error"
                 :message="form.errors.configPrefix ?? null"
               />
             </span>
-            <small class="manager-field__hint">
-              写入配置文件的节点路径。部分格式（按文件结构定位条目）没有前缀概念，留空即可；预设回填的值是该工具的固定约定。
-            </small>
             <input
               v-model="form.configPrefix"
               :aria-describedby="form.errors.configPrefix ? 'mcp-path-prefix-error' : undefined"
@@ -295,8 +292,20 @@ const activeExamples = computed<McpFormatExample[]>(() =>
           </label>
 
           <div v-if="formatDescription" class="manager-stack">
-            <span class="manager-field__label">MCP 配置格式</span>
-            <small class="manager-field__hint">{{ formatDescription }}</small>
+            <span class="manager-field__label">
+              MCP 配置格式
+              <AppInfoTip :tip="formatDescription" />
+            </span>
+            <div v-if="activeExamples.length > 0" class="manager-format-examples">
+              <div
+                v-for="example in activeExamples"
+                :key="example.label"
+                class="manager-format-examples__item"
+              >
+                <small class="manager-field__hint">{{ example.label }}</small>
+                <pre class="manager-pre">{{ example.body }}</pre>
+              </div>
+            </div>
           </div>
         </div>
       </div>

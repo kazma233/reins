@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
+import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import { extractErrorMessage } from "@shared/lib/errors";
 import { fetchModelsdevCatalog } from "../../api";
 import {
@@ -104,9 +105,11 @@ function confirm() {
     <div v-if="state === 'loading'" class="providers-loading">获取数据中…</div>
 
     <template v-else-if="state === 'candidates'">
-      <p class="providers-section-hint">
-        models.dev 返回多个匹配，请选择实际的来源提供商；确认后预填该行的空缺元数据。
-      </p>
+      <div v-sticky-shadow class="dialog-sticky-toolbar">
+        <p class="providers-section-hint">
+          models.dev 返回多个匹配，请选择实际的来源提供商；确认后预填该行的空缺元数据。
+        </p>
+      </div>
 
       <div class="providers-model-list">
         <label

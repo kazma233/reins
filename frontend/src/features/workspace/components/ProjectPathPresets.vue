@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useId } from "vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import type { ProjectPathAgentOption } from "../types";
 
@@ -36,8 +37,8 @@ defineEmits<{
     <div class="manager-field manager-project-root">
       <label class="manager-project-root__label" :for="inputId">
         <span>项目根目录</span>
+        <AppInfoTip tip="作为拼接起点，不写入配置。" />
       </label>
-      <small class="manager-field__hint">作为拼接起点，不写入配置。</small>
       <div class="manager-picker-row manager-project-root__row">
         <input
           :id="inputId"
@@ -84,7 +85,10 @@ defineEmits<{
       />
       <template v-else-if="loaded">
         <div v-if="agents.length" class="manager-project-agents">
-          <span class="manager-project-agents__label">点工具名填入</span>
+          <span class="manager-project-agents__label">
+            点工具名填入
+            <AppInfoTip :tip="hint" />
+          </span>
           <button
             v-for="agent in agents"
             :key="agent.agentKey"
@@ -101,7 +105,6 @@ defineEmits<{
           </button>
         </div>
         <small v-else class="manager-field__hint">该工具没有可用的项目内路径。</small>
-        <small v-if="agents.length" class="manager-field__hint">{{ hint }}</small>
       </template>
       <small v-else-if="!rootError" class="manager-field__hint">
         按 Enter 或离开输入框后加载可用工具。

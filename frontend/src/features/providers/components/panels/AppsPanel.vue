@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import AppSelect from "@shared/ui/AppSelect.vue";
 import AppTooltip from "@shared/ui/AppTooltip.vue";
@@ -188,10 +189,12 @@ function confirmRemove() {
   <section class="providers-panel">
     <div class="providers-section-header">
       <div>
-        <h3 class="providers-section-title">Agent</h3>
-        <p class="providers-section-hint">
-          反读各工具的全局配置文件；`reins-` 前缀条目按 providers.yaml 归类为「已应用 / 配置有偏差」，其余按外部配置展示，可按条目删除。已应用的条目可重新打开应用弹窗，用于切换默认模型。
-        </p>
+        <h3 class="providers-section-title">
+          Agent
+          <AppInfoTip
+            tip="反读各工具的全局配置文件；`reins-` 前缀条目按 providers.yaml 归类为「已应用 / 配置有偏差」，其余按外部配置展示，可按条目删除。已应用的条目可重新打开应用弹窗，用于切换默认模型。"
+          />
+        </h3>
       </div>
     </div>
 

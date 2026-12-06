@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
+import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import { ProviderApp } from "@bindings/reins/internal/agents/models";
 import type { ProviderView } from "@bindings/reins/internal/providers/models";
 import { appLabel, CODEX_RESTART_HINT } from "../../model";
@@ -85,13 +86,15 @@ function confirm() {
       </button>
     </template>
 
-    <p class="providers-section-hint">
-      参与同步：{{ targetsText }}。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。
-    </p>
-    <p v-if="skipLines.length > 0" class="providers-section-hint providers-sync-skips">
-      未同步：{{ skipLines.join("；") }}。
-    </p>
-    <p v-if="codexHint" class="providers-section-hint">{{ codexHint }}</p>
+    <div v-sticky-shadow class="dialog-sticky-toolbar">
+      <p class="providers-section-hint">
+        参与同步：{{ targetsText }}。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。
+      </p>
+      <p v-if="skipLines.length > 0" class="providers-section-hint providers-sync-skips">
+        未同步：{{ skipLines.join("；") }}。
+      </p>
+      <p v-if="codexHint" class="providers-section-hint">{{ codexHint }}</p>
+    </div>
 
     <ul v-if="selectedIds.length === 0" class="providers-blockers">
       <li>至少选择一个模型。</li>

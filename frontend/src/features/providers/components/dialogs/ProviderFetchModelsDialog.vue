@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
+import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import { extractErrorMessage } from "@shared/lib/errors";
 import { fetchProviderModelsDirect } from "../../api";
 import { hasModelId } from "../../model";
@@ -144,18 +145,22 @@ function confirm() {
       <button class="secondary-button" type="button" @click="runFetch">重试</button>
     </template>
 
-    <div v-else class="providers-fetched-list">
-      <p class="providers-section-hint">拉取地址：{{ fetchedUrl }}</p>
-      <template v-for="model in models" :key="model.id">
-        <label v-if="!isExistingId(model.id)" class="providers-fetched-item">
-          <input v-model="selected[model.id]" type="checkbox" />
-          <span>{{ model.id }}<template v-if="model.name"> · {{ model.name }}</template></span>
-        </label>
-        <label v-else class="providers-fetched-item providers-fetched-item--existing">
-          <input type="checkbox" :checked="true" disabled />
-          <span>{{ model.id }}<template v-if="model.name"> · {{ model.name }}</template></span>
-        </label>
-      </template>
-    </div>
+    <template v-else>
+      <div v-sticky-shadow class="dialog-sticky-toolbar">
+        <p class="providers-section-hint">拉取地址：{{ fetchedUrl }}</p>
+      </div>
+      <div class="providers-fetched-list">
+        <template v-for="model in models" :key="model.id">
+          <label v-if="!isExistingId(model.id)" class="providers-fetched-item">
+            <input v-model="selected[model.id]" type="checkbox" />
+            <span>{{ model.id }}<template v-if="model.name"> · {{ model.name }}</template></span>
+          </label>
+          <label v-else class="providers-fetched-item providers-fetched-item--existing">
+            <input type="checkbox" :checked="true" disabled />
+            <span>{{ model.id }}<template v-if="model.name"> · {{ model.name }}</template></span>
+          </label>
+        </template>
+      </div>
+    </template>
   </DialogShell>
 </template>

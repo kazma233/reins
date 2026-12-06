@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from "vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
+import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppInput from "@shared/ui/AppInput.vue";
 import AppSelect from "@shared/ui/AppSelect.vue";
 import AppSecretInput from "@shared/ui/AppSecretInput.vue";
@@ -240,6 +241,9 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
         <span>
           ID
           <span aria-hidden="true"> *</span>
+          <AppInfoTip
+            tip="唯一标识，保存后不可修改（纯本地标识，Key 存同一份 providers.yaml 的条目里）。只允许小写字母、数字和 `-`，不能以 `reins-` 开头。"
+          />
           <AppFieldError
             class="providers-field__error"
             id="provider-id-error"
@@ -252,16 +256,13 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
           :disabled="loading || form.originalProviderId !== null"
           @update:model-value="form.providerId = normalizeProviderIdInput(String($event))"
         />
-        <small class="providers-field__hint">
-          唯一标识，保存后不可修改（纯本地标识，Key 存同一份 providers.yaml 的条目里）。只允许小写字母、数字和 `-`，不能以
-          `reins-` 开头。
-        </small>
       </label>
 
       <label class="providers-field">
         <span>
           名称
           <span aria-hidden="true"> *</span>
+          <AppInfoTip tip="提供商显示名，可随时修改。" />
           <AppFieldError
             class="providers-field__error"
             id="provider-label-error"
@@ -273,24 +274,27 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
           :aria-describedby="form.errors?.label ? 'provider-label-error' : undefined"
           :disabled="loading"
         />
-        <small class="providers-field__hint">提供商显示名，可随时修改。</small>
       </label>
 
       <div class="providers-field">
         <AppSelect
           v-model="form.protocol"
           variant="stacked"
-          label="协议"
           :options="PROTOCOL_OPTIONS"
           :disabled="loading"
-        />
-        <small class="providers-field__hint">决定写入各工具时的接口形态。</small>
+        >
+          <template #label>
+            协议
+            <AppInfoTip tip="决定写入各工具时的接口形态。" />
+          </template>
+        </AppSelect>
       </div>
 
       <label class="providers-field">
         <span>
           Base URL
           <span aria-hidden="true"> *</span>
+          <AppInfoTip tip="聚合提供商的 API 根地址，例如 https://openrouter.ai/api/v1。" />
           <AppFieldError
             class="providers-field__error"
             id="provider-base-url-error"
@@ -302,19 +306,25 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
           :aria-describedby="form.errors?.baseUrl ? 'provider-base-url-error' : undefined"
           :disabled="loading"
         />
-        <small class="providers-field__hint">聚合提供商的 API 根地址，例如 https://openrouter.ai/api/v1。</small>
       </label>
 
       <label class="providers-field providers-field--span-2">
-        <span>API Key（可选）</span>
+        <span>
+          API Key（可选）
+          <AppInfoTip :tip="apiKeyHint" />
+        </span>
         <AppSecretInput v-model="form.apiKey" :disabled="loading" />
-        <small class="providers-field__hint">{{ apiKeyHint }}</small>
       </label>
     </div>
 
     <div v-if="showModels">
       <div class="providers-section-header providers-section-header--spaced">
-        <h4 class="providers-section-title">模型目录</h4>
+        <h4 class="providers-section-title">
+          模型目录
+          <AppInfoTip
+            tip="元数据（上下文窗口、最大输出、图像、思考等级）会随应用写入目标工具；缺失时对应工具可能展示能力警告。"
+          />
+        </h4>
         <AppFieldError
           class="providers-field__error"
           id="provider-models-error"
@@ -329,9 +339,6 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
           </button>
         </div>
       </div>
-      <p class="providers-section-hint">
-        元数据（上下文窗口、最大输出、图像、思考等级）会随应用写入目标工具；缺失时对应工具可能展示能力警告。
-      </p>
     </div>
 
     <div v-if="showModels" class="providers-model-list">
