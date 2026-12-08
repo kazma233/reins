@@ -3,9 +3,6 @@
 // snake_case（SkillLinkState 是唯一 camelCase 例外）、Option 字段区分「省略」
 // （omitempty 指针）与「写 null」（裸指针）；本包的 JSON 结构与该口径逐字段
 // 核对（见 types_wire_test.go）。
-//
-// 旧 schema（2026-11-28 前的 targets/projects）只在读入时迁移，见
-// RawManagerConfig.UnmarshalYAML 与 docs/decisions/2026-11-28-skill-and-mcp-paths.md。
 package workspace
 
 import (
@@ -621,84 +618,12 @@ type SkillSourceRefreshResult struct {
 // 联）。nil 与空集合在 marshal 时归一（见 normalizeRawManagerConfig）。
 // ---------------------------------------------------------------------------
 
-// RawManagerConfig：config.yaml 的存储形态（user-editable）。旧 schema 的
-// targets/projects 键由 UnmarshalYAML 读入并就地迁移（决策记录
-// 2026-11-28-skill-and-mcp-paths.md 第 3 条），结构体不持有 legacy 字段、
-// 落盘永不写回。
+// RawManagerConfig：config.yaml 的存储形态（user-editable）。
 type RawManagerConfig struct {
 	SkillPaths   map[string]*RawSkillPathConfig `yaml:"skill_paths" json:"skillPaths"`
 	McpPaths     map[string]*RawMcpPathConfig   `yaml:"mcp_paths" json:"mcpPaths"`
 	SkillSources []*RawSkillSourceConfig        `yaml:"skill_sources" json:"skillSources"`
 	Mcps         []*RawMcpConfig                `yaml:"mcps" json:"mcps"`
-}
-
-// UnmarshalYAML：新 schema 解析 + 旧 targets/projects 读时迁移。迁移规则：
-// 全局 target 拆成同名的技能路径与 MCP 路径各一条（MCP 段只有 config_path
-// 存在才迁），新键已存在的条目不被旧值覆盖；projects 丢弃。旧条目的
-// config_type 坏值按旧解析口径报错。
-func (c *RawManagerConfig) UnmarshalYAML(node *yaml.Node) error {
-	var raw struct {
-		SkillPaths   map[string]*RawSkillPathConfig `yaml:"skill_paths"`
-		McpPaths     map[string]*RawMcpPathConfig   `yaml:"mcp_paths"`
-		SkillSources []*RawSkillSourceConfig        `yaml:"skill_sources"`
-		Mcps         []*RawMcpConfig                `yaml:"mcps"`
-		Targets      map[string]*legacyTargetConfig `yaml:"targets"`
-		Projects     map[string]yaml.Node           `yaml:"projects"`
-	}
-	if err := node.Decode(&raw); err != nil {
-		return err
-	}
-	c.SkillPaths = raw.SkillPaths
-	c.McpPaths = raw.McpPaths
-	c.SkillSources = raw.SkillSources
-	c.Mcps = raw.Mcps
-	// 迁移可能向两个表写条目，而 YAML 缺键时 decode 出的是 nil map。
-	if c.SkillPaths == nil {
-		c.SkillPaths = map[string]*RawSkillPathConfig{}
-	}
-	if c.McpPaths == nil {
-		c.McpPaths = map[string]*RawMcpPathConfig{}
-	}
-
-	for _, id := range sortedKeys(raw.Targets) {
-		legacy := raw.Targets[id]
-		if _, exists := c.SkillPaths[id]; !exists {
-			c.SkillPaths[id] = &RawSkillPathConfig{Dir: legacy.SkillDir}
-		}
-		if legacy.Mcp.ConfigPath == nil {
-			continue
-		}
-		if _, exists := c.McpPaths[id]; exists {
-			continue
-		}
-		var configType *agents.McpConfigType
-		if legacy.Mcp.ConfigType != nil {
-			parsed, err := parseMcpConfigType(*legacy.Mcp.ConfigType)
-			if err != nil {
-				return err
-			}
-			configType = &parsed
-		}
-		c.McpPaths[id] = &RawMcpPathConfig{
-			ConfigPath:   legacy.Mcp.ConfigPath,
-			ConfigPrefix: legacy.Mcp.ConfigPrefix,
-			ConfigType:   configType,
-		}
-	}
-	return nil
-}
-
-// legacyTargetConfig：旧 targets 条目（2026-11-28 前的 schema），读入只为
-// 迁移，见 RawManagerConfig.UnmarshalYAML。
-type legacyTargetConfig struct {
-	SkillDir string          `yaml:"skill_dir"`
-	Mcp      legacyTargetMcp `yaml:"mcp"`
-}
-
-type legacyTargetMcp struct {
-	ConfigPath   *string `yaml:"config_path"`
-	ConfigPrefix *string `yaml:"config_prefix"`
-	ConfigType   *string `yaml:"config_type"`
 }
 
 // RawSkillPathConfig：技能路径条目。

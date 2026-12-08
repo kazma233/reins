@@ -71,7 +71,7 @@ func TestGrokbuildMcpPathPresetFollowsGrokHome(t *testing.T) {
 	}
 }
 
-func TestGrokbuildExplicitPathsWinAndLegacyConfigIsUnchanged(t *testing.T) {
+func TestGrokbuildExplicitPathsWin(t *testing.T) {
 	store, root := newTestStore(t, "grok-explicit")
 	raw := "skill_paths:\n  grokbuild:\n    dir: explicit/skills\nmcp_paths:\n  grokbuild:\n    config_path: explicit/config.toml\n"
 	writeFileT(t, store.ConfigPath(), raw)
@@ -91,26 +91,6 @@ func TestGrokbuildExplicitPathsWinAndLegacyConfigIsUnchanged(t *testing.T) {
 	}
 	if got := readFileT(t, store.ConfigPath()); got != raw {
 		t.Fatalf("load_document 不应改写显式配置：\n got: %q\nwant: %q", got, raw)
-	}
-
-	// 旧 schema（targets:）读时迁移成 skill_paths 视图，但文件原样保留：
-	// 迁移发生在内存，落盘收敛等到下一次真实写盘。
-	old := "targets:\n  grokbuild:\n    skill_dir: isolated/skills\n"
-	writeFileT(t, store.ConfigPath(), old)
-	document, err := store.LoadDocument()
-	if err != nil {
-		t.Fatalf("load old: %v", err)
-	}
-	if document.Config == nil || len(document.Config.SkillPaths) != 1 {
-		t.Fatalf("迁移视图 skill_paths：%+v", document.Config)
-	}
-	if got := readFileT(t, store.ConfigPath()); got != old {
-		t.Fatalf("旧配置不该在读路径被改写：\n got: %q\nwant: %q", got, old)
-	}
-	if config2, err := store.Parse(); err != nil {
-		t.Fatalf("parse old: %v", err)
-	} else if config2.skillPathByName("grokbuild") == nil {
-		t.Fatal("迁移视图里应有 grokbuild")
 	}
 }
 
