@@ -53,6 +53,10 @@ const loadElapsed = useLoadElapsed(loading);
 // "今天"为准,跨午夜后点刷新即可拿到新一天。
 const isTodayMode = computed(() => windowDays.value === 1);
 
+const windowLabel = computed(
+  () => USAGE_WINDOWS.find((option) => option.days === windowDays.value)?.label ?? ""
+);
+
 const axis = computed(() =>
   isTodayMode.value
     ? buildHourAxis()
@@ -129,6 +133,16 @@ const modelSelectValue = computed<string>({
   set: (next) => setSelectedModel(next)
 });
 
+// 原生 select 会裁切超长模型名;标题保留完整值,悬停可读。
+const sourceSelectTitle = computed(() =>
+  selectedSource.value === ALL_SOURCES
+    ? "全部 Agent"
+    : formatSourceAppName(selectedSource.value)
+);
+const modelSelectTitle = computed(() =>
+  selectedModel.value === ALL_MODELS ? "全部模型" : selectedModel.value
+);
+
 // 窗口内是否有任何来源产生过消耗:决定空态文案与曲线是否绘制;不随筛选
 // 变化,筛选后无数据走"当前筛选"空态。
 const hasWindowUsage = computed(() => {
@@ -151,6 +165,25 @@ const chartSeries = computed(() =>
       values: sourceSeries(source.points, axis.value)
     }))
 );
+
+// 标题说清曲线画的是"各来源",不是合并总量;模型筛选时把口径补进副标题。
+const chartTitle = computed(() =>
+  isTodayMode.value ? "各 Agent 每小时消耗" : "各 Agent 每日消耗"
+);
+
+// 归桶方式已经由坐标轴本身表达,只在模型筛选时补充口径。
+const chartMeta = computed(() =>
+  selectedModel.value === ALL_MODELS ? "" : `仅统计模型 ${selectedModel.value}`
+);
+
+const hasActiveFilters = computed(
+  () => selectedSource.value !== ALL_SOURCES || selectedModel.value !== ALL_MODELS
+);
+
+// 切换来源本身会重置模型;这里复用同一条入口,避免两处状态各清一半。
+function clearFilters() {
+  setSelectedSource(ALL_SOURCES);
+}
 </script>
 
 <template>
@@ -158,15 +191,18 @@ const chartSeries = computed(() =>
     <!-- 吸顶外壳自持(padding/背景/底边线),行内结构交给共享页头 -->
     <header class="usage-header">
       <AppPageHeader
-        meta="按会话内消耗事件的实际时间归日统计"
+        meta="各 Agent 的 token 消耗与缓存效率"
         title="会话统计"
-      >
+      />
+      <!-- 筛选与窗口是一行独立工具栏,从页面左边开始排;不占页头右侧 -->
+      <div class="usage-toolbar">
         <AppSelect
           v-model="sourceSelectValue"
           aria-label="选择 Agent 工具"
           class-name="usage-filter-select"
           label="Agent"
           :options="sourceOptions"
+          :title="sourceSelectTitle"
         />
         <AppSelect
           v-model="modelSelectValue"
@@ -174,6 +210,7 @@ const chartSeries = computed(() =>
           class-name="usage-filter-select"
           label="模型"
           :options="modelOptions"
+          :title="modelSelectTitle"
         />
         <div class="usage-window-switcher" role="group" aria-label="时间窗口">
           <button
@@ -186,16 +223,17 @@ const chartSeries = computed(() =>
             {{ option.label }}
           </button>
         </div>
-        <!-- 加载中只置灰,不改文案:文案一变按钮宽度会跳 -->
+        <!-- 按钮定宽,文案在"刷新/刷新中"间切换时不会推动左侧控件 -->
         <button
           type="button"
+          :aria-busy="loading"
           class="secondary-button usage-refresh-button"
           :disabled="loading"
           @click="loadUsageStats"
         >
-          刷新
+          {{ loading ? "刷新中" : "刷新" }}
         </button>
-      </AppPageHeader>
+      </div>
     </header>
 
     <p v-if="error" class="usage-error">
@@ -210,16 +248,27 @@ const chartSeries = computed(() =>
     </div>
 
     <template v-else-if="stats">
-      <UsageMetricsRow :metrics="metrics" :mode="isTodayMode ? 'today' : 'window'" />
+      <UsageMetricsRow
+        :day-count="axis.length"
+        :metrics="metrics"
+        :mode="isTodayMode ? 'today' : 'window'"
+        :window-label="windowLabel"
+      />
 
       <AppCard class="usage-chart-card">
-        <template #header>{{ isTodayMode ? "今日每小时消耗" : "每日总消耗" }}</template>
-        <template #headerMeta>{{
-          isTodayMode ? "按消耗事件的实际小时归桶" : "跨天会话按消息时间拆分到天"
-        }}</template>
+        <template #header>{{ chartTitle }}</template>
+        <template v-if="chartMeta" #headerMeta>{{ chartMeta }}</template>
         <div v-if="!hasWindowUsage" class="usage-empty">暂无用量数据</div>
         <div v-else-if="chartSeries.length === 0" class="usage-empty">
-          当前筛选条件下没有消耗数据
+          <span>当前筛选条件下没有消耗数据</span>
+          <button
+            v-if="hasActiveFilters"
+            type="button"
+            class="secondary-button usage-empty__action"
+            @click="clearFilters"
+          >
+            清除筛选
+          </button>
         </div>
         <UsageTrendChart
           v-else
