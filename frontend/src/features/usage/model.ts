@@ -64,8 +64,6 @@ export type UsageBucketPoint = { bucket: string; usage: SessionTokenUsage };
 
 export type NormalizedUsageSource = {
   sourceApp: SourceApp;
-  // 窗口模式为全周期会话数,今日模式为今日产生消耗的会话数。
-  sessionCount: number;
   points: UsageBucketPoint[];
 };
 
@@ -77,18 +75,16 @@ export function windowSources(
   const inWindow = new Set(axis);
   return sources.map((source) => ({
     sourceApp: source.sourceApp,
-    sessionCount: source.sessionCount,
     points: (source.days ?? [])
       .filter((point) => inWindow.has(point.day))
       .map((point) => ({ bucket: point.day, usage: point.usage })),
   }));
 }
 
-// 今日模式:todayHours 转成两位小时串桶,会话数换成今日口径。
+// 今日模式:todayHours 转成两位小时串桶。
 export function todaySources(sources: UsageSourceStats[]): NormalizedUsageSource[] {
   return sources.map((source) => ({
     sourceApp: source.sourceApp,
-    sessionCount: source.todaySessionCount,
     points: (source.todayHours ?? []).map((point) => ({
       bucket: String(point.hour).padStart(2, "0"),
       usage: point.usage,
@@ -108,11 +104,10 @@ function windowModelSlices(
   sources: UsageSourceStats[],
   axis: string[],
   isToday: boolean
-): Array<{ sourceApp: SourceApp; sessionCount: number; slices: ModelSlice[] }> {
+): Array<{ sourceApp: SourceApp; slices: ModelSlice[] }> {
   const inAxis = new Set(axis);
   return sources.map((source) => ({
     sourceApp: source.sourceApp,
-    sessionCount: isToday ? source.todaySessionCount : source.sessionCount,
     slices: isToday
       ? (source.modelTodayHours ?? []).map((point) => ({
           model: point.model,
@@ -159,8 +154,7 @@ export function windowModelSummaries(
     .sort((left, right) => right.tokens - left.tokens);
 }
 
-// 模型筛选激活时的来源序列:points 只保留选中模型的切片,同桶多来源合并;
-// sessionCount 保留来源级口径(会话数是来源维度概念,不随模型筛选变化)。
+// 模型筛选激活时的来源序列:points 只保留选中模型的切片,同桶多来源合并。
 export function modelFilteredSources(
   sources: UsageSourceStats[],
   axis: string[],
@@ -185,7 +179,6 @@ export function modelFilteredSources(
     }
     return {
       sourceApp: source.sourceApp,
-      sessionCount: source.sessionCount,
       points: [...byBucket].map(([bucket, usage]) => ({ bucket, usage })),
     };
   });
@@ -281,13 +274,29 @@ export type UsageMetrics = {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   dailyAverage: number;
-  // 轴内合并消耗最大的桶;窗口模式是"天",今日模式是"小时"。
-  peak: { bucket: string; tokens: number } | null;
   // 0..1;null 表示轴内没有输入与缓存读,无法计算。
   cacheHitRate: number | null;
-  // 窗口模式为全周期会话数之和,今日模式为今日会话数之和。
-  sessionCount: number;
 };
+
+export type UsageCompositionPart = {
+  key: "input" | "output" | "cacheRead" | "cacheWrite";
+  label: string;
+  value: number;
+  share: number;
+};
+
+// 总量卡的四项构成。分母用 max(total, 1) 只为零数据时避免 0/0,
+// 此时四项 share 都是 0,堆叠条退化为空轨道。
+export function usageComposition(metrics: UsageMetrics): UsageCompositionPart[] {
+  const denominator = Math.max(metrics.totalTokens, 1);
+  const parts = [
+    { key: "input" as const, label: "输入", value: metrics.inputTokens },
+    { key: "output" as const, label: "输出", value: metrics.outputTokens },
+    { key: "cacheRead" as const, label: "缓存读", value: metrics.cacheReadTokens },
+    { key: "cacheWrite" as const, label: "缓存写", value: metrics.cacheWriteTokens },
+  ];
+  return parts.map((part) => ({ ...part, share: part.value / denominator }));
+}
 
 export function computeMetrics(
   sources: NormalizedUsageSource[],
@@ -307,27 +316,6 @@ export function computeMetrics(
     }
   }
 
-  // 按桶合并各来源消耗,峰值取合并后的最大值。
-  const bucketTotals = new Map<string, number>();
-  for (const source of sources) {
-    for (const point of source.points) {
-      bucketTotals.set(
-        point.bucket,
-        (bucketTotals.get(point.bucket) ?? 0) + totalConsumedTokens(point.usage)
-      );
-    }
-  }
-  let peak: UsageMetrics["peak"] = null;
-  for (const bucket of axis) {
-    const tokens = bucketTotals.get(bucket) ?? 0;
-    if (!peak || tokens > peak.tokens) {
-      peak = { bucket, tokens };
-    }
-  }
-  if (peak && peak.tokens === 0) {
-    peak = null;
-  }
-
   const totals = {
     inputTokens: input,
     outputTokens: output,
@@ -343,9 +331,7 @@ export function computeMetrics(
     cacheReadTokens: cacheRead,
     cacheWriteTokens: cacheWrite,
     dailyAverage: axis.length > 0 ? total / axis.length : 0,
-    peak,
     cacheHitRate: cacheHitRate(totals),
-    sessionCount: sources.reduce((sum, source) => sum + source.sessionCount, 0),
   };
 }
 

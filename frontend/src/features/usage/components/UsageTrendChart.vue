@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useElementSize } from "@vueuse/core";
 import { formatTokenCount } from "@shared/lib/format";
 import { clampCenteredOffset } from "@shared/lib/tooltip-position";
@@ -128,7 +128,33 @@ const xTicks = computed(() => {
   return ticks;
 });
 
+// 图例是曲线颜色的常驻对照:tooltip 一次只能读一个时间点,不能代替图例。
+// 按窗口总量降序,和来源下拉的占比顺序一致。
+const legend = computed(() =>
+  props.series
+    .map((item) => ({
+      ...item,
+      total: item.values.reduce((sum, value) => sum + value, 0),
+    }))
+    .filter((item) => item.total > 0)
+    .sort((left, right) => right.total - left.total)
+);
+
+// 单点轴画不出线段,退化为每个有消耗的来源一个圆点。
+const pointSeries = computed(() =>
+  props.series.filter((item) => (item.values[0] ?? 0) > 0)
+);
+
 const hoverIndex = ref<number | null>(null);
+
+// 窗口或筛选变化后旧索引可能已经指向另一个桶,先收掉浮层;
+// 鼠标/键盘重新进入时再按新数据取点。
+watch(
+  () => [props.axis, props.series],
+  () => {
+    hoverIndex.value = null;
+  }
+);
 
 function handleMove(event: MouseEvent) {
   const target = event.currentTarget as SVGSVGElement;
@@ -150,8 +176,78 @@ function handleMove(event: MouseEvent) {
   hoverIndex.value = Math.min(last, Math.max(0, Math.round(ratio * last)));
 }
 
+function moveHover(offset: number) {
+  const last = props.axis.length - 1;
+  if (last < 0) {
+    return;
+  }
+  const current = hoverIndex.value ?? last;
+  hoverIndex.value = Math.min(last, Math.max(0, current + offset));
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  switch (event.key) {
+    case "ArrowLeft":
+      event.preventDefault();
+      moveHover(-1);
+      break;
+    case "ArrowRight":
+      event.preventDefault();
+      moveHover(1);
+      break;
+    case "Home":
+      event.preventDefault();
+      hoverIndex.value = props.axis.length > 0 ? 0 : null;
+      break;
+    case "End":
+      event.preventDefault();
+      hoverIndex.value = props.axis.length > 0 ? props.axis.length - 1 : null;
+      break;
+    case "Escape":
+      hoverIndex.value = null;
+      break;
+  }
+}
+
+// 聚焦进入看最近一个桶;离开图表(含 Tab 移走)收掉浮层,避免焦点已经
+// 不在图上、tooltip 还挂着。
+function handleFocus() {
+  if (hoverIndex.value === null && props.axis.length > 0) {
+    hoverIndex.value = props.axis.length - 1;
+  }
+}
+
+function handleBlur() {
+  hoverIndex.value = null;
+}
+
 const hoverX = computed(() =>
   hoverIndex.value === null ? null : xAt(hoverIndex.value)
+);
+
+const hoverRows = computed(() => {
+  if (hoverIndex.value === null) {
+    return [];
+  }
+  const index = hoverIndex.value;
+  return props.series
+    .map((item) => ({
+      sourceApp: item.sourceApp,
+      label: item.label,
+      color: item.color,
+      value: item.values[index] ?? 0,
+    }))
+    .filter((item) => item.value > 0)
+    .sort((left, right) => right.value - left.value);
+});
+
+const hoverTotal = computed(() =>
+  hoverRows.value.reduce((sum, item) => sum + item.value, 0)
+);
+
+const chartAriaLabel = computed(
+  () =>
+    `各 Agent ${isHourMode.value ? "每小时" : "每日"} token 消耗折线图；聚焦后可用左右方向键查看具体时间点`
 );
 
 // 小时桶标题按区间展示（"23:00–24:00"），日期桶标题原样。
@@ -183,87 +279,130 @@ const tooltipLeft = computed(() => {
 </script>
 
 <template>
-  <div ref="chartEl" class="usage-chart">
-    <svg
-      :viewBox="`0 0 ${viewWidth} ${VIEW_HEIGHT}`"
-      class="usage-chart__svg"
-      role="img"
-      :aria-label="isHourMode ? '各 agent 每小时 token 消耗曲线' : '各 agent 每日 token 消耗曲线'"
-      @mousemove="handleMove"
-      @mouseleave="hoverIndex = null"
-    >
-      <g v-for="tick in gridTicks" :key="tick.label">
-        <line
-          class="usage-chart__grid"
-          :x1="PAD.left"
-          :x2="viewWidth - PAD.right"
-          :y1="tick.y"
-          :y2="tick.y"
+  <div class="usage-chart">
+    <ul v-if="legend.length > 0" class="usage-chart__legend">
+      <li
+        v-for="item in legend"
+        :key="item.sourceApp"
+        class="usage-chart__legend-item"
+      >
+        <span
+          class="usage-chart__legend-dot"
+          :style="{ background: item.color }"
         />
-        <text class="usage-chart__axis-label" :x="PAD.left - 8" :y="tick.y + 4" text-anchor="end">
+        <span class="usage-chart__legend-label">{{ item.label }}</span>
+        <span class="usage-chart__legend-total">{{ formatTokenCount(item.total) }}</span>
+      </li>
+    </ul>
+
+    <div ref="chartEl" class="usage-chart__plot">
+      <svg
+        :aria-label="chartAriaLabel"
+        :viewBox="`0 0 ${viewWidth} ${VIEW_HEIGHT}`"
+        class="usage-chart__svg"
+        role="img"
+        tabindex="0"
+        @blur="handleBlur"
+        @focus="handleFocus"
+        @keydown="handleKeydown"
+        @mousemove="handleMove"
+        @mouseleave="hoverIndex = null"
+      >
+        <g v-for="tick in gridTicks" :key="tick.label">
+          <line
+            class="usage-chart__grid"
+            :x1="PAD.left"
+            :x2="viewWidth - PAD.right"
+            :y1="tick.y"
+            :y2="tick.y"
+          />
+          <text class="usage-chart__axis-label" :x="PAD.left - 8" :y="tick.y + 4" text-anchor="end">
+            {{ tick.label }}
+          </text>
+        </g>
+
+        <text
+          v-for="tick in xTicks"
+          :key="tick.label"
+          class="usage-chart__axis-label"
+          :x="tick.x"
+          :y="VIEW_HEIGHT - 8"
+          text-anchor="middle"
+        >
           {{ tick.label }}
         </text>
-      </g>
 
-      <text
-        v-for="tick in xTicks"
-        :key="tick.label"
-        class="usage-chart__axis-label"
-        :x="tick.x"
-        :y="VIEW_HEIGHT - 8"
-        text-anchor="middle"
-      >
-        {{ tick.label }}
-      </text>
+        <template v-if="axis.length > 1">
+          <polyline
+            v-for="line in lines"
+            :key="line.sourceApp"
+            class="usage-chart__line"
+            :points="line.points"
+            :stroke="line.color"
+          />
+        </template>
+        <template v-else-if="axis.length === 1">
+          <!-- 单点窗口画不出线段,退化为每个有消耗的来源一个圆点。 -->
+          <circle
+            v-for="line in pointSeries"
+            :key="`point-${line.sourceApp}`"
+            class="usage-chart__dot"
+            :cx="xAt(0)"
+            :cy="yAt(line.values[0] ?? 0)"
+            :fill="line.color"
+            r="3.5"
+          />
+        </template>
 
-      <!-- 单点窗口画不出线段,退化为每来源一个圆点。 -->
-      <template v-if="axis.length > 1">
-        <polyline
-          v-for="line in lines"
-          :key="line.sourceApp"
-          class="usage-chart__line"
-          :points="line.points"
-          :stroke="line.color"
-        />
-      </template>
+        <template v-if="hoverIndex !== null">
+          <line
+            class="usage-chart__cursor"
+            :x1="hoverX!"
+            :x2="hoverX!"
+            :y1="PAD.top"
+            :y2="PAD.top + INNER_HEIGHT"
+          />
+          <template v-if="axis.length > 1">
+            <circle
+              v-for="line in hoverRows"
+              :key="`hover-${line.sourceApp}`"
+              class="usage-chart__dot"
+              :cx="hoverX!"
+              :cy="yAt(line.value)"
+              :fill="line.color"
+              r="3.5"
+            />
+          </template>
+        </template>
+      </svg>
 
-      <template v-if="hoverIndex !== null">
-        <line
-          class="usage-chart__cursor"
-          :x1="hoverX!"
-          :x2="hoverX!"
-          :y1="PAD.top"
-          :y2="PAD.top + INNER_HEIGHT"
-        />
-        <circle
-          v-for="line in lines"
-          :key="`hover-${line.sourceApp}`"
-          class="usage-chart__dot"
-          :cx="hoverX!"
-          :cy="yAt(line.values[hoverIndex] ?? 0)"
-          :fill="line.color"
-          r="3.5"
-        />
-      </template>
-    </svg>
-
-    <div
-      v-if="hoverIndex !== null"
-      ref="tooltipEl"
-      class="usage-chart__tooltip"
-      :style="{ left: `${tooltipLeft}px` }"
-    >
-      <div class="usage-chart__tooltip-day">{{ tooltipTitle }}</div>
       <div
-        v-for="line in series"
-        :key="line.sourceApp"
-        class="usage-chart__tooltip-row"
+        v-if="hoverIndex !== null"
+        ref="tooltipEl"
+        aria-live="polite"
+        class="usage-chart__tooltip"
+        role="status"
+        :style="{ left: `${tooltipLeft}px` }"
       >
-        <span class="usage-chart__tooltip-dot" :style="{ background: line.color }" />
-        <span class="usage-chart__tooltip-label">{{ line.label }}</span>
-        <span class="usage-chart__tooltip-value">
-          {{ formatTokenCount(line.values[hoverIndex] ?? 0) }}
-        </span>
+        <div class="usage-chart__tooltip-day">{{ tooltipTitle }}</div>
+        <div v-if="hoverRows.length === 0" class="usage-chart__tooltip-empty">
+          无消耗
+        </div>
+        <div
+          v-for="row in hoverRows"
+          :key="row.sourceApp"
+          class="usage-chart__tooltip-row"
+        >
+          <span class="usage-chart__tooltip-dot" :style="{ background: row.color }" />
+          <span class="usage-chart__tooltip-label">{{ row.label }}</span>
+          <span class="usage-chart__tooltip-value">
+            {{ formatTokenCount(row.value) }}
+          </span>
+        </div>
+        <div v-if="hoverRows.length > 0" class="usage-chart__tooltip-total">
+          <span>合计</span>
+          <span>{{ formatTokenCount(hoverTotal) }}</span>
+        </div>
       </div>
     </div>
   </div>

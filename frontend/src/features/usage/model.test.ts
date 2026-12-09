@@ -10,6 +10,7 @@ import {
   shiftDay,
   sourceSeries,
   todaySources,
+  usageComposition,
   windowModelSummaries,
   windowSourceSummaries,
   windowSources
@@ -101,17 +102,16 @@ describe("shiftDay", () => {
 });
 
 describe("windowSources / todaySources", () => {
-  it("窗口模式裁剪轴外的天,会话数保持全周期口径", () => {
+  it("窗口模式裁剪轴外的天", () => {
     const raw = rawSourceStats(SourceApp.SourceCodex, [
       ["2026-09-01", [30, 0, 0, 0]],
       ["2026-08-01", [100, 0, 0, 0]]
     ]);
     const normalized = windowSources([raw], ["2026-09-01"]);
     expect(normalized[0].points).toEqual([{ bucket: "2026-09-01", usage: expect.objectContaining({ inputTokens: 30 }) }]);
-    expect(normalized[0].sessionCount).toBe(2);
   });
 
-  it("今日模式转成两位小时桶,会话数换今日口径", () => {
+  it("今日模式转成两位小时桶", () => {
     const raw = rawSourceStats(SourceApp.SourceCodex, [["2026-09-30", [9, 9, 9, 9]]], [
       [9, [30, 3, 0, 0]],
       [14, [5, 7, 0, 0]]
@@ -121,7 +121,6 @@ describe("windowSources / todaySources", () => {
       { bucket: "09", usage: expect.objectContaining({ inputTokens: 30 }) },
       { bucket: "14", usage: expect.objectContaining({ inputTokens: 5 }) }
     ]);
-    expect(normalized[0].sessionCount).toBe(2);
   });
 });
 
@@ -161,7 +160,7 @@ describe("windowSourceSummaries", () => {
 });
 
 describe("computeMetrics", () => {
-  it("汇总四项、日均、峰值桶与命中率", () => {
+  it("汇总四项、日均与命中率", () => {
     const normalized = windowSources(
       [
         rawSourceStats(SourceApp.SourceCodex, [
@@ -178,12 +177,10 @@ describe("computeMetrics", () => {
     expect(metrics.cacheReadTokens).toBe(1200);
     expect(metrics.cacheWriteTokens).toBe(50);
     expect(metrics.dailyAverage).toBeCloseTo(1385 / 3);
-    expect(metrics.peak).toEqual({ bucket: "2026-09-01", tokens: 1170 });
     expect(metrics.cacheHitRate).toBeCloseTo(1200 / 1310);
-    expect(metrics.sessionCount).toBe(2);
   });
 
-  it("同一天多来源合并后取峰值", () => {
+  it("同一天多来源的消耗合并计入总量", () => {
     const normalized = windowSources(
       [
         rawSourceStats(SourceApp.SourceCodex, [["2026-09-01", [60, 0, 0, 0]]]),
@@ -194,13 +191,10 @@ describe("computeMetrics", () => {
       ],
       ["2026-09-01", "2026-09-02"]
     );
-    expect(computeMetrics(normalized, ["2026-09-01", "2026-09-02"]).peak).toEqual({
-      bucket: "2026-09-01",
-      tokens: 115
-    });
+    expect(computeMetrics(normalized, ["2026-09-01", "2026-09-02"]).totalTokens).toBe(215);
   });
 
-  it("今日模式:峰值桶是小时,会话数是今日口径", () => {
+  it("今日模式:总量与日均按今日小时轴", () => {
     const normalized = todaySources([
       rawSourceStats(SourceApp.SourceCodex, [["2026-09-30", [9, 9, 9, 9]]], [
         [9, [30, 3, 0, 0]],
@@ -209,19 +203,38 @@ describe("computeMetrics", () => {
     ]);
     const metrics = computeMetrics(normalized, buildHourAxis());
     expect(metrics.totalTokens).toBe(45);
-    expect(metrics.peak).toEqual({ bucket: "09", tokens: 33 });
-    expect(metrics.sessionCount).toBe(2);
     expect(metrics.dailyAverage).toBeCloseTo(45 / 24);
   });
 
-  it("空轴无峰值且命中率不可计算", () => {
+  it("空轴命中率不可计算", () => {
     const metrics = computeMetrics(
-      [{ sourceApp: SourceApp.SourceCodex, sessionCount: 0, points: [] }],
+      [{ sourceApp: SourceApp.SourceCodex, points: [] }],
       []
     );
-    expect(metrics.peak).toBeNull();
     expect(metrics.cacheHitRate).toBeNull();
     expect(metrics.totalTokens).toBe(0);
+  });
+});
+
+describe("usageComposition", () => {
+  it("按四项总量分摊比例,零数据时 share 全为 0", () => {
+    const normalized = windowSources(
+      [rawSourceStats(SourceApp.SourceCodex, [["2026-09-01", [100, 20, 1000, 50]]])],
+      ["2026-09-01"]
+    );
+    const parts = usageComposition(computeMetrics(normalized, ["2026-09-01"]));
+    expect(parts.map((part) => part.key)).toEqual([
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ]);
+    expect(parts.map((part) => part.value)).toEqual([100, 20, 1000, 50]);
+    expect(parts.reduce((total, part) => total + part.share, 0)).toBeCloseTo(1);
+    expect(parts[2].share).toBeCloseTo(1000 / 1170);
+
+    const empty = usageComposition(computeMetrics([], []));
+    expect(empty.every((part) => part.share === 0)).toBe(true);
   });
 });
 
@@ -290,8 +303,6 @@ describe("modelFilteredSources", () => {
       { bucket: "2026-09-01", usage: { inputTokens: 60, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 } },
       { bucket: "2026-09-02", usage: { inputTokens: 50, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 } }
     ]);
-    // 会话数保留来源级口径,不随模型筛选变化。
-    expect(filtered[0].sessionCount).toBe(sources[0].sessionCount);
   });
 
   it("今日模式按今日小时切片", () => {

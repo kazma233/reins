@@ -1,6 +1,49 @@
 .usage-chart {
+  width: 100%;
+}
+
+/* tooltip 的定位上下文只包住绘图区,不含上方的图例:
+   legend 换行时 tooltip 的 top 仍贴着图内。 */
+.usage-chart__plot {
   position: relative;
   width: 100%;
+}
+
+.usage-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  color: var(--color-body);
+}
+
+.usage-chart__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.usage-chart__legend-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.usage-chart__legend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-chart__legend-total {
+  color: var(--color-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .usage-chart__svg {
@@ -8,6 +51,12 @@
   width: 100%;
   /* 高度固定:宽度变化只拉开 x 轴,不再等比拉高图表 */
   height: 260px;
+}
+
+.usage-chart__svg:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 .usage-chart__grid {
@@ -60,6 +109,11 @@
   color: var(--color-body);
 }
 
+.usage-chart__tooltip-empty {
+  font-size: var(--font-size-xs);
+  color: var(--color-muted);
+}
+
 .usage-chart__tooltip-row {
   display: flex;
   align-items: center;
@@ -80,6 +134,18 @@
 
 .usage-chart__tooltip-value {
   margin-left: auto;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.usage-chart__tooltip-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-hairline);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-ink);
 }
