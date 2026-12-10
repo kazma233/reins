@@ -4,6 +4,8 @@
 - 状态：方案已确认，未开始实现
 - 产物：新增一级业务域 `providers`，与 `session`、`workspace` 并列
 
+> 2026-12-09：界面结构已改为提供商单页 + 工具配置抽屉，见 [模型配置单页决策](2026-12-09-provider-single-surface.md)；本计划第 8 节的两个页签描述不再生效。
+
 ## 1. 模块定位
 
 - 前端：`src/features/providers/`；后端：`internal/providers/`（2026-11-19 起为 Go/Wails，Rust 时代路径见迁移决策）。
