@@ -19,13 +19,6 @@ import {
 
 // providers 域前端展示口径：标签文案、能力判定、应用弹窗可选项。
 
-export type ProvidersTab = "providers" | "apps";
-
-export const PROVIDERS_TAB_COPY: Array<{ id: ProvidersTab; label: string }> = [
-  { id: "apps", label: "Agent" },
-  { id: "providers", label: "提供商" },
-];
-
 // 工具名与 target / 会话来源共用同一份产品名常量（生成物）。
 // APP_LABELS 与 AGENT_LABELS 有镜像断言（model.test），只含真实工具；
 // $zero（bindings 枚举的 Go 零值占位，wire 上不会有意出现）经 appLabel
@@ -59,6 +52,22 @@ export const PROTOCOL_OPTIONS: Array<{ value: ProviderProtocol; label: string }>
   { value: ProviderProtocol.ProtocolOpenaiResponses, label: "OpenAI Responses" },
   { value: ProviderProtocol.ProtocolAnthropicMessages, label: "Anthropic Messages" },
 ];
+
+// 可空布尔字段在 AppSelect 的 string 契约下用 '' 表示未设置；能力字段的
+// 三态在新增弹窗与编辑行必须共用同一套口径。
+export const TRI_STATE_OPTIONS = [
+  { value: "", label: "未设置" },
+  { value: "true", label: "支持" },
+  { value: "false", label: "不支持" },
+];
+
+export function triStateValue(value: boolean | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+export function triStateFromValue(value: string): boolean | null {
+  return value === "" ? null : value === "true";
+}
 
 export const REASONING_LEVEL_LABELS: Record<ReasoningLevel, string> = {
   [ReasoningLevel.ReasoningOff]: "无",
@@ -97,19 +106,6 @@ export function findAppState(
 // 工具与提供商协议是否兼容；不兼容时应用按钮禁用。
 export function protocolCompatible(appState: ProviderAppState, provider: ProviderView): boolean {
   return (appState.supportedProtocols ?? []).includes(provider.protocol);
-}
-
-// 应用按钮的 hover 提示：不兼容时说明原因（口径与后端协议校验一致），
-// 兼容时返回 null——禁用按钮在 WKWebView 不显示原生 title，提示走 AppTooltip。
-export function protocolIncompatibleTip(
-  appState: ProviderAppState,
-  provider: ProviderView
-): string | null {
-  if (protocolCompatible(appState, provider)) {
-    return null;
-  }
-  const supported = (appState.supportedProtocols ?? []).map(protocolLabel).join("、");
-  return `${appLabel(appState.app)} 不支持协议 ${protocolLabel(provider.protocol)}，支持：${supported}`;
 }
 
 // 应用弹窗的思考等级可选项：模型 reasoning_levels 与工具支持集取交集；
@@ -227,19 +223,65 @@ export function entriesForProvider(
   return (appState.entries ?? []).filter((entry) => entry.providerId === providerId);
 }
 
-// 「应用提供商」候选列表：提供商在本工具已写入 reins- 条目（已应用或配
-// 置有偏差）时不再重复出现，应用状态由条目行 tag 表达；外部配置不阻止
-// 候选，因为它不属于任何 Reins 平台。
-export function applyCandidates(
-  appState: ProviderAppState,
-  providers: ProviderView[]
-): ProviderView[] {
-  const managedIds = new Set(
-    (appState.entries ?? [])
-      .map((entry) => entry.providerId)
-      .filter((id): id is string => typeof id === "string" && id !== "")
-  );
-  return providers.filter((provider) => !managedIds.has(provider.id));
+// 提供商已经写入过哪些工具：提供商卡片据此显示应用状态，不要求用户
+// 切到工具配置页逐张卡片确认。
+export function providerAppliedApps(
+  state: ProvidersState,
+  providerId: string
+): ProviderApp[] {
+  return (state.apps ?? [])
+    .filter((appState) => entriesForProvider(appState, providerId).length > 0)
+    .map((appState) => appState.app);
+}
+
+export type ProviderApplyTargetStatus = "applied" | "drifted" | "none";
+
+export type ProviderApplyTarget = {
+  appState: ProviderAppState;
+  status: ProviderApplyTargetStatus;
+  // 该提供商在这个工具里的条目；未应用时为 null。
+  entry: ProviderAppEntry | null;
+  // 进入应用弹窗前就必须 visible 的阻断项（协议、Key、空模型目录）。
+  blockers: string[];
+  // 单活动工具里会被本次应用替换的现有提供商；多提供商并存时为空。
+  replacedProviderLabels: string[];
+};
+
+// 提供商中心的「应用到工具」候选：每个工具一行，带当前状态与阻断项。
+// 判定与文案只在模型层一处，弹窗只负责展示与选择。
+export function providerApplyTargets(
+  state: ProvidersState,
+  provider: ProviderView
+): ProviderApplyTarget[] {
+  return (state.apps ?? []).map((appState) => {
+    const entry = entriesForProvider(appState, provider.id)[0] ?? null;
+    const status: ProviderApplyTargetStatus =
+      entry?.status === ProviderAppEntryStatus.EntryStatusDrifted
+        ? "drifted"
+        : entry
+          ? "applied"
+          : "none";
+    const blockers = applyPrerequisites(appState, provider);
+    if ((provider.models ?? []).length === 0) {
+      blockers.push("该提供商还没有模型。");
+    }
+    const replacedProviderLabels = appState.additive
+      ? []
+      : [
+          ...new Set(
+            (appState.entries ?? [])
+              .filter((item) => item.providerId && item.providerId !== provider.id)
+              .map((item) => {
+                const providerId = item.providerId ?? "";
+                return (
+                  (state.providers ?? []).find((candidate) => candidate.id === providerId)?.label ??
+                  providerId
+                );
+              }),
+          ),
+        ];
+    return { appState, status, entry, blockers, replacedProviderLabels };
+  });
 }
 
 // 条目行上重新打开应用弹窗的目标：已应用与配置有偏差的条目都指向某个
@@ -282,63 +324,7 @@ export function reasoningLevelChoices(
   return current && !levels.includes(current) ? [...levels, current] : levels;
 }
 
-// 应用弹窗的交集收窄说明：列出因选中模型未声明而被排除出候选的档位及
-// 排除方，让「为什么候选比工具支持集少」在界面上可解释。additive 工具
-// 不做交集、模型都未约束、没有档位被排除、或交集为空（另有空态文案）
-// 时返回 null 不展示。
-export function reasoningIntersectionNote(
-  appState: ProviderAppState,
-  provider: ProviderView,
-  selectedModelIds: string[],
-  current: ReasoningLevel | null
-): string | null {
-  if (appState.additive) {
-    return null;
-  }
-  const selected = (provider.models ?? []).filter((model) =>
-    selectedModelIds.includes(model.id)
-  );
-  const constrained = selected.filter((model) => model.reasoningLevels);
-  if (constrained.length === 0) {
-    return null;
-  }
-  // 当前已写入的档位即使不在交集里也会追加进候选（见 reasoningLevelChoices），
-  // 不算「未列出」。
-  const excluded = (appState.supportedReasoningLevels ?? []).filter(
-    (level) =>
-      level !== current &&
-      constrained.some((model) => !model.reasoningLevels!.includes(level))
-  );
-  if (excluded.length === 0) {
-    return null;
-  }
-  const remaining = (appState.supportedReasoningLevels ?? []).filter(
-    (level) =>
-      level === current ||
-      constrained.every((model) => model.reasoningLevels!.includes(level))
-  );
-  if (remaining.length === 0) {
-    return null;
-  }
-  // 按排除方分组，同一批模型排除的档位合并成一句。
-  const byBlockers = new Map<string, ReasoningLevel[]>();
-  for (const level of excluded) {
-    const blockers = constrained
-      .filter((model) => !model.reasoningLevels!.includes(level))
-      .map((model) => model.id)
-      .join("、");
-    byBlockers.set(blockers, [...(byBlockers.get(blockers) ?? []), level]);
-  }
-  const parts = [...byBlockers].map(
-    ([blockers, levels]) =>
-      `${levels
-        .map((level) => `${REASONING_LEVEL_LABELS[level]}（${level}）`)
-        .join("、")} 因 ${blockers} 未声明`
-  );
-  return `候选档位取的是选中模型支持范围的交集：${parts.join("；")}。`;
-}
-
-// Agent 页 additive 工具的「默认思考等级」下拉：候选 = 工具支持全集 +
+// 工具配置里 additive 工具的「默认思考等级」下拉：候选 = 工具支持全集 +
 // 不设置。档位与供应商无关，写入值映射（如有）随档位标注。
 export function toolLevelOptions(
   appState: ProviderAppState
@@ -355,24 +341,6 @@ export function toolLevelOptions(
       };
     }),
   ];
-}
-
-// additive 应用弹窗的档位只读文案：档位跟随工具级默认设置，不在弹窗里选。
-// 默认档只作用于默认模型；各模型自己可选的档位由工具侧菜单/等级集决定，
-// 文案不能写成「所有勾选模型」（Grok 的 reasoning_efforts 是每模型一份）。
-export function toolLevelText(appState: ProviderAppState): string {
-  if ((appState.supportedReasoningLevels ?? []).length === 0) {
-    return "该工具不写入思考档位。";
-  }
-  const level = appState.appReasoningLevel;
-  if (!level) {
-    return "该工具未设置默认思考等级，本次应用不写默认档（保留现状）。可在 Agent 页的工具卡片上设置。";
-  }
-  const writes = reasoningEffortWrite(appState, level);
-  const label = `${REASONING_LEVEL_LABELS[level]}（${level}）`;
-  return writes === level
-    ? `将按工具默认档「${label}」写入默认模型；各模型的可选档位由各自菜单决定。档位在 Agent 页的工具卡片上设置。`
-    : `将按工具默认档「${REASONING_LEVEL_LABELS[level]}（${level}，写入 ${writes}）」写入默认模型；各模型的可选档位由各自菜单决定。档位在 Agent 页的工具卡片上设置。`;
 }
 
 // 应用弹窗的初始选择：优先沿用该平台已写入的模型，并以当前默认模型为
@@ -424,7 +392,8 @@ export function providerApplyInput(
 ): ApplyProviderInput {
   let defaultReasoningLevel: ReasoningLevel | null = null;
   if (appState?.additive) {
-    defaultReasoningLevel = appState.appReasoningLevel ?? null;
+    // 应用弹窗不再改默认档；additive 工具也跟当前工具配置里的默认档保持一致。
+    defaultReasoningLevel = appState.defaultReasoningLevel ?? null;
   } else {
     const chosen = selection.defaultReasoningLevel;
     defaultReasoningLevel =
@@ -535,7 +504,7 @@ export function providerSyncTargets(apps: ProviderSyncApp[]): ProviderSyncTarget
       (item) => `${appLabel(item.app)}（${item.blockers.join("").replace(/。+$/, "")}）`
     );
   if (apps.length === 0) {
-    return { targets, skipLines, buttonTitle: "尚未应用到任何 Agent。" };
+    return { targets, skipLines, buttonTitle: "尚未应用到任何工具。" };
   }
   if (targets.length === 0) {
     return { targets, skipLines, buttonTitle: `无法同步：${skipLines.join("；")}。` };
@@ -547,11 +516,15 @@ export function providerSyncTargets(apps: ProviderSyncApp[]): ProviderSyncTarget
 export function providerSyncResultText(
   synced: string[],
   failures: string[],
-  skipLines: string[]
+  skipLines: string[],
+  verb: "同步" | "应用" = "同步"
 ): string {
-  const parts = [synced.length > 0 ? `已同步到 ${synced.join("、")}` : "没有可同步的 Agent"];
+  const done = verb === "应用" ? "已应用到" : "已同步到";
+  const none = verb === "应用" ? "没有可应用的工具" : "没有可同步的工具";
+  const skipped = verb === "应用" ? "未应用" : "未同步";
+  const parts = [synced.length > 0 ? `${done} ${synced.join("、")}` : none];
   if (skipLines.length > 0) {
-    parts.push(`未同步：${skipLines.join("；")}`);
+    parts.push(`${skipped}：${skipLines.join("；")}`);
   }
   if (failures.length > 0) {
     parts.push(`失败：${failures.join("；")}`);
@@ -616,19 +589,6 @@ export function applyModelsDevMeta(
   target.supportsImages ??= meta.supportsImages ?? null;
   target.reasoning ??= meta.reasoning ?? null;
   target.reasoningLevels ??= meta.reasoningLevels ?? null;
-}
-
-export function reasoningLevelsText(levels: ProviderModelInput["reasoningLevels"]): string {
-  return (levels ?? []).join(",");
-}
-
-// 只保留已知等级，全部无效时视为未设置。
-export function parseReasoningLevels(text: string): ProviderModelInput["reasoningLevels"] {
-  const levels = text
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part): part is ReasoningLevel => part in REASONING_LEVEL_LABELS);
-  return levels.length > 0 ? levels : null;
 }
 
 export function emptyProviderForm(): ProviderFormState {

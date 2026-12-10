@@ -3,18 +3,20 @@ import { computed, reactive, ref, watch } from "vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
-import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppInput from "@shared/ui/AppInput.vue";
 import AppSelect from "@shared/ui/AppSelect.vue";
+import AppTooltip from "@shared/ui/AppTooltip.vue";
 import type { ModelsDevMeta, ProviderModelInput } from "@bindings/reins/internal/providers/models";
 import {
   applyModelsDevMeta,
   hasModelId,
-  parseReasoningLevels,
-  reasoningLevelsText,
   toggleReasoning,
+  TRI_STATE_OPTIONS,
+  triStateFromValue,
+  triStateValue,
 } from "../../model";
 import ModelsDevCompleteDialog from "./ModelsDevCompleteDialog.vue";
+import ReasoningLevelsSelect from "./ReasoningLevelsSelect.vue";
 
 type ProviderModelDialogProps = {
   open: boolean;
@@ -51,22 +53,15 @@ const duplicatePromptId = ref("");
 // 模型 ID 缺失的字段错误：用户开始输入就清空。
 const idError = ref<string | null>(null);
 
-// 可空布尔三态在 AppSelect 的 string 契约下用 '' 表示未设置。
-const TRI_STATE_OPTIONS = [
-  { value: "", label: "未设置" },
-  { value: "true", label: "支持" },
-  { value: "false", label: "不支持" },
-];
-
 const supportsImagesValue = computed({
-  get: () => (draft.supportsImages === null ? "" : String(draft.supportsImages)),
+  get: () => triStateValue(draft.supportsImages),
   set: (value: string) => {
-    draft.supportsImages = value === "" ? null : value === "true";
+    draft.supportsImages = triStateFromValue(value);
   },
 });
 
 const reasoningValue = computed({
-  get: () => (draft.reasoning === null ? "" : String(draft.reasoning)),
+  get: () => triStateValue(draft.reasoning),
   set: (value: string) => {
     if (value === "") {
       draft.reasoning = null;
@@ -159,17 +154,20 @@ function confirm() {
     </div>
 
     <div class="providers-card__actions providers-card__actions--spaced">
-      <button
-        class="secondary-button"
-        :disabled="!providerId.trim() || !draft.id.trim()"
-        type="button"
-        :title="
+      <AppTooltip
+        :tip="
           !providerId.trim() || !draft.id.trim() ? '请先填写提供商 ID 与模型 ID。' : ''
         "
-        @click="modelsDevOpen = true"
       >
-        从 models.dev 补全
-      </button>
+        <button
+          class="secondary-button"
+          :disabled="!providerId.trim() || !draft.id.trim()"
+          type="button"
+          @click="modelsDevOpen = true"
+        >
+          从 models.dev 补全
+        </button>
+      </AppTooltip>
     </div>
     <p class="providers-section-hint">
       元数据（上下文窗口、最大输出、图像、思考等级）会随应用写入目标工具；缺失时对应工具可能展示能力警告。
@@ -203,17 +201,13 @@ function confirm() {
           :options="TRI_STATE_OPTIONS"
         />
       </div>
-      <label class="providers-field providers-field--span-2">
-        <span>
-          思考等级
-          <AppInfoTip tip="逗号分隔：off/minimal/low/medium/high/xhigh/max。" />
-        </span>
-        <AppInput
-          :model-value="reasoningLevelsText(draft.reasoningLevels)"
-          size="sm"
-          @update:model-value="draft.reasoningLevels = parseReasoningLevels(String($event))"
+      <div class="providers-field providers-field--span-2">
+        <span>思考等级</span>
+        <ReasoningLevelsSelect
+          v-model="draft.reasoningLevels"
+          :disabled="draft.reasoning !== true"
         />
-      </label>
+      </div>
     </div>
 
     <ModelsDevCompleteDialog

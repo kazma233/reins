@@ -7,6 +7,7 @@ import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppInput from "@shared/ui/AppInput.vue";
 import AppSelect from "@shared/ui/AppSelect.vue";
 import AppSecretInput from "@shared/ui/AppSecretInput.vue";
+import AppTooltip from "@shared/ui/AppTooltip.vue";
 import type { FetchedModel, ModelsDevMeta, ProviderModelInput } from "@bindings/reins/internal/providers/models";
 import {
   applyModelsDevMeta,
@@ -14,7 +15,11 @@ import {
   mergeFetchedModels,
   normalizeProviderIdInput,
   PROTOCOL_OPTIONS,
+  REASONING_LEVEL_LABELS,
   toggleReasoning,
+  TRI_STATE_OPTIONS,
+  triStateFromValue,
+  triStateValue,
   type ProviderFormState,
 } from "../../model";
 import ModelsDevCompleteDialog from "./ModelsDevCompleteDialog.vue";
@@ -123,6 +128,53 @@ function clearFieldError(field: ProviderFormErrorField) {
   }
 }
 
+// 「未设置」保留已有思考等级；「不支持」由 toggleReasoning 连同等级一起清空。
+function setRowReasoning(row: ProviderFormState["models"][number], value: string) {
+  if (value === "") {
+    row.reasoning = null;
+    return;
+  }
+  toggleReasoning(row, value === "true");
+}
+
+function formatTokens(value: number | null): string | null {
+  if (value === null || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  if (value < 1000) {
+    return String(value);
+  }
+  const thousands = value / 1000;
+  return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}K`;
+}
+
+// 折叠行只展示可扫读的能力摘要；具体字段展开后再编辑。
+function modelCapabilityChips(row: ProviderFormState["models"][number]): string[] {
+  const chips: string[] = [];
+  const context = formatTokens(row.contextWindow);
+  if (context) {
+    chips.push(`上下文 ${context}`);
+  }
+  const output = formatTokens(row.maxOutputTokens);
+  if (output) {
+    chips.push(`输出 ${output}`);
+  }
+  if (row.supportsImages === true) {
+    chips.push("图像");
+  } else if (row.supportsImages === false) {
+    chips.push("不支持图像");
+  }
+  if (row.reasoning === true) {
+    const levels = (row.reasoningLevels ?? [])
+      .map((level) => REASONING_LEVEL_LABELS[level])
+      .filter(Boolean);
+    chips.push(levels.length > 0 ? `思考 ${levels.join("/")}` : "推理");
+  } else if (row.reasoning === false) {
+    chips.push("无推理");
+  }
+  return chips;
+}
+
 watch(() => props.form.providerId, () => clearFieldError("providerId"));
 watch(() => props.form.label, () => clearFieldError("label"));
 watch(() => props.form.baseUrl, () => clearFieldError("baseUrl"));
@@ -228,7 +280,7 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
         删除提供商
       </button>
       <button class="primary-button" :disabled="loading" type="button" @click="confirm">
-        {{ confirmLabel }}
+        {{ loading ? "保存中…" : confirmLabel }}
       </button>
     </template>
 
@@ -348,7 +400,6 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
         class="providers-model-row"
       >
         <div class="providers-model-row__head">
-          <!-- 折叠开关只占 ID 一侧：行内按钮是兄弟节点不吃 header 点击，键盘 Enter 也不会冒泡进来 -->
           <span
             class="providers-model-row__toggle"
             role="button"
@@ -362,25 +413,17 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
               {{ isModelRowExpanded(row.rowKey) ? "▾" : "▸" }}
             </span>
             <span class="providers-model-row__id">{{ row.id || "未命名模型" }}</span>
-          </span>
-          <div class="providers-card__actions">
-            <button
-              class="secondary-button"
-              :disabled="loading || !modelsDevProviderId || !row.id.trim()"
-              type="button"
-              :title="
-                modelsDevProviderId && row.id.trim()
-                  ? ''
-                  : '请先填写提供商 ID 与模型 ID。'
-              "
-              @click="openModelsDevDialog(row)"
+            <span
+              v-if="modelCapabilityChips(row).length > 0"
+              class="providers-model-row__chips"
             >
-              从 models.dev 补全
-            </button>
-            <button class="danger-button" :disabled="loading" type="button" @click="removeModel(index)">
-              移除
-            </button>
-          </div>
+              <span
+                v-for="chip in modelCapabilityChips(row)"
+                :key="chip"
+                class="providers-model-row__chip"
+              >{{ chip }}</span>
+            </span>
+          </span>
         </div>
 
         <template v-if="isModelRowExpanded(row.rowKey)">
@@ -407,32 +450,24 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
           </div>
 
           <div class="providers-model-row__grid providers-model-row__grid--capabilities">
-            <div class="providers-field">
-              <span>图像输入</span>
-              <label class="providers-check">
-                <input
-                  type="checkbox"
-                  :checked="row.supportsImages === true"
-                  :disabled="loading"
-                  @change="
-                    row.supportsImages = ($event.target as HTMLInputElement).checked
-                      ? true
-                      : null
-                  "
-                />
-              </label>
-            </div>
-            <div class="providers-field">
-              <span>推理能力</span>
-              <label class="providers-check">
-                <input
-                  type="checkbox"
-                  :checked="row.reasoning === true"
-                  :disabled="loading"
-                  @change="toggleReasoning(row, ($event.target as HTMLInputElement).checked)"
-                />
-              </label>
-            </div>
+            <AppSelect
+              :model-value="triStateValue(row.supportsImages)"
+              :options="TRI_STATE_OPTIONS"
+              variant="stacked"
+              size="sm"
+              label="图像输入"
+              :disabled="loading"
+              @update:model-value="row.supportsImages = triStateFromValue($event)"
+            />
+            <AppSelect
+              :model-value="triStateValue(row.reasoning)"
+              :options="TRI_STATE_OPTIONS"
+              variant="stacked"
+              size="sm"
+              label="推理能力"
+              :disabled="loading"
+              @update:model-value="setRowReasoning(row, $event)"
+            />
             <div class="providers-field">
               <span>思考等级</span>
               <ReasoningLevelsSelect
@@ -441,11 +476,38 @@ function applyModelsDevCompletion(meta: ModelsDevMeta) {
               />
             </div>
           </div>
+
+          <div class="providers-model-row__actions">
+            <AppTooltip
+              :tip="
+                modelsDevProviderId && row.id.trim()
+                  ? ''
+                  : '请先填写提供商 ID 与模型 ID。'
+              "
+            >
+              <button
+                class="providers-mini-button"
+                :disabled="loading || !modelsDevProviderId || !row.id.trim()"
+                type="button"
+                @click="openModelsDevDialog(row)"
+              >
+                从 models.dev 补全
+              </button>
+            </AppTooltip>
+            <button
+              class="providers-mini-button providers-mini-button--danger"
+              :disabled="loading"
+              type="button"
+              @click="removeModel(index)"
+            >
+              移除
+            </button>
+          </div>
         </template>
 
       </div>
 
-      <p v-if="form.models.length === 0" class="providers-empty">
+      <p v-if="form.models.length === 0" class="providers-inline-empty">
         还没有模型。可以从提供商拉取，或手工新增。
       </p>
     </div>

@@ -102,7 +102,9 @@
 }
 
 .app-select--stacked.app-select--sm select {
-  height: var(--control-height);
+  height: var(--button-height-compact);
+  padding: 0 26px 0 10px;
+  font-size: var(--font-size-md);
 }
 
 .app-select--plain select {

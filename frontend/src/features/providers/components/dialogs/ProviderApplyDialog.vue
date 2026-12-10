@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
-import AppSelect from "@shared/ui/AppSelect.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import { extractErrorMessage } from "@shared/lib/errors";
+import { createRequestGuard } from "@shared/lib/request-guard";
 import { previewProviderApply } from "../../api";
 import { ProviderApp } from "@bindings/reins/internal/agents/models";
 import {
-  DiffLineKind,
   type ApplyProviderInput,
-  type DiffLine,
   type ProviderApplyPreview,
   type ProviderView,
   type ProvidersState,
@@ -22,13 +20,10 @@ import {
   findAppState,
   initialApplySelection,
   providerApplyInput,
-  reasoningEffortWrite,
-  reasoningIntersectionNote,
-  reasoningLevelChoices,
-  REASONING_LEVEL_LABELS,
-  toolLevelText,
   unwrittenModelFieldsText,
 } from "../../model";
+import ModelSelectionList from "../ModelSelectionList.vue";
+import ProviderDiffPreview from "../ProviderDiffPreview.vue";
 
 type ProviderApplyDialogProps = {
   open: boolean;
@@ -48,25 +43,24 @@ const emit = defineEmits<{
 }>();
 
 const selectedModelIds = ref<string[]>([]);
+// 默认模型 / 档位只作为当前工具配置的保留值随应用回写，弹窗不提供修改入口。
 const defaultModelId = ref("");
 const defaultReasoningLevel = ref<ReasoningLevel | null>(null);
-// 可空枚举在 AppSelect 的 string 契约下用 '' 表示不设置。
-const defaultReasoningLevelValue = computed({
-  get: () => defaultReasoningLevel.value ?? "",
-  set: (value: string) => {
-    defaultReasoningLevel.value = value === "" ? null : (value as ReasoningLevel);
-  },
-});
 const preview = ref<ProviderApplyPreview | null>(null);
 const previewLoading = ref(false);
 // 预览失败的重试入口就在原位，错误文案不必随着下一次成功消失得无影无踪。
 const previewError = ref<string | null>(null);
+// 请求编号：输入在请求返回前变化时，丢弃旧响应，避免旧 diff 回填。
+const previewGuard = createRequestGuard();
 
 // 父组件在打开时才挂载本弹窗，且 open 与 app/providerId 在同一次更新里置位，
 // 首次挂载时 open 已是 true 而 watch 不会触发；必须 immediate 才能做首次初始化。
 watch(
   () => props.open,
   (open) => {
+    // 打开/关闭都作废上一轮预览请求，旧响应不能落到新一次的弹窗里。
+    previewGuard.invalidate();
+    previewLoading.value = false;
     if (!open) {
       return;
     }
@@ -84,8 +78,8 @@ watch(
 );
 
 const appState = computed(() => findAppState(props.state, props.app));
-// additive 工具的档位与供应商无关：跟随 Agent 页的工具级默认设置，弹窗
-// 内不提供档位控件，也不做模型交集。appState 缺失按非 additive 处理
+// additive 工具的档位与供应商无关：跟随「工具配置」里的工具级默认设置，
+// 弹窗内不提供档位控件，也不做模型交集。appState 缺失按非 additive 处理
 // （弹窗只能从工具卡片打开，实际不可达；模板提示与档位分支共用此判定）。
 const isAdditive = computed(() => appState.value?.additive ?? false);
 // 该工具不写入的模型元数据提示；无此类字段时为 null 不展示。
@@ -103,83 +97,27 @@ const blockers = computed(() =>
   appState.value ? applyBlockers(appState.value, props.provider, selectedModelIds.value) : []
 );
 
-const levelOptions = computed<ReasoningLevel[]>(() => {
-  if (!appState.value) {
-    return [];
-  }
-  return reasoningLevelChoices(
-    appState.value,
-    props.provider,
-    selectedModelIds.value,
-    defaultReasoningLevel.value
-  );
-});
-
-const toolLevelLine = computed(() =>
-  appState.value ? toolLevelText(appState.value) : null
+const modelSelectionItems = computed(() =>
+  (props.provider.models ?? []).map((model) => ({
+    id: model.id,
+    name: model.label,
+  })),
 );
 
-// 候选被交集收窄时的具体解释；未收窄或空态时为 null 不展示。
-const intersectionNote = computed(() => {
-  if (!appState.value || isAdditive.value) {
-    return null;
-  }
-  return reasoningIntersectionNote(
-    appState.value,
-    props.provider,
-    selectedModelIds.value,
-    defaultReasoningLevel.value
-  );
-});
-
-// 候选规则随工具类型不同：additive 取全集，其余取交集，提示语对应。
-const levelHint = computed(() => {
-  if (levelOptions.value.length === 0) {
-    return "当前选中的模型在该工具下没有可用的思考等级，将不写入。";
-  }
-  return "取模型等级与工具支持集的交集；标注「写入」的档位按该工具的实际取值落盘。";
-});
-
-// Codex 桌面应用的模型控件只展示其设置里「可用推理强度」勾选过的档位
-// （enabled-reasoning-efforts）；未勾选的档位在 Codex 界面里看不到，
-// CLI 与其余工具无此过滤，只在用户确实要写档位时提示。
-const codexEffortFilterHint = computed(() => {
-  if (
-    props.app !== ProviderApp.ProviderCodex ||
-    levelOptions.value.length === 0 ||
-    defaultReasoningLevel.value === null
-  ) {
-    return null;
-  }
-  return "Codex 桌面应用的模型控件只展示其设置中「可用推理强度」勾选过的档位；在 Codex 里看不到刚写入的档位时，请到应用设置中勾选。";
-});
-
-// 档位展示跟随当前提供商：写入值与档位同名时只显示档位，存在映射
-// （如 Grok max→xhigh、Pi off→off）时附加实际写入值。
-function levelOptionLabel(level: ReasoningLevel): string {
-  const base = `${REASONING_LEVEL_LABELS[level]}（${level}）`;
-  if (!appState.value) {
-    return base;
-  }
-  const writes = reasoningEffortWrite(appState.value, level);
-  return writes === level ? base : `${REASONING_LEVEL_LABELS[level]}（${level}，写入 ${writes}）`;
-}
-
-function toggleModel(modelId: string, checked: boolean) {
-  if (checked) {
-    if (!selectedModelIds.value.includes(modelId)) {
-      selectedModelIds.value.push(modelId);
+// 模型选择由共享列表整体回写；默认模型仍要保证在已选集合里。
+watch(
+  selectedModelIds,
+  (ids) => {
+    if (ids.length === 0) {
+      defaultModelId.value = "";
+      return;
     }
-    if (!defaultModelId.value) {
-      defaultModelId.value = modelId;
+    if (!ids.includes(defaultModelId.value)) {
+      defaultModelId.value = ids[0];
     }
-  } else {
-    selectedModelIds.value = selectedModelIds.value.filter((id) => id !== modelId);
-    if (defaultModelId.value === modelId) {
-      defaultModelId.value = selectedModelIds.value[0] ?? "";
-    }
-  }
-}
+  },
+  { deep: true },
+);
 
 // 弹窗只组装原始选择状态；档位与候选的叠加规则在 providerApplyInput 一处。
 function currentInput(): ApplyProviderInput {
@@ -190,46 +128,65 @@ function currentInput(): ApplyProviderInput {
   });
 }
 
+// 分区顺序固定，JSON 串即可当作预览与当前输入的等价判定。
+const currentInputKey = computed(() => JSON.stringify(currentInput()));
+
+// 预览默认自动展开：打开弹窗或任意输入变化都重新生成，不再提供按钮。
+watch(
+  [() => props.open, currentInputKey],
+  ([open]) => {
+    if (open) {
+      void runPreview();
+    }
+  },
+  { immediate: true },
+);
+
+const canConfirm = computed(
+  () =>
+    !props.loading &&
+    blockers.value.length === 0 &&
+    preview.value !== null &&
+    !previewLoading.value,
+);
+
 async function runPreview() {
+  if (!props.open) {
+    return;
+  }
+  const requestId = previewGuard.next();
+  const inputKey = currentInputKey.value;
   previewLoading.value = true;
   previewError.value = null;
   try {
-    preview.value = await previewProviderApply(currentInput());
+    const result = await previewProviderApply(currentInput());
+    // 请求期间选择又变了：旧结果不能回填成「当前预览」。
+    if (!previewGuard.isLatest(requestId) || currentInputKey.value !== inputKey) {
+      return;
+    }
+    preview.value = result;
   } catch (error) {
+    if (!previewGuard.isLatest(requestId) || currentInputKey.value !== inputKey) {
+      return;
+    }
     // 后端错误经 extractErrorMessage 归一（Error 与字符串形态都能透出原因）。
     previewError.value = extractErrorMessage(error, "生成预览失败。");
     preview.value = null;
   } finally {
-    previewLoading.value = false;
+    if (previewGuard.isLatest(requestId)) {
+      previewLoading.value = false;
+    }
   }
 }
 
 function confirm() {
+  if (!canConfirm.value) {
+    return;
+  }
   emit("confirm", currentInput());
 }
 
-const previewText = computed(() => {
-  if (!preview.value) {
-    return "";
-  }
-  return (preview.value.files ?? [])
-    .map((file) => `===== ${file.path} =====\n${renderDiff(file.diff ?? [])}`)
-    .join("\n\n");
-});
 
-function renderDiff(lines: DiffLine[]): string {
-  return lines
-    .map((line) => {
-      if (line.kind === DiffLineKind.DiffAdd) {
-        return `+ ${line.text}`;
-      }
-      if (line.kind === DiffLineKind.DiffRemove) {
-        return `- ${line.text}`;
-      }
-      return `  ${line.text}`;
-    })
-    .join("\n");
-}
 </script>
 
 <template>
@@ -246,20 +203,12 @@ function renderDiff(lines: DiffLine[]): string {
       <!-- 确认应用失败的回执跟在按钮旁边；预览失败是有重试入口的状态，留在预览位置 -->
       <p v-if="error" class="providers-apply-hint">{{ error }}</p>
       <button
-        class="secondary-button"
-        :disabled="loading || blockers.length > 0 || previewLoading"
-        type="button"
-        @click="runPreview"
-      >
-        {{ previewLoading ? "生成中…" : "预览变更" }}
-      </button>
-      <button
         class="primary-button"
-        :disabled="loading || blockers.length > 0"
+        :disabled="!canConfirm"
         type="button"
         @click="confirm"
       >
-        确认应用
+        {{ loading ? "应用中…" : "确认应用" }}
       </button>
     </template>
 
@@ -282,69 +231,17 @@ function renderDiff(lines: DiffLine[]): string {
         <li v-for="blocker in blockers" :key="blocker">{{ blocker }}</li>
       </ul>
 
-      <div class="providers-model-list">
-        <label
-          v-for="model in provider.models ?? []"
-          :key="model.id"
-          class="providers-fetched-item"
-        >
-          <input
-            type="checkbox"
-            :checked="selectedModelIds.includes(model.id)"
-            :disabled="loading"
-            @change="toggleModel(model.id, ($event.target as HTMLInputElement).checked)"
-          />
-          <span>
-            {{ model.id }}<template v-if="model.label && model.label !== model.id"> · {{ model.label }}</template>
-          </span>
-        </label>
-      </div>
+      <ModelSelectionList
+        v-if="open"
+        v-model="selectedModelIds"
+        :items="modelSelectionItems"
+        :loading="loading"
+        empty-text="该提供商还没有模型。"
+      />
 
-      <div class="providers-form-grid">
-        <div class="providers-field">
-          <AppSelect
-            v-model="defaultModelId"
-            variant="stacked"
-            label="默认模型"
-            :options="selectedModelIds.map((modelId) => ({ value: modelId, label: modelId }))"
-            :disabled="loading"
-          />
-        </div>
-
-        <div v-if="!isAdditive" class="providers-field">
-          <AppSelect
-            v-model="defaultReasoningLevelValue"
-            variant="stacked"
-            label="默认思考等级（可选）"
-            :options="[
-              { value: '', label: '不设置' },
-              ...levelOptions.map((level) => ({
-                value: level,
-                label: levelOptionLabel(level),
-              })),
-            ]"
-            :disabled="loading || levelOptions.length === 0"
-          />
-        </div>
-      </div>
-
-      <!-- 档位说明统一放表单下方通栏：additive 显示工具级默认档，其余显示交集规则 -->
-      <div class="providers-apply-note">
-        <template v-if="isAdditive">
-          <p class="providers-section-hint">{{ toolLevelLine }}</p>
-        </template>
-        <template v-else>
-          <p class="providers-section-hint">
-            {{ levelHint }}
-          </p>
-          <p v-if="intersectionNote" class="providers-section-hint">
-            {{ intersectionNote }}
-          </p>
-          <p v-if="codexEffortFilterHint" class="providers-section-hint">
-            {{ codexEffortFilterHint }}
-          </p>
-        </template>
-      </div>
+      <p class="providers-section-hint">
+        本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。
+      </p>
 
       <AppLoadError
         v-if="previewError"
@@ -353,12 +250,12 @@ function renderDiff(lines: DiffLine[]): string {
         @retry="runPreview"
       />
 
-      <div v-if="preview">
+      <div v-if="preview || previewLoading">
         <h4 class="providers-section-title">变更预览（密钥已脱敏）</h4>
-        <pre class="providers-diff">{{ previewText }}</pre>
-        <ul v-if="(preview.warnings ?? []).length > 0" class="providers-warnings">
-          <li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li>
-        </ul>
+        <p v-if="previewLoading" class="providers-section-hint">
+          {{ preview ? "预览更新中…" : "生成预览中…" }}
+        </p>
+        <ProviderDiffPreview v-if="preview" :previews="[preview]" />
       </div>
     </div>
   </DialogShell>

@@ -15,7 +15,6 @@ import {
 import {
   APP_LABELS,
   applyBlockers,
-  applyCandidates,
   emptyModelForm,
   emptyProviderForm,
   formToInput,
@@ -26,8 +25,9 @@ import {
   mergeFetchedModels,
   normalizeProviderIdInput,
   protocolCompatible,
-  protocolIncompatibleTip,
+  providerAppliedApps,
   providerApplyInput,
+  providerApplyTargets,
   providerSyncApps,
   providerSyncInput,
   providerSyncResultText,
@@ -35,12 +35,13 @@ import {
   type ProviderSyncApp,
   reasoningEffortMappingText,
   reasoningEffortWrite,
-  reasoningIntersectionNote,
   reasoningLevelChoices,
   reasoningLevelOptions,
   reapplyProvider,
   toolLevelOptions,
-  toolLevelText,
+  TRI_STATE_OPTIONS,
+  triStateFromValue,
+  triStateValue,
   unwrittenModelFieldsText,
   validateProviderForm,
 } from "./model";
@@ -87,20 +88,6 @@ describe("protocolCompatible", () => {
 
   it("returns true when the protocol is supported", () => {
     expect(protocolCompatible(appState(), provider())).toBe(true);
-  });
-});
-
-describe("protocolIncompatibleTip", () => {
-  it("names the provider protocol and the app's supported ones when incompatible", () => {
-    const app = appState({ supportedProtocols: [ProviderProtocol.ProtocolOpenaiResponses] });
-    const incompatible = provider({ protocol: ProviderProtocol.ProtocolAnthropicMessages });
-    expect(protocolIncompatibleTip(app, incompatible)).toBe(
-      "Codex 不支持协议 Anthropic Messages，支持：OpenAI Responses"
-    );
-  });
-
-  it("returns null when compatible so the tooltip stays hidden", () => {
-    expect(protocolIncompatibleTip(appState(), provider())).toBeNull();
   });
 });
 
@@ -194,6 +181,25 @@ describe("applyBlockers", () => {
   });
 });
 
+describe("tri-state capability values", () => {
+  it("maps null, true and false to the select contract and back", () => {
+    expect(triStateValue(null)).toBe("");
+    expect(triStateValue(true)).toBe("true");
+    expect(triStateValue(false)).toBe("false");
+    expect(triStateFromValue("")).toBeNull();
+    expect(triStateFromValue("true")).toBe(true);
+    expect(triStateFromValue("false")).toBe(false);
+  });
+
+  it("keeps the option order used by both model dialogs", () => {
+    expect(TRI_STATE_OPTIONS.map((option) => option.label)).toEqual([
+      "未设置",
+      "支持",
+      "不支持",
+    ]);
+  });
+});
+
 describe("normalizeProviderIdInput", () => {
   it("lowercases and converts underscores like the backend", () => {
     expect(normalizeProviderIdInput("GLM_OAI")).toBe("glm-oai");
@@ -236,6 +242,121 @@ describe("entriesForProvider", () => {
     });
     expect(entriesForProvider(app, "openrouter")).toHaveLength(1);
     expect(entriesForProvider(app, "other")).toHaveLength(0);
+  });
+});
+
+describe("providerAppliedApps", () => {
+  function entry(providerId: string | null): ProviderAppEntry {
+    return {
+      key: providerId ? `reins-${providerId}` : "external",
+      status: providerId
+        ? ProviderAppEntryStatus.EntryStatusApplied
+        : ProviderAppEntryStatus.EntryStatusExternal,
+      providerId,
+      label: null,
+      baseUrl: null,
+      modelIds: [],
+      defaultModelId: null,
+      notes: [],
+    };
+  }
+
+  it("lists only the tools that have managed entries for the provider", () => {
+    const state: ProvidersState = {
+      configPath: "providers.yaml",
+      providers: [provider()],
+      apps: [
+        appState({ app: ProviderApp.ProviderCodex, entries: [entry("openrouter")] }),
+        appState({ app: ProviderApp.ProviderClaude, entries: [entry("other")] }),
+        appState({ app: ProviderApp.ProviderOpencode, entries: [entry(null)] }),
+        appState({ app: ProviderApp.ProviderPi }),
+      ],
+    };
+    expect(providerAppliedApps(state, "openrouter")).toEqual(["codex"]);
+  });
+
+  it("returns an empty list when the provider is not applied anywhere", () => {
+    const state: ProvidersState = {
+      configPath: "providers.yaml",
+      providers: [provider()],
+      apps: [appState()],
+    };
+    expect(providerAppliedApps(state, "openrouter")).toEqual([]);
+  });
+});
+
+describe("providerApplyTargets", () => {
+  function entry(
+    providerId: string | null,
+    status = ProviderAppEntryStatus.EntryStatusApplied,
+    defaultModelId: string | null = null
+  ): ProviderAppEntry {
+    return {
+      key: providerId ? `reins-${providerId}` : "external",
+      status,
+      providerId,
+      label: null,
+      baseUrl: null,
+      modelIds: [],
+      defaultModelId,
+      notes: [],
+    };
+  }
+
+  function stateOf(apps: ProviderAppState[], providers: ProviderView[]): ProvidersState {
+    return { configPath: "providers.yaml", providers, apps };
+  }
+
+  it("marks applied, drifted and not applied targets", () => {
+    const target = provider({ models: [{ id: "model-a", label: "Model A" }] });
+    const state = stateOf(
+      [
+        appState({ app: ProviderApp.ProviderCodex, entries: [entry("openrouter")] }),
+        appState({
+          app: ProviderApp.ProviderOpencode,
+          entries: [entry("openrouter", ProviderAppEntryStatus.EntryStatusDrifted)],
+        }),
+        appState({ app: ProviderApp.ProviderPi }),
+      ],
+      [target]
+    );
+    expect(providerApplyTargets(state, target).map((item) => item.status)).toEqual([
+      "applied",
+      "drifted",
+      "none",
+    ]);
+  });
+
+  it("collects protocol, key and empty-catalog blockers", () => {
+    const target = provider({
+      apiKey: "",
+      protocol: ProviderProtocol.ProtocolAnthropicMessages,
+      models: [],
+    });
+    const state = stateOf(
+      [
+        appState({
+          app: ProviderApp.ProviderCodex,
+          supportedProtocols: [ProviderProtocol.ProtocolOpenaiResponses],
+          entries: [entry("other")],
+        }),
+      ],
+      [target, provider({ id: "other", label: "Other" })]
+    );
+    const [row] = providerApplyTargets(state, target);
+    expect(row.blockers.join("")).toContain("不支持协议");
+    expect(row.blockers.join("")).toContain("API Key");
+    expect(row.blockers.join("")).toContain("还没有模型");
+    expect(row.replacedProviderLabels).toEqual(["Other"]);
+  });
+
+  it("does not report replacements for additive tools", () => {
+    const target = provider({ models: [{ id: "model-a", label: "Model A" }] });
+    const state = stateOf(
+      [appState({ app: ProviderApp.ProviderOpencode, additive: true, entries: [entry("other")] })],
+      [target, provider({ id: "other", label: "Other" })]
+    );
+    expect(providerApplyTargets(state, target)[0].replacedProviderLabels).toEqual([]);
   });
 });
 
@@ -378,72 +499,7 @@ describe("reasoningLevelChoices", () => {
   });
 });
 
-describe("reasoningIntersectionNote", () => {
-  const models = provider({
-    models: [
-      { id: "model-a", label: "Model A", reasoningLevels: [ReasoningLevel.ReasoningLow, ReasoningLevel.ReasoningHigh] },
-      { id: "model-b", label: "Model B", reasoningLevels: null },
-      { id: "model-c", label: "Model C", reasoningLevels: [ReasoningLevel.ReasoningLow, ReasoningLevel.ReasoningMedium] },
-    ],
-  });
-
-  it("names the excluded levels and the models that exclude them", () => {
-    // 工具支持 minimal/low/medium/high，交集是 low；被排除的档位按排除方分组。
-    const note = reasoningIntersectionNote(
-      appState(),
-      models,
-      ["model-a", "model-c"],
-      null
-    );
-    expect(note).toContain("最低（minimal） 因 model-a、model-c 未声明");
-    expect(note).toContain("高（high） 因 model-c 未声明");
-    expect(note).toContain("中（medium） 因 model-a 未声明");
-  });
-
-  it("returns null when no model constrains the levels", () => {
-    expect(
-      reasoningIntersectionNote(appState(), models, ["model-b"], null)
-    ).toBeNull();
-  });
-
-  it("returns null when nothing is excluded", () => {
-    const covering = provider({
-      models: [{ id: "model-a", label: "Model A", reasoningLevels: [ReasoningLevel.ReasoningLow, ReasoningLevel.ReasoningHigh, ReasoningLevel.ReasoningMinimal, ReasoningLevel.ReasoningMedium] }],
-    });
-    expect(
-      reasoningIntersectionNote(appState(), covering, ["model-a"], null)
-    ).toBeNull();
-  });
-
-  it("keeps the current level out of the excluded list even when unconstrained models drop it", () => {
-    // 当前已写入的档位会追加进候选，不属于「未列出」。
-    const note = reasoningIntersectionNote(
-      appState(),
-      models,
-      ["model-c"],
-      ReasoningLevel.ReasoningHigh
-    );
-    expect(note).toBe("候选档位取的是选中模型支持范围的交集：最低（minimal） 因 model-c 未声明。");
-  });
-
-  it("returns null when the intersection is empty (empty-state hint covers it)", () => {
-    const exclusive = provider({
-      models: [{ id: "model-a", label: "Model A", reasoningLevels: [ReasoningLevel.ReasoningMax] }],
-    });
-    expect(
-      reasoningIntersectionNote(appState(), exclusive, ["model-a"], null)
-    ).toBeNull();
-  });
-
-  it("returns null for additive apps since candidates are never narrowed", () => {
-    const additive = appState({ additive: true });
-    expect(
-      reasoningIntersectionNote(additive, models, ["model-a", "model-c"], null)
-    ).toBeNull();
-  });
-});
-
-describe("toolLevelOptions and toolLevelText", () => {
+describe("toolLevelOptions", () => {
   it("builds tool level options from the app's supported set with a no-op entry", () => {
     const additive = appState({
       additive: true,
@@ -457,73 +513,11 @@ describe("toolLevelOptions and toolLevelText", () => {
     ]);
   });
 
-  it("describes the unset tool level as keep-as-is", () => {
-    const additive = appState({ additive: true });
-    expect(toolLevelText(additive)).toContain("不写默认档");
-  });
-
-  it("describes the configured tool level with its write value", () => {
-    const additive = appState({
-      additive: true,
-      appReasoningLevel: ReasoningLevel.ReasoningMax,
-      reasoningLevelWrites: [{ level: ReasoningLevel.ReasoningMax, writes: "max" }],
-    });
-    expect(toolLevelText(additive)).toContain("最高（max）");
-    expect(toolLevelText(additive)).toContain("默认模型");
-    expect(toolLevelText(additive)).toContain("Agent 页");
-  });
-
-  it("says the tool does not write levels when the support set is empty", () => {
+  it("keeps only the no-op entry when the support set is empty", () => {
     const noLevels = appState({ additive: true, supportedReasoningLevels: [] });
-    expect(toolLevelText(noLevels)).toContain("不写入思考档位");
     expect(toolLevelOptions(noLevels)).toEqual([
       { value: "", label: "不设置（应用不改档位）" },
     ]);
-  });
-});
-
-describe("applyCandidates", () => {
-  function entry(
-    key: string,
-    status: ProviderAppEntry["status"],
-    providerId: string | null
-  ): ProviderAppEntry {
-    return {
-      key,
-      status,
-      providerId,
-      label: null,
-      baseUrl: null,
-      modelIds: [],
-      defaultModelId: null,
-      notes: [],
-    };
-  }
-
-  it("hides providers that already have a reins entry, applied or drifted", () => {
-    const app = appState({
-      entries: [
-        entry("reins-glm", ProviderAppEntryStatus.EntryStatusApplied, "glm"),
-        entry("reins-ds", ProviderAppEntryStatus.EntryStatusDrifted, "deepseek"),
-      ],
-    });
-    const candidates = applyCandidates(app, [
-      provider({ id: "glm" }),
-      provider({ id: "deepseek" }),
-      provider({ id: "platform-a" }),
-    ]);
-    expect(candidates.map((item) => item.id)).toEqual(["platform-a"]);
-  });
-
-  it("keeps providers whose entries are only external", () => {
-    const app = appState({ entries: [entry("someone-else", ProviderAppEntryStatus.EntryStatusExternal, null)] });
-    const candidates = applyCandidates(app, [provider({ id: "glm" })]);
-    expect(candidates.map((item) => item.id)).toEqual(["glm"]);
-  });
-
-  it("keeps every provider when the app has no entries", () => {
-    const candidates = applyCandidates(appState(), [provider()]);
-    expect(candidates).toHaveLength(1);
   });
 });
 
@@ -588,9 +582,9 @@ describe("providerApplyInput", () => {
     });
   });
 
-  it("writes the tool-level default for additive apps regardless of the dialog selection", () => {
+  it("keeps the current tool default for additive apps regardless of the dialog selection", () => {
     const input = providerApplyInput(
-      appState({ additive: true, appReasoningLevel: ReasoningLevel.ReasoningLow }),
+      appState({ additive: true, defaultReasoningLevel: ReasoningLevel.ReasoningLow }),
       provider(),
       ProviderApp.ProviderCodex,
       { modelIds: ["glm-4.5"], defaultModelId: "glm-4.5", defaultReasoningLevel: ReasoningLevel.ReasoningHigh }
@@ -598,7 +592,7 @@ describe("providerApplyInput", () => {
     expect(input.defaultReasoningLevel).toBe("low");
   });
 
-  it("writes no level for additive apps without a tool-level default", () => {
+  it("writes no level for additive apps without a current default", () => {
     const input = providerApplyInput(
       appState({ additive: true }),
       provider(),
@@ -836,7 +830,7 @@ describe("provider sync", () => {
       expect(providerSyncTargets([])).toEqual({
         targets: [],
         skipLines: [],
-        buttonTitle: "尚未应用到任何 Agent。",
+        buttonTitle: "尚未应用到任何工具。",
       });
     });
 
@@ -888,7 +882,13 @@ describe("provider sync", () => {
 
     it("says no syncable agent when nothing succeeded", () => {
       expect(providerSyncResultText([], [], ["Claude Code（未设 API Key）"])).toBe(
-        "没有可同步的 Agent；未同步：Claude Code（未设 API Key）。"
+        "没有可同步的工具；未同步：Claude Code（未设 API Key）。"
+      );
+    });
+
+    it("uses apply wording for batch apply results", () => {
+      expect(providerSyncResultText(["Codex"], [], [], "应用")).toBe(
+        "已应用到 Codex。"
       );
     });
   });

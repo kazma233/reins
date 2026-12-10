@@ -4,12 +4,15 @@ import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppFieldError from "@shared/ui/AppFieldError.vue";
 import AppInfoTip from "@shared/ui/AppInfoTip.vue";
+import AppInput from "@shared/ui/AppInput.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import AppResultBadge from "@shared/ui/AppResultBadge.vue";
+import AppTooltip from "@shared/ui/AppTooltip.vue";
 import { extractErrorMessage } from "@shared/lib/errors";
 import { applyProviderToApp, deleteProvider, upsertProvider } from "../../api";
 import {
   appLabel,
+  providerAppliedApps,
   formFromProvider,
   formToInput,
   hasApiKey,
@@ -24,8 +27,15 @@ import {
   type ProviderFormState,
   type ProviderSyncTargets,
 } from "../../model";
+import type { ProviderApp } from "@bindings/reins/internal/agents/models";
 import { useProvidersAction, type RunProvidersActionOptions } from "../../composables/useProvidersAction";
-import { ProviderWriteMode, type ProvidersState } from "@bindings/reins/internal/providers/models";
+import { useProviderApplyDialog } from "../../composables/useProviderApplyDialog";
+import {
+  ProviderWriteMode,
+  type ProvidersState,
+} from "@bindings/reins/internal/providers/models";
+import ProviderApplyDialog from "../dialogs/ProviderApplyDialog.vue";
+import ProviderApplyTargetDialog from "../dialogs/ProviderApplyTargetDialog.vue";
 import ProviderEditDialog from "../dialogs/ProviderEditDialog.vue";
 import ProviderSyncDialog from "../dialogs/ProviderSyncDialog.vue";
 
@@ -37,15 +47,31 @@ type ProvidersPanelProps = {
   runAction: <T>(options: RunProvidersActionOptions<T>) => Promise<void>;
 };
 
-const props = defineProps<ProvidersPanelProps>();
-defineEmits<{ retry: [] }>();
+// 面板只消费根组件下传的状态与操作，不再自建或全局取数。
+// Vue 3.5 响应式解构：模板与脚本都用短名，且保持对 props 的响应。
+const {
+  state,
+  error,
+  loadingState,
+  runningAction,
+  runAction: runProvidersAction,
+} = defineProps<ProvidersPanelProps>();
+const emit = defineEmits<{ retry: []; openTools: [app: ProviderApp]; closeTools: [] }>();
 
-// 面板只消费根组件下传的状态与操作,不再自建或全局取数。
-const state = computed(() => props.state);
-const error = computed(() => props.error);
-const loadingState = computed(() => props.loadingState);
-const runningAction = computed(() => props.runningAction);
-const runProvidersAction = props.runAction;
+const providerQuery = ref("");
+const filteredProviders = computed(() => {
+  const query = providerQuery.value.trim().toLowerCase();
+  const providers = state?.providers ?? [];
+  if (!query) {
+    return providers;
+  }
+  return providers.filter((provider) =>
+    [provider.label, provider.id, provider.baseUrl, protocolLabel(provider.protocol)]
+      .join(" ")
+      .toLowerCase()
+      .includes(query),
+  );
+});
 
 const editOpen = ref(false);
 const editKeyPresent = ref(false);
@@ -59,16 +85,43 @@ const deleteError = ref<string | null>(null);
 const syncResults = reactive<
   Record<string, { message: string; tone: "body" | "danger" }>
 >({});
-// 同步弹窗：点「同步」先勾选模型，确认后才逐工具应用。
-const syncDialog = reactive({ open: false, providerId: "" });
+// 写入弹窗：sync 更新已应用工具，apply 把提供商批量应用到所选工具。
+type SyncMode = "sync" | "apply";
+const syncDialog = reactive<{
+  open: boolean;
+  providerId: string;
+  mode: SyncMode;
+  targetApps: ProviderApp[];
+  skipLines: string[];
+  initialSelectedIds: string[];
+}>({
+  open: false,
+  providerId: "",
+  mode: "sync",
+  targetApps: [],
+  skipLines: [],
+  initialSelectedIds: [],
+});
 const syncError = ref<string | null>(null);
+// 应用分两步：先选目标工具（ProviderApplyTargetDialog），再进入单工具
+// 应用弹窗选择模型（默认设置已移到工具配置）。
+const applyTargetDialog = reactive({ open: false, providerId: "" });
+// 应用弹窗状态与提交逻辑与工具配置抽屉共用，两处入口只负责选择目标。
+const {
+  dialog: applyDialog,
+  error: applyError,
+  provider: applyProvider,
+  open: openApplyDialog,
+  close: closeApplyDialog,
+  confirm: confirmApply,
+} = useProviderApplyDialog(() => state, runProvidersAction);
 
 // 每个提供商的同步三态（目标/跳过清单/按钮提示）：已应用/漂移条目的工具
 // 是候选，阻断只剩协议不兼容与未设 Key——模型取舍改由弹窗勾选表达；判定
 // 与文案在 providerSyncTargets 一处，面板只做按提供商缓存。
 const syncTargetsByProvider = computed(() => {
   const map = new Map<string, ProviderSyncTargets>();
-  const current = state.value;
+  const current = state;
   if (current) {
     for (const provider of current.providers ?? []) {
       map.set(provider.id, providerSyncTargets(providerSyncApps(current, provider)));
@@ -82,22 +135,81 @@ function syncTargetsFor(providerId: string): ProviderSyncTargets {
   return syncTargetsByProvider.value.get(providerId) ?? providerSyncTargets([]);
 }
 
-const syncProvider = computed(
-  () => (state.value?.providers ?? []).find((item) => item.id === syncDialog.providerId) ?? null
-);
-
-// 弹窗初始勾选：各参与工具已应用模型的并集，并集为空时给全目录。
-const syncInitialSelection = computed(() => {
-  const current = state.value;
-  const provider = syncProvider.value;
-  if (!current || !provider) {
-    return [];
+// 提供商已写入哪些工具：卡片上直接显示应用状态，避免用户为了确认
+// 「有没有应用过」打开工具配置抽屉逐张卡片找。
+const appliedAppsByProvider = computed(() => {
+  const map = new Map<string, ProviderApp[]>();
+  const current = state;
+  if (current) {
+    for (const provider of current.providers ?? []) {
+      map.set(provider.id, providerAppliedApps(current, provider.id));
+    }
   }
-  return initialSyncSelection(current, provider, syncTargetsFor(provider.id).targets);
+  return map;
 });
 
+function appliedAppsFor(providerId: string): ProviderApp[] {
+  return appliedAppsByProvider.value.get(providerId) ?? [];
+}
+
+function syncTip(providerId: string): string {
+  if (runningAction) {
+    return "正在执行其他操作，请稍候。";
+  }
+  const targets = syncTargetsFor(providerId);
+  return targets.targets.length === 0 ? targets.buttonTitle : "";
+}
+
+const syncProvider = computed(
+  () => (state?.providers ?? []).find((item) => item.id === syncDialog.providerId) ?? null
+);
+
+const applyTargetProvider = computed(
+  () => (state?.providers ?? []).find((item) => item.id === applyTargetDialog.providerId) ?? null,
+);
+
+function openApplyTargets(providerId: string) {
+  // 应用目标选择器是顶层操作；工具配置抽屉不能留在它后面。
+  emit("closeTools");
+  applyTargetDialog.providerId = providerId;
+  applyTargetDialog.open = true;
+}
+
+// 目标选择器保留在下层：应用弹窗关闭后回到选择器，再关一次才退出。
+// 选中项已由模型层判过协议 / Key / 空目录，应用弹窗只负责模型与默认值。
+function selectApplyApp(app: ProviderApp) {
+  openApplyDialog(app, applyTargetDialog.providerId);
+}
+
 function openSyncDialog(providerId: string) {
+  const current = state;
+  const provider = (current?.providers ?? []).find((item) => item.id === providerId);
+  if (!current || !provider) {
+    return;
+  }
+  const targets = syncTargetsFor(providerId);
   syncDialog.providerId = providerId;
+  syncDialog.mode = "sync";
+  syncDialog.targetApps = targets.targets;
+  syncDialog.skipLines = targets.skipLines;
+  syncDialog.initialSelectedIds = initialSyncSelection(current, provider, targets.targets);
+  syncError.value = null;
+  syncDialog.open = true;
+}
+
+// 目标选择器多选：把同一模型集批量应用到所选工具；默认模型沿用各工具
+// 当前写入值，没有当前值时由 providerSyncInput 顺延到第一项。
+function openBatchApply(providerId: string, apps: ProviderApp[]) {
+  const current = state;
+  const provider = (current?.providers ?? []).find((item) => item.id === providerId);
+  if (!current || !provider || apps.length === 0) {
+    return;
+  }
+  syncDialog.providerId = providerId;
+  syncDialog.mode = "apply";
+  syncDialog.targetApps = [...apps];
+  syncDialog.skipLines = [];
+  syncDialog.initialSelectedIds = (provider.models ?? []).map((model) => model.id);
   syncError.value = null;
   syncDialog.open = true;
 }
@@ -110,10 +222,10 @@ function openCreate() {
 }
 
 function openEdit(providerId: string) {
-  if (runningAction.value) {
+  if (runningAction) {
     return;
   }
-  const provider = (state.value?.providers ?? []).find((item) => item.id === providerId);
+  const provider = (state?.providers ?? []).find((item) => item.id === providerId);
   if (!provider) {
     return;
   }
@@ -129,7 +241,7 @@ function confirmEdit() {
   const isCreateStepOne = editCreating.value && editStep.value === 1;
   form.errors = validateProviderForm(form, {
     allowEmptyModels: isCreateStepOne,
-    existingProviderIds: (state.value?.providers ?? []).map((provider) => provider.id),
+    existingProviderIds: (state?.providers ?? []).map((provider) => provider.id),
   });
   if (Object.keys(form.errors).length > 0) {
     return;
@@ -162,7 +274,7 @@ function confirmEdit() {
 }
 
 function requestDeleteProvider(providerId: string) {
-  const provider = (state.value?.providers ?? []).find((item) => item.id === providerId);
+  const provider = (state?.providers ?? []).find((item) => item.id === providerId);
   deleteDialog.providerId = providerId;
   deleteDialog.providerLabel = provider?.label ?? providerId;
   deleteError.value = null;
@@ -189,12 +301,14 @@ function closeDeleteDialog() {
 // 执行前先清掉该提供商的旧结果。
 function runSync(modelIds: string[]) {
   const providerId = syncDialog.providerId;
-  const current = state.value;
+  const current = state;
   const provider = syncProvider.value;
   if (!current || !provider) {
     return;
   }
-  const { targets, skipLines } = syncTargetsFor(providerId);
+  const targets = [...syncDialog.targetApps];
+  const skipLines = [...syncDialog.skipLines];
+  const verb = syncDialog.mode === "apply" ? "应用" : "同步";
   delete syncResults[providerId];
   runProvidersAction({
     action: async () => {
@@ -205,7 +319,7 @@ function runSync(modelIds: string[]) {
           await applyProviderToApp(providerSyncInput(current, provider, app, modelIds));
           synced.push(appLabel(app));
         } catch (error) {
-          failures.push(`${appLabel(app)}：${extractErrorMessage(error, "同步失败。")}`);
+          failures.push(`${appLabel(app)}：${extractErrorMessage(error, `${verb}失败。`)}`);
         }
       }
       return { synced, failures };
@@ -214,7 +328,7 @@ function runSync(modelIds: string[]) {
     onSuccess: ({ synced, failures }) => {
       syncDialog.open = false;
       syncResults[providerId] = {
-        message: providerSyncResultText(synced, failures, skipLines),
+        message: providerSyncResultText(synced, failures, skipLines, verb),
         tone: failures.length > 0 ? "danger" : "body",
       };
     },
@@ -242,7 +356,7 @@ function confirmDeleteProvider() {
 </script>
 
 <template>
-  <section class="providers-panel">
+  <section class="providers-panel" :aria-busy="runningAction">
     <div class="providers-section-header">
       <div>
         <h3 class="providers-section-title">
@@ -252,7 +366,14 @@ function confirmDeleteProvider() {
           />
         </h3>
       </div>
-      <div class="providers-card__actions">
+      <div class="providers-card__actions providers-section-header__actions">
+        <AppInput
+          v-model="providerQuery"
+          aria-label="搜索提供商"
+          class-name="providers-provider-search"
+          placeholder="搜索提供商"
+          size="sm"
+        />
         <button class="primary-button" type="button" @click="openCreate">新增提供商</button>
       </div>
     </div>
@@ -266,9 +387,9 @@ function confirmDeleteProvider() {
 
     <div v-if="loadingState" class="providers-loading">读取中…</div>
 
-    <div v-else-if="state && (state.providers ?? []).length > 0" class="providers-card-grid">
+    <div v-else-if="state && filteredProviders.length > 0" class="providers-card-grid">
       <AppCard
-        v-for="provider in state.providers ?? []"
+        v-for="provider in filteredProviders"
         :key="provider.id"
         class="providers-editable-card"
         @click="openEdit(provider.id)"
@@ -294,7 +415,7 @@ function confirmDeleteProvider() {
         <dl class="providers-card__meta">
           <div>
             <dt>ID：</dt>
-            <dd>{{ provider.id }}</dd>
+            <dd class="providers-card__id">{{ provider.id }}</dd>
           </div>
           <div>
             <dt>协议：</dt>
@@ -306,6 +427,22 @@ function confirmDeleteProvider() {
           </div>
         </dl>
 
+        <div class="providers-card__applied">
+          <template v-if="appliedAppsFor(provider.id).length > 0">
+            <span class="providers-card__applied-label">已应用</span>
+            <button
+              v-for="app in appliedAppsFor(provider.id)"
+              :key="app"
+              class="providers-applied-chip"
+              type="button"
+              @click.stop="$emit('openTools', app)"
+            >
+              {{ appLabel(app) }}
+            </button>
+          </template>
+          <span v-else class="providers-card__applied--empty">尚未应用到任何工具</span>
+        </div>
+
         <template #actions>
           <!-- 同步结果只占一个图标：文案在 hover 气泡里，操作行宽度不受文案长度影响 -->
           <AppResultBadge
@@ -315,20 +452,56 @@ function confirmDeleteProvider() {
           />
           <button
             class="secondary-button"
-            :disabled="runningAction || syncTargetsFor(provider.id).targets.length === 0"
+            :disabled="runningAction"
             type="button"
-            :title="syncTargetsFor(provider.id).buttonTitle"
-            @click.stop="openSyncDialog(provider.id)"
+            @click.stop="openApplyTargets(provider.id)"
           >
-            同步
+            应用到工具
           </button>
+          <AppTooltip v-if="appliedAppsFor(provider.id).length > 0" :tip="syncTip(provider.id)">
+            <button
+              class="secondary-button"
+              :disabled="runningAction || syncTargetsFor(provider.id).targets.length === 0"
+              type="button"
+              @click.stop="openSyncDialog(provider.id)"
+            >
+              同步模型
+            </button>
+          </AppTooltip>
         </template>
       </AppCard>
+    </div>
+
+    <div v-else-if="state && (state.providers ?? []).length > 0" class="providers-empty">
+      没有匹配的提供商。
     </div>
 
     <div v-else class="providers-empty">
       还没有聚合提供商。点击「新增提供商」添加 OpenRouter、自建网关等。
     </div>
+
+    <ProviderApplyTargetDialog
+      v-if="applyTargetProvider"
+      :open="applyTargetDialog.open"
+      :provider="applyTargetProvider"
+      :state="state"
+      :loading="runningAction"
+      @close="applyTargetDialog.open = false"
+      @select="selectApplyApp"
+      @select-many="openBatchApply(applyTargetDialog.providerId, $event)"
+    />
+
+    <ProviderApplyDialog
+      v-if="applyDialog.app !== null && applyProvider"
+      :open="applyDialog.open"
+      :loading="runningAction"
+      :app="applyDialog.app"
+      :provider="applyProvider"
+      :state="state"
+      :error="applyError"
+      @close="closeApplyDialog"
+      @confirm="confirmApply"
+    />
 
     <ProviderEditDialog
       :open="editOpen"
@@ -348,9 +521,11 @@ function confirmDeleteProvider() {
       :open="syncDialog.open"
       :loading="runningAction"
       :provider="syncProvider"
-      :target-apps="syncTargetsFor(syncDialog.providerId).targets"
-      :skip-lines="syncTargetsFor(syncDialog.providerId).skipLines"
-      :initial-selected-ids="syncInitialSelection"
+      :state="state"
+      :mode="syncDialog.mode"
+      :target-apps="syncDialog.targetApps"
+      :skip-lines="syncDialog.skipLines"
+      :initial-selected-ids="syncDialog.initialSelectedIds"
       :error="syncError"
       @close="syncDialog.open = false"
       @confirm="runSync"
@@ -360,7 +535,7 @@ function confirmDeleteProvider() {
       :open="deleteDialog.open"
       title-id="provider-delete-title"
       title="删除提供商"
-      :description="`将删除提供商 ${deleteDialog.providerLabel} 的元数据与其中的明文 API Key。已写入工具的配置不会被自动清理；如 Claude Code 仍在引用该提供商，删除会被拒绝，请先在「Agent」页移除。`"
+      :description="`将删除提供商 ${deleteDialog.providerLabel} 的元数据与其中的明文 API Key。已写入工具的配置不会被自动清理；如 Claude Code 仍在引用该提供商，删除会被拒绝，请先在「工具配置」里移除。`"
       confirm-label="删除"
       :loading="runningAction"
       @close="closeDeleteDialog"

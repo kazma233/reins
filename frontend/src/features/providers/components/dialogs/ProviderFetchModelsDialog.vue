@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AppLoadError from "@shared/ui/AppLoadError.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import { extractErrorMessage } from "@shared/lib/errors";
 import { fetchProviderModelsDirect } from "../../api";
 import { hasModelId } from "../../model";
+import ModelSelectionList from "../ModelSelectionList.vue";
 import type {
   FetchedModel,
   FetchModelsAttempt,
@@ -34,7 +36,7 @@ const errorText = ref("");
 const models = ref<FetchedModel[]>([]);
 const fetchedUrl = ref("");
 const attempts = ref<FetchModelsAttempt[]>([]);
-const selected = ref<Record<string, boolean>>({});
+const selectedIds = ref<string[]>([]);
 
 watch(
   () => props.open,
@@ -43,7 +45,7 @@ watch(
       models.value = [];
       fetchedUrl.value = "";
       attempts.value = [];
-      selected.value = {};
+      selectedIds.value = [];
       errorText.value = "";
       void runFetch();
     }
@@ -74,7 +76,7 @@ async function runFetch() {
     }
     models.value = result.models ?? [];
     fetchedUrl.value = result.url;
-    selected.value = {};
+    selectedIds.value = [];
   } catch (error) {
     errorText.value = extractErrorMessage(error, "拉取模型列表失败。");
   } finally {
@@ -92,11 +94,24 @@ function describeAttempt(attempt: FetchModelsAttempt): string {
   return attempt.detail ? `${status} · ${attempt.detail}` : status;
 }
 
-const selectedModels = computed(() => models.value.filter((model) => selected.value[model.id]));
-
 function isExistingId(modelId: string): boolean {
   return hasModelId(props.existingIds, modelId);
 }
+
+const modelSelectionItems = computed(() =>
+  models.value.map((model) => ({
+    id: model.id,
+    name: model.name,
+    disabled: isExistingId(model.id),
+    disabledText: "已在模型目录",
+  })),
+);
+
+const selectedModels = computed(() =>
+  models.value.filter(
+    (model) => selectedIds.value.includes(model.id) && !isExistingId(model.id),
+  ),
+);
 
 function confirm() {
   // 按声明 emit FetchedModel[]（含 name），显示名的取舍交给父层。
@@ -127,7 +142,7 @@ function confirm() {
     <div v-if="fetching" class="providers-loading">拉取中…</div>
 
     <template v-else-if="errorText">
-      <p class="providers-empty">{{ errorText }}</p>
+      <AppLoadError :message="errorText" :retrying="fetching" @retry="runFetch" />
       <div v-if="attempts.length > 0" class="providers-attempts">
         <p class="providers-section-hint">实际请求（{{ attempts.length }} 次）</p>
         <ul class="providers-fetched-list providers-attempt-list">
@@ -137,7 +152,6 @@ function confirm() {
           </li>
         </ul>
       </div>
-      <button class="secondary-button" type="button" @click="runFetch">重试</button>
     </template>
 
     <template v-else-if="models.length === 0">
@@ -149,18 +163,11 @@ function confirm() {
       <div v-sticky-shadow class="dialog-sticky-toolbar">
         <p class="providers-section-hint">拉取地址：{{ fetchedUrl }}</p>
       </div>
-      <div class="providers-fetched-list">
-        <template v-for="model in models" :key="model.id">
-          <label v-if="!isExistingId(model.id)" class="providers-fetched-item">
-            <input v-model="selected[model.id]" type="checkbox" />
-            <span>{{ model.id }}<template v-if="model.name"> · {{ model.name }}</template></span>
-          </label>
-          <label v-else class="providers-fetched-item providers-fetched-item--existing">
-            <input type="checkbox" :checked="true" disabled />
-            <span>{{ model.id }}<template v-if="model.name"> · {{ model.name }}</template></span>
-          </label>
-        </template>
-      </div>
+      <ModelSelectionList
+        v-model="selectedIds"
+        :items="modelSelectionItems"
+        empty-text="提供商返回了空的模型列表。"
+      />
     </template>
   </DialogShell>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AppLoadError from "@shared/ui/AppLoadError.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import { extractErrorMessage } from "@shared/lib/errors";
@@ -127,8 +128,11 @@ function confirm() {
     </template>
 
     <template v-else>
-      <p class="providers-empty">{{ errorText || "models.dev 未找到该模型。" }}</p>
-      <button class="secondary-button" type="button" @click="runFetch">重试</button>
+      <AppLoadError v-if="errorText" :message="errorText" @retry="runFetch" />
+      <template v-else>
+        <p class="providers-empty">models.dev 未找到该模型。</p>
+        <button class="secondary-button" type="button" @click="runFetch">重试</button>
+      </template>
     </template>
 
     <template #actions>
