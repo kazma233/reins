@@ -192,15 +192,21 @@ func TestZcodeApplyWritesEntryAndReadsBack(t *testing.T) {
 	if reinsEntry.BaseURL == nil || *reinsEntry.BaseURL != "https://p1.test/v1" {
 		t.Fatalf("base url: %v", reinsEntry.BaseURL)
 	}
-	hasMinimax := false
-	for _, entry := range zcode.Entries {
-		if entry.Key == "minimax" {
-			hasMinimax = true
+	if len(reinsEntry.ModelIDs) != 1 || reinsEntry.ModelIDs[0] != "model-a" {
+		t.Fatalf("reins 条目模型：%v", reinsEntry.ModelIDs)
+	}
+	var minimaxEntry *ProviderAppEntry
+	for i := range zcode.Entries {
+		if zcode.Entries[i].Key == "minimax" {
+			minimaxEntry = &zcode.Entries[i]
 			break
 		}
 	}
-	if !hasMinimax {
+	if minimaxEntry == nil {
 		t.Fatal("外部条目应照常展示")
+	}
+	if len(minimaxEntry.ModelIDs) != 1 || minimaxEntry.ModelIDs[0] != "MiniMax-M2.7" {
+		t.Fatalf("外部模板条目模型：%v", minimaxEntry.ModelIDs)
 	}
 }
 

@@ -117,6 +117,33 @@ func ruleModelID(rule map[string]any) (string, bool) {
 	return asString(rule["modelId"])
 }
 
+// zcodeEntryModelIDs：条目的模型清单 = modelOrder（ZCode 选择器的排序）
+// 后接 personalModelIds 中未出现的自定义模型。模板内置模型不一定写进
+// personalModelIds，但用户实际选择过的模型会落在 modelOrder，反读以它为准。
+func zcodeEntryModelIDs(config map[string]any) []string {
+	ids := []string{}
+	seen := map[string]bool{}
+	appendID := func(value any) {
+		id, ok := asString(value)
+		if !ok || id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if order, ok := asArray(config["modelOrder"]); ok {
+		for _, value := range order {
+			appendID(value)
+		}
+	}
+	if personal, ok := asArray(config["personalModelIds"]); ok {
+		for _, value := range personal {
+			appendID(value)
+		}
+	}
+	return ids
+}
+
 // zcodeOwnedLeaves：reins 拥有的模型规则叶子；apply 只改写这些路径，其余
 // （enabled、用户自配的 reasoningLevel.map 等）原样保留。optionSpecs
 // .reasoningLevel.map 不写：内置的按 API 类型兜底 map 会把档位名转成各协议
@@ -401,11 +428,8 @@ func (a *ZcodeAdapter) Inspect(env *support.Environment, providers map[string]*R
 		if !ok {
 			continue
 		}
-		api, _ := asObject(rule["config"])
-		var apiTable map[string]any
-		if api != nil {
-			apiTable, _ = asObject(api["api"])
-		}
+		ruleConfig, _ := asObject(rule["config"])
+		apiTable, _ := asObject(mapGet(ruleConfig, "api"))
 		baseURL, hasBaseURL := asString(mapGet(apiTable, "baseUrl"))
 		protocol := (*ProviderProtocol)(nil)
 		if apiType, ok := asString(mapGet(apiTable, "type")); ok {
@@ -422,10 +446,15 @@ func (a *ZcodeAdapter) Inspect(env *support.Environment, providers map[string]*R
 				notes = append(notes, fmt.Sprintf("外部 Provider：%s", name))
 			}
 			if template, ok := asString(rule["templateId"]); ok {
-				notes = append(notes, fmt.Sprintf("官方模板：%s", template))
+				note := fmt.Sprintf("官方模板：%s", template)
+				if protocol == nil {
+					note += "（协议由 ZCode 内置模板决定，用户配置不保存该字段）"
+				}
+				notes = append(notes, note)
 			}
 			entry = externalEntry(key, baseURL, hasBaseURL, notes, protocol)
 		}
+		entry.ModelIDs = zcodeEntryModelIDs(ruleConfig)
 		state.Entries = append(state.Entries, entry)
 	}
 	return state, nil
