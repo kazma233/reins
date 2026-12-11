@@ -93,9 +93,29 @@
   --font-size-lg: 14px;
   --font-size-xl: 16px;
   --font-size-2xl: 20px;
-  --font-base: system-ui, sans-serif;
+  /* 字体栈必须显式点名 CJK 字体:Windows 上 system-ui 解析为 Segoe UI,不含
+     汉字字形,泛型 sans-serif 会被 WebView2 兜底到宋体;ui-monospace 仅
+     WebKit 支持(换 macOS 的 SF Mono),Chromium 直接忽略,泛型 monospace
+     (Consolas)同样无汉字。拉丁在前、CJK 在后,靠逐字符回退分层。
+     YaHei 只有 Regular/Bold,配合 font-synthesis: none,500 落到 400、
+     600 落到 Bold,层级只用这两档表达。 */
+  --font-base:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    "Noto Sans CJK SC",
+    sans-serif;
   --font-mono:
     ui-monospace,
+    "Cascadia Mono",
+    Consolas,
+    "SF Mono",
+    Menlo,
+    "PingFang SC",
+    "Microsoft YaHei",
     monospace;
 }
 
