@@ -134,8 +134,6 @@ export type SkillPathDeleteDialogState = {
   loading: boolean;
   error: string | null;
   pathId: string | null;
-  // 删除清理预演：将一并卸载的受管链接清单。
-  cleanupPreview: string[] | null;
 };
 
 export type McpPathDeleteDialogState = {

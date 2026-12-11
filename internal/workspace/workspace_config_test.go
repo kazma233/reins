@@ -331,17 +331,28 @@ func TestUpdateSkillPathInnerRenamesEntry(t *testing.T) {
 	}
 }
 
-func TestDeleteSkillPathInnerRemovesEntryAndKeepsForeignContent(t *testing.T) {
+// 删除技能路径只移除登记：指向受管技能源的目录链接与用户自己的目录都
+// 原样保留（决策记录 2026-12-11-skill-path-delete-keeps-content.md）。
+func TestDeleteSkillPathInnerKeepsManagedLinksAndForeignContent(t *testing.T) {
 	_, root := newTestStore(t, "config-delete-skill-path")
 	store := NewWorkspaceConfigStoreAt(root)
 	store.inner.env = support.FromEnv(agents.Redirects())
-	writeFileT(t, store.ConfigPath(), "skill_paths:\n  mine:\n    dir: mine/skills\nskill_sources: []\nmcps: []\n")
+	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`skill_paths:
+  mine:
+    dir: %s
+skill_sources:
+  - id: src
+    type: local
+    root_path: %s
+`, filepath.Join(root, "mine", "skills"), filepath.Join(root, "source")))
+	writeTestSkill(t, filepath.Join(root, "source"), "alpha")
 	if err := os.MkdirAll(filepath.Join(root, "mine", "skills", "user-skill"), 0o777); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
+	linkDestination := filepath.Join(root, "mine", "skills", "alpha")
+	mustSymlink(t, filepath.Join(root, "source", "alpha"), linkDestination)
 
-	// cleanup=false：目录里的真实内容原样保留。
-	if _, err := DeleteSkillPathInner(store, "mine", false); err != nil {
+	if _, err := DeleteSkillPathInner(store, "mine"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	var raw RawManagerConfig
@@ -351,12 +362,16 @@ func TestDeleteSkillPathInnerRemovesEntryAndKeepsForeignContent(t *testing.T) {
 	if len(raw.SkillPaths) != 0 {
 		t.Fatalf("条目应已删除：%+v", raw.SkillPaths)
 	}
+	// Lstat 而非 Stat：断言的是链接本身还在，不依赖链接目标是否可解析。
+	if _, err := os.Lstat(linkDestination); err != nil {
+		t.Fatalf("受管链接应原样保留：%v", err)
+	}
 	if _, err := os.Stat(filepath.Join(root, "mine", "skills", "user-skill")); err != nil {
-		t.Fatalf("cleanup=false 不得动盘上内容：%v", err)
+		t.Fatalf("用户目录应原样保留：%v", err)
 	}
 
 	// 再删除一次：不存在的条目报稳定错误。
-	if _, err := DeleteSkillPathInner(store, "mine", false); err == nil ||
+	if _, err := DeleteSkillPathInner(store, "mine"); err == nil ||
 		!strings.Contains(err.Error(), "技能路径不存在：mine") {
 		t.Fatalf("error：%v", err)
 	}

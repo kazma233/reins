@@ -75,10 +75,10 @@ func UpdateSkillPathInner(store *WorkspaceConfigStore, currentName string, input
 	return result, err
 }
 
-// DeleteSkillPathInner：删除技能路径登记；cleanup=true 时一并卸载目录里
-// 指向任意受管技能源的目录链接（Reins 写入的内容由 Reins 清干净，见决策
-// 记录 2026-11-28-skill-and-mcp-paths.md 第 5 条）。
-func DeleteSkillPathInner(store *WorkspaceConfigStore, name string, cleanup bool) (*WorkspacePathMutationResult, error) {
+// DeleteSkillPathInner：删除技能路径登记。只删登记，不动盘上内容：受管
+// 链接与外部技能目录原样保留（决策记录
+// 2026-12-11-skill-path-delete-keeps-content.md）。
+func DeleteSkillPathInner(store *WorkspaceConfigStore, name string) (*WorkspacePathMutationResult, error) {
 	var result *WorkspacePathMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
 		rawContent, err := lock.ReadRaw()
@@ -89,21 +89,8 @@ func DeleteSkillPathInner(store *WorkspaceConfigStore, name string, cleanup bool
 		if err != nil {
 			return err
 		}
-		path := config.skillPathByName(name)
-		if path == nil {
+		if config.skillPathByName(name) == nil {
 			return pathUnavailable(name)
-		}
-
-		if cleanup {
-			links, err := collectPathSourceLinks(store, config, path.Dir)
-			if err != nil {
-				return err
-			}
-			for _, link := range links {
-				if err := removeExistingPath(link.destination); err != nil {
-					return err
-				}
-			}
 		}
 
 		rawConfig, err := lock.ParseRaw()
@@ -121,51 +108,6 @@ func DeleteSkillPathInner(store *WorkspaceConfigStore, name string, cleanup bool
 		return mutationResult(lock, name, &result)
 	})
 	return result, err
-}
-
-// PreviewSkillPathCleanupInner：删除清理预演：列出该目录里指向任意受管
-// 技能源的目录链接（即 cleanup 删除时会卸载的全部内容）。只读，不改文件。
-func PreviewSkillPathCleanupInner(store *WorkspaceConfigStore, name string) (*SkillPathCleanupPreview, error) {
-	config, err := store.Parse()
-	if err != nil {
-		return nil, err
-	}
-	path := config.skillPathByName(name)
-	if path == nil {
-		return nil, pathUnavailable(name)
-	}
-	links, err := collectPathSourceLinks(store, config, path.Dir)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]SkillSyncItem, 0, len(links))
-	for _, link := range links {
-		items = append(items, removedItem(name, link.destination, link.resolved).ToSyncItem())
-	}
-	return &SkillPathCleanupPreview{Links: items}, nil
-}
-
-// collectPathSourceLinks：目录里指向任意受管技能源的目录链接（destination,
-// resolved）对。删除清理与预演共用同一份判定。
-func collectPathSourceLinks(store *WorkspaceConfigStore, config *ResolvedManagerConfig, dir string) ([]enumeratedLink, error) {
-	links, err := enumerateLinks(dir)
-	if err != nil {
-		return nil, err
-	}
-	kept := make([]enumeratedLink, 0, len(links))
-	for _, link := range links {
-		for _, source := range config.SkillSources {
-			root, err := resolveSourceRoot(store, source)
-			if err != nil {
-				return nil, err
-			}
-			if _, ok := relativeToSourceRoot(normalizeLinkPath(link.resolved), normalizeLinkPath(root)); ok {
-				kept = append(kept, link)
-				break
-			}
-		}
-	}
-	return kept, nil
 }
 
 // ---------------------------------------------------------------------------

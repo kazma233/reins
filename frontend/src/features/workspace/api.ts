@@ -19,7 +19,6 @@ import type {
   SourceSyncConflict,
   SourceSyncResult,
   SkillSourceRefreshResult,
-  SkillPathCleanupPreview,
   McpPathCleanupPreview,
   McpSyncInput,
   McpSyncPreview,
@@ -186,17 +185,8 @@ export function updateSkillPath(
   return bindingsCall(WorkspaceService.UpdateSkillPath(currentName, name, dir));
 }
 
-export function deleteSkillPath(
-  name: string,
-  cleanup: boolean
-): Promise<WorkspacePathMutationResult> {
-  return bindingsCall(WorkspaceService.DeleteSkillPath(name, cleanup));
-}
-
-export function previewSkillPathCleanup(
-  name: string
-): Promise<SkillPathCleanupPreview> {
-  return bindingsCall(WorkspaceService.PreviewSkillPathCleanup(name));
+export function deleteSkillPath(name: string): Promise<WorkspacePathMutationResult> {
+  return bindingsCall(WorkspaceService.DeleteSkillPath(name));
 }
 
 export function createMcpPath(

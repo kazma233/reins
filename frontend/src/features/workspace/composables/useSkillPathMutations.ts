@@ -3,7 +3,6 @@ import {
   createSkillPath,
   deleteSkillPath,
   getSkillPathPresets,
-  previewSkillPathCleanup,
   selectSkillPathDirectory,
   updateSkillPath,
 } from "../api";
@@ -61,7 +60,6 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
     loading: false,
     error: null,
     pathId: null,
-    cleanupPreview: null,
   });
 
   function openSkillPathCreateDialog(): Promise<void> {
@@ -184,27 +182,13 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
     skillPathDialog.loading = false;
   }
 
-  // 删除弹窗打开时先拉清理预演（将一并卸载的受管链接清单）；预演失败
-  // 不阻塞删除本身，只是列表区显示失败原因。
+  // 删除只移除登记，不卸载任何 skills（决策记录
+  // 2026-12-11-skill-path-delete-keeps-content.md）：弹窗只做一次提醒。
   function openSkillPathDeleteDialog(pathId: string) {
     skillPathDeleteDialog.open = true;
     skillPathDeleteDialog.loading = false;
     skillPathDeleteDialog.error = null;
     skillPathDeleteDialog.pathId = pathId;
-    skillPathDeleteDialog.cleanupPreview = null;
-    void runWorkspaceAction({
-      action: async () => {
-        const preview = await previewSkillPathCleanup(pathId);
-        skillPathDeleteDialog.cleanupPreview = (preview.links ?? []).map(
-          (item) => `${item.skillName}（${item.destinationPath}）`,
-        );
-      },
-      pageLock: false,
-      error: "读取清理预演失败。",
-      onError: (message) => {
-        skillPathDeleteDialog.error = message;
-      },
-    });
   }
 
   function closeSkillPathDeleteDialog() {
@@ -212,10 +196,9 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
     skillPathDeleteDialog.loading = false;
     skillPathDeleteDialog.error = null;
     skillPathDeleteDialog.pathId = null;
-    skillPathDeleteDialog.cleanupPreview = null;
   }
 
-  async function handleConfirmDeleteSkillPath(cleanup: boolean) {
+  async function handleConfirmDeleteSkillPath() {
     const pathId = skillPathDeleteDialog.pathId;
     if (!pathId) {
       closeSkillPathDeleteDialog();
@@ -224,7 +207,7 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
 
     skillPathDeleteDialog.loading = true;
     await runWorkspaceAction({
-      action: () => deleteSkillPath(pathId, cleanup),
+      action: () => deleteSkillPath(pathId),
       reload: true,
       error: "删除技能路径失败。",
       onSuccess: () => closeSkillPathDeleteDialog(),

@@ -154,15 +154,10 @@ func (s *WorkspaceService) UpdateSkillPath(currentName string, name string, dir 
 	return UpdateSkillPathInner(s.store, currentName, RawSkillPathInput{Name: name, Dir: dir})
 }
 
-// DeleteSkillPath 对齐 delete_skill_path；cleanup=true 时一并卸载受管链接。
-func (s *WorkspaceService) DeleteSkillPath(name string, cleanup bool) (*WorkspacePathMutationResult, error) {
-	logger.Info(fmt.Sprintf("delete_skill_path name=%s cleanup=%t", name, cleanup))
-	return DeleteSkillPathInner(s.store, name, cleanup)
-}
-
-// PreviewSkillPathCleanup 对齐 preview_skill_path_cleanup。
-func (s *WorkspaceService) PreviewSkillPathCleanup(name string) (*SkillPathCleanupPreview, error) {
-	return PreviewSkillPathCleanupInner(s.store, name)
+// DeleteSkillPath 对齐 delete_skill_path。
+func (s *WorkspaceService) DeleteSkillPath(name string) (*WorkspacePathMutationResult, error) {
+	logger.Info(fmt.Sprintf("delete_skill_path name=%s", name))
+	return DeleteSkillPathInner(s.store, name)
 }
 
 // CreateMcpPath 对齐 create_mcp_path。

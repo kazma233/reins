@@ -41,7 +41,6 @@ export type {
     SkillDirLinkView,
     SkillDiscoveryResultView,
     SkillLinkAssociation,
-    SkillPathCleanupPreview,
     SkillPathContent,
     SkillPathInspection,
     SkillPathOverview,

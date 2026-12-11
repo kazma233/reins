@@ -323,11 +323,20 @@ const exportableSources = computed(() =>
                     @click.stop="handleOpenSkillPathEdit(card.path)"
                   >
                     <span class="manager-target-row__name-text">{{ card.path.name }}</span>
-                    <span
+                    <AppTooltip
                       v-if="card.overview && !card.overview.dirLinkTarget"
-                      class="manager-skill-path-installed-count"
-                      :title="`已装 ${card.overview.installedCount} 个技能`"
-                    >{{ card.overview.installedCount }}</span>
+                      :tip="`已装 ${card.overview.installedCount} 个技能：这个路径里由 Reins 写入的链接`"
+                    >
+                      <span class="manager-skill-path-installed-count">{{ card.overview.installedCount }}</span>
+                    </AppTooltip>
+                    <AppTooltip
+                      v-if="card.overview
+                        && !card.overview.dirLinkTarget
+                        && card.overview.externalCount > 0"
+                      tip="外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接"
+                    >
+                      <span class="manager-skill-path-external-count">{{ card.overview.externalCount }}</span>
+                    </AppTooltip>
                   </button>
                 </template>
                 <template #ext>
@@ -358,17 +367,10 @@ const exportableSources = computed(() =>
                   <span
                     v-if="card.overview
                       && !card.overview.dirLinkTarget
-                      && (card.overview.pendingCleanupCount > 0 || card.overview.externalCount > 0)"
+                      && card.overview.pendingCleanupCount > 0"
                     class="manager-skill-path-counts"
                   >
-                    <span
-                      v-if="card.overview.pendingCleanupCount > 0"
-                      class="pill pill--note"
-                    >待清理 {{ card.overview.pendingCleanupCount }}</span>
-                    <span
-                      v-if="card.overview.externalCount > 0"
-                      class="pill"
-                    >外部 {{ card.overview.externalCount }}</span>
+                    <span class="pill pill--note">待清理 {{ card.overview.pendingCleanupCount }}</span>
                   </span>
                 </div>
               </AppCard>
@@ -479,6 +481,8 @@ const exportableSources = computed(() =>
       @reload-project-presets="skillPathProjectActions.load"
     />
 
+    <!-- 删除只移除这条技能路径、不动盘上内容（决策记录
+         2026-12-11-skill-path-delete-keeps-content.md），确认弹窗只做提醒。 -->
     <ConfirmDialog
       :open="skillPathDeleteDialog.open"
       dialog-class-name="manager-import-dialog"
@@ -490,22 +494,9 @@ const exportableSources = computed(() =>
       :confirm-label="skillPathDeleteDialog.loading ? '删除中...' : '确认删除'"
       :loading="skillPathDeleteDialog.loading"
       :error="skillPathDeleteDialog.error"
-      :description="skillPathDeleteDialog.cleanupPreview?.length ? `将一并卸载写入该路径的 ${skillPathDeleteDialog.cleanupPreview.length} 条受管链接` : '该路径里没有受管链接，删除只移除登记。'"
+      description="删除只移除这条技能路径，不会移除任何 skills：已写入的目录链接与目录里的内容都原样保留。想清掉某条链接，先在「管理技能」里单独移除。"
       @close="closeSkillPathDeleteDialog"
-      @confirm="handleConfirmDeleteSkillPath(true)"
-    >
-      <div
-        v-if="skillPathDeleteDialog.cleanupPreview?.length"
-        class="manager-delete-confirm-list"
-      >
-        <div
-          v-for="item in skillPathDeleteDialog.cleanupPreview"
-          :key="item"
-          class="manager-import-skill-row manager-import-skill-row--readonly"
-        >
-          <p class="manager-skill-description">{{ item }}</p>
-        </div>
-      </div>
-    </ConfirmDialog>
+      @confirm="handleConfirmDeleteSkillPath"
+    />
 
 </template>

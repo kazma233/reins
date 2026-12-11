@@ -344,14 +344,6 @@ export enum SkillLinkState {
 };
 
 /**
- * SkillPathCleanupPreview：删除技能路径的清理预演：将卸载的目录链接清单
- * （这些链接指向任意受管技能源）。
- */
-export interface SkillPathCleanupPreview {
-    "links": SkillSyncItem[] | null;
-}
-
-/**
  * SkillPathContent：技能路径管理弹窗的完整内容。links 是所有目录链接的
  * 归类，externalSkills 是直接子目录里的真实技能目录（非 Reins 写入）。
  */

@@ -55,10 +55,10 @@ export function DeleteMcpPath(name: string, cleanup: boolean): $CancellablePromi
 }
 
 /**
- * DeleteSkillPath 对齐 delete_skill_path；cleanup=true 时一并卸载受管链接。
+ * DeleteSkillPath 对齐 delete_skill_path。
  */
-export function DeleteSkillPath(name: string, cleanup: boolean): $CancellablePromise<$models.WorkspacePathMutationResult | null> {
-    return $Call.ByID(861865245, name, cleanup);
+export function DeleteSkillPath(name: string): $CancellablePromise<$models.WorkspacePathMutationResult | null> {
+    return $Call.ByID(861865245, name);
 }
 
 /**
@@ -190,13 +190,6 @@ export function PreviewMcpPathCleanup(name: string): $CancellablePromise<$models
  */
 export function PreviewMcpSync(input: $models.McpSyncInput): $CancellablePromise<$models.McpSyncPreview | null> {
     return $Call.ByID(3829074009, input);
-}
-
-/**
- * PreviewSkillPathCleanup 对齐 preview_skill_path_cleanup。
- */
-export function PreviewSkillPathCleanup(name: string): $CancellablePromise<$models.SkillPathCleanupPreview | null> {
-    return $Call.ByID(2855569876, name);
 }
 
 /**

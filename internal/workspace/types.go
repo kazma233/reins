@@ -416,12 +416,6 @@ type McpSyncResult struct {
 	Warnings []string      `json:"warnings"`
 }
 
-// SkillPathCleanupPreview：删除技能路径的清理预演：将卸载的目录链接清单
-// （这些链接指向任意受管技能源）。
-type SkillPathCleanupPreview struct {
-	Links []SkillSyncItem `json:"links"`
-}
-
 // McpPathCleanupPreview：删除 MCP 路径的清理预演：将被移除的 MCP 条目名
 // （名字与 Reins 已配置 server 相同的条目）。
 type McpPathCleanupPreview struct {
