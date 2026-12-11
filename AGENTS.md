@@ -70,7 +70,7 @@ go test ./internal/...      # Go 测试（必须全量，不要单包截短收�
 
 ## 提交与 PR
 
-- Conventional Commits：`<type>(scope): short summary`，如 `feat:`、`fix:`、`refactor:`、`perf:`、`docs:`；前后端大改不混在同一提交。
+- Conventional Commits：`<type>(scope): short summary`，如 `feat:`、`fix:`、`refactor:`、`perf:`、`docs:`。
 - 提交信息只说明最终实际行为；中间尝试与已撤销方案不写入提交信息或 PR 描述。
 - PR 说明改了什么与为什么、关联任务、API/UI 影响（可见 UI 变化附截图）、本地验证步骤（如 `pnpm check` + `pnpm test` + `go test ./internal/...`）。
 
