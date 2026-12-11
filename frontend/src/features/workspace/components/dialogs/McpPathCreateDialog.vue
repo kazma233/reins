@@ -77,10 +77,7 @@ const activeDescription = computed(() =>
 const activeExamples = computed<McpFormatExample[]>(() =>
   isCreate.value ? (activeFormat.value?.formatExamples ?? []) : (props.formatExamples ?? []),
 );
-const configFormatHint = computed(() => {
-  const base = "配置文件的条目形态由格式决定；创建后不可更换。示例按该格式的约定前缀生成。";
-  return activeDescription.value ? `${base} ${activeDescription.value}` : base;
-});
+const configFormatHint = "配置文件的条目形态由格式决定；创建后不可更换；示例按该格式的约定前缀生成。";
 </script>
 
 <template>
@@ -258,6 +255,9 @@ const configFormatHint = computed(() => {
                 {{ info.configType }}
               </button>
             </div>
+            <small v-if="activeDescription" class="manager-field__hint">
+              {{ activeDescription }}
+            </small>
             <template v-if="activeExamples.length > 0">
               <div class="manager-format-examples">
                 <div
@@ -291,11 +291,9 @@ const configFormatHint = computed(() => {
             />
           </label>
 
-          <div v-if="formatDescription" class="manager-stack">
-            <span class="manager-field__label">
-              MCP 配置格式
-              <AppInfoTip :tip="formatDescription" />
-            </span>
+          <div v-if="!isCreate && activeDescription" class="manager-stack">
+            <span class="manager-field__label">MCP 配置格式</span>
+            <p class="manager-field__hint">{{ activeDescription }}</p>
             <div v-if="activeExamples.length > 0" class="manager-format-examples">
               <div
                 v-for="example in activeExamples"

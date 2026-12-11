@@ -208,7 +208,6 @@ const confirmRemoveItems = computed(() =>
                 <div class="manager-target-row__meta manager-target-row__meta--paths">
                   <span><strong>配置</strong><span>{{ path.configPath }}</span></span>
                   <span v-if="path.configPrefix"><strong>前缀</strong><span>{{ path.configPrefix }}</span></span>
-                  <span class="manager-target-row__format">{{ path.mcpFormatDescription }}</span>
                 </div>
               </AppCard>
             </div>
