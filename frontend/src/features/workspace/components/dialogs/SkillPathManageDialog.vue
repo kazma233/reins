@@ -174,6 +174,9 @@ function sectionNeedsApply(section: ManagedSourceSection): boolean {
 }
 
 const dirtySections = computed(() => sections.value.filter((section) => sectionNeedsApply(section)));
+// 成功的来源其结果已由区块状态表达（状态点、已关联 N 项、未应用改动徽标），
+// 回执只保留失败项：没有错误就无需特意说明。
+const failedReceipts = computed(() => receipts.value.filter((receipt) => receipt.failed));
 const duplicates = computed(() => collectDuplicateSkillNames(sections.value));
 const sectionLoading = computed(() => sections.value.some((section) => section.loading));
 const busy = computed(
@@ -921,11 +924,11 @@ watch(
           这个路径还是空的。
         </div>
 
-        <div v-if="receipts.length > 0" class="manager-skill-path-receipts" role="status">
+        <div v-if="failedReceipts.length > 0" class="manager-skill-path-receipts" role="status">
           <p
-            v-for="receipt in receipts"
+            v-for="receipt in failedReceipts"
             :key="receipt.sourceId"
-            :class="`manager-sync-result${receipt.failed ? ' manager-sync-result--failed' : ''}`"
+            class="manager-sync-result manager-sync-result--failed"
           >
             <strong>{{ receipt.sourceLabel }}</strong>：{{ receipt.text }}
           </p>

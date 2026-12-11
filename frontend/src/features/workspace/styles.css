@@ -1428,6 +1428,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 外部技能数跟在已装数后：红色纯数字与绿色已装数成对，只报数量不写字面，
+   含义（路径里存在 Reins 管不到的真实目录）放 tooltip；为 0 时不出现。 */
+.manager-skill-path-external-count {
+  color: var(--color-danger);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .manager-target-row__pill {
   padding: 1px 7px;
   border-radius: 10px;
@@ -2374,6 +2384,14 @@
   gap: 6px 10px;
   min-width: 0;
   flex: 1 1 auto;
+}
+
+/* 备注套在 AppTooltip 触发元素里:触发元素是 __main 的 flex 子项,默认
+   min-width:auto 会按 nowrap 备注的整行文本取最小宽度,把行撑出弹窗;
+   让触发元素接管填充与收缩,备注才能在它内部截断。 */
+.manager-skill-path-link__main .app-tooltip {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .manager-skill-path-link__remove {
