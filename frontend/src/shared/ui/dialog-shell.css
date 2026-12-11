@@ -197,6 +197,13 @@ body.dialog-open {
   flex-wrap: wrap;
 }
 
+/* 底栏左右分组：lead 组贴左（危险动作远离主动作区）。DOM 顺序保持主动作
+   在前、危险动作在后——order 只改视觉，Tab 顺序仍是危险动作最后。 */
+.dialog-actions__group--lead {
+  order: -1;
+  margin-right: auto;
+}
+
 .primary-button,
 .secondary-button,
 .danger-button,
@@ -295,6 +302,9 @@ body.dialog-open {
 .secondary-button:disabled,
 .danger-button:disabled,
 .warning-button:disabled {
+  /* 只降透明度不够：饱和实心底降半透明仍读作「可点的蓝」。灰度化把
+     禁用态从彩色系里摘出来，颜色语义只留给可用动作。 */
+  filter: grayscale(1);
   opacity: 0.55;
   cursor: not-allowed;
 }

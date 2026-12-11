@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { formatTimestamp } from "@shared/lib/format";
 import AppCard from "@shared/ui/AppCard.vue";
+import AppTooltip from "@shared/ui/AppTooltip.vue";
 import type { SkillSourceConfigView } from "../types";
 
 type SourceRowProps = {
@@ -13,8 +14,7 @@ const props = defineProps<SourceRowProps>();
 
 const emit = defineEmits<{
   edit: [source: SkillSourceConfigView];
-  updateAssociated: [source: SkillSourceConfigView];
-  removeAssociated: [source: SkillSourceConfigView];
+  manageAssociated: [source: SkillSourceConfigView];
 }>();
 
 const isGit = computed(() => props.source.type === "git");
@@ -33,6 +33,16 @@ const lastFetchedAtLabel = computed(() => {
   if (props.source.type !== "git") return null;
   return props.source.lastFetchedAt ? formatTimestamp(props.source.lastFetchedAt) : "尚未拉取";
 });
+
+// associatedPathCount 为 null（路径目录读取失败，未能计算）时不据此禁用：
+// 未知 ≠ 没有关联，0 才是。禁用原因用悬浮提示就地说明。
+const associatedCount = computed(() => props.source.associatedPathCount ?? null);
+const manageDisabled = computed(() => props.loading || associatedCount.value === 0);
+const manageTip = computed(() =>
+  !props.loading && associatedCount.value === 0
+    ? "这个来源还没有已关联路径。先到技能路径的「管理技能」里把这个来源的技能装进路径。"
+    : "",
+);
 
 function handleEdit() {
   if (props.loading) return;
@@ -58,52 +68,44 @@ function handleEdit() {
     <template v-if="description" #headerMeta>
       <span class="manager-skill-source-row__subtitle">{{ label }}</span>
     </template>
-
-    <div class="manager-skill-source-card__body">
-      <div class="manager-skill-source-card__main">
-        <span v-if="isGit" class="manager-skill-source-row__meta">
-          分支：{{ source.type === "git" ? source.ref ?? "main" : "" }} · 上次拉取：{{ lastFetchedAtLabel }}
-        </span>
-        <div class="manager-skill-source-row__patterns">
-          <template v-if="hasPatterns">
-            <div v-if="(namePatterns ?? []).length > 0" class="manager-skill-source-row__pattern-group">
-              <span class="manager-skill-source-row__pattern-label">name</span>
-              <code
-                v-for="pattern in namePatterns ?? []"
-                :key="pattern"
-                class="manager-skill-source-row__pattern-chip"
-              >{{ pattern }}</code>
-            </div>
-            <div v-if="(pathPatterns ?? []).length > 0" class="manager-skill-source-row__pattern-group">
-              <span class="manager-skill-source-row__pattern-label">path</span>
-              <code
-                v-for="pattern in pathPatterns ?? []"
-                :key="pattern"
-                class="manager-skill-source-row__pattern-chip"
-              >{{ pattern }}</code>
-            </div>
-          </template>
-          <span v-else class="manager-skill-source-row__pattern-empty">匹配全部</span>
-        </div>
-      </div>
-
-      <div class="manager-skill-source-card__actions" @click.stop>
+    <template #ext>
+      <AppTooltip :tip="manageTip" placement="bottom" align="end">
         <button
-          class="secondary-button manager-skill-source-row__action"
-          :disabled="loading"
+          class="secondary-button"
+          :aria-label="`管理关联：${title}`"
+          :disabled="manageDisabled"
           type="button"
-          @click="$emit('updateAssociated', source)"
+          @click.stop="$emit('manageAssociated', source)"
         >
-          更新关联
+          管理关联
         </button>
-        <button
-          class="secondary-button manager-skill-source-row__action"
-          :disabled="loading"
-          type="button"
-          @click="$emit('removeAssociated', source)"
-        >
-          移除关联
-        </button>
+      </AppTooltip>
+    </template>
+
+    <div class="manager-skill-source-card__main">
+      <span v-if="isGit" class="manager-skill-source-row__meta">
+        分支：{{ source.type === "git" ? source.ref ?? "main" : "" }} · 上次拉取：{{ lastFetchedAtLabel }}
+      </span>
+      <div class="manager-skill-source-row__patterns">
+        <template v-if="hasPatterns">
+          <div v-if="(namePatterns ?? []).length > 0" class="manager-skill-source-row__pattern-group">
+            <span class="manager-skill-source-row__pattern-label">name</span>
+            <code
+              v-for="pattern in namePatterns ?? []"
+              :key="pattern"
+              class="manager-skill-source-row__pattern-chip"
+            >{{ pattern }}</code>
+          </div>
+          <div v-if="(pathPatterns ?? []).length > 0" class="manager-skill-source-row__pattern-group">
+            <span class="manager-skill-source-row__pattern-label">path</span>
+            <code
+              v-for="pattern in pathPatterns ?? []"
+              :key="pattern"
+              class="manager-skill-source-row__pattern-chip"
+            >{{ pattern }}</code>
+          </div>
+        </template>
+        <span v-else class="manager-skill-source-row__pattern-empty">匹配全部</span>
       </div>
     </div>
   </AppCard>

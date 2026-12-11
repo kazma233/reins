@@ -7,8 +7,7 @@ import SkillPathCreateDialog from "../dialogs/SkillPathCreateDialog.vue";
 import SkillSourceEditDialog from "../dialogs/SkillSourceEditDialog.vue";
 import SkillSourceExportDialog from "../dialogs/SkillSourceExportDialog.vue";
 import SkillPathManageDialog from "../dialogs/SkillPathManageDialog.vue";
-import SourceAssociatedUpdateDialog from "../dialogs/SourceAssociatedUpdateDialog.vue";
-import SourceAssociatedRemovalDialog from "../dialogs/SourceAssociatedRemovalDialog.vue";
+import SourceAssociatedDialog from "../dialogs/SourceAssociatedDialog.vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
@@ -150,34 +149,19 @@ function handleDeleteSkillPathFromEdit() {
   openSkillPathDeleteDialog(name);
 }
 
-const sourceUpdateDialog = reactive<{ open: boolean; source: SkillSourceConfigView | null }>({
+const sourceManageDialog = reactive<{ open: boolean; source: SkillSourceConfigView | null }>({
   open: false,
   source: null,
 });
 
-function openSourceUpdateDialog(source: SkillSourceConfigView) {
-  sourceUpdateDialog.open = true;
-  sourceUpdateDialog.source = source;
+function openSourceManageDialog(source: SkillSourceConfigView) {
+  sourceManageDialog.open = true;
+  sourceManageDialog.source = source;
 }
 
-function closeSourceUpdateDialog() {
-  sourceUpdateDialog.open = false;
-  sourceUpdateDialog.source = null;
-}
-
-const sourceRemovalDialog = reactive<{ open: boolean; source: SkillSourceConfigView | null }>({
-  open: false,
-  source: null,
-});
-
-function openSourceRemovalDialog(source: SkillSourceConfigView) {
-  sourceRemovalDialog.open = true;
-  sourceRemovalDialog.source = source;
-}
-
-function closeSourceRemovalDialog() {
-  sourceRemovalDialog.open = false;
-  sourceRemovalDialog.source = null;
+function closeSourceManageDialog() {
+  sourceManageDialog.open = false;
+  sourceManageDialog.source = null;
 }
 
 const {
@@ -307,8 +291,7 @@ const exportableSources = computed(() =>
                 :loading="runningAction"
                 :source="source"
                 @edit="openSkillSourceEditDialog"
-                @update-associated="openSourceUpdateDialog"
-                @remove-associated="openSourceRemovalDialog"
+                @manage-associated="openSourceManageDialog"
               />
             </div>
           </template>
@@ -457,18 +440,11 @@ const exportableSources = computed(() =>
       @close="closeSkillPathManageDialog"
     />
 
-    <SourceAssociatedUpdateDialog
-      :open="sourceUpdateDialog.open"
-      :source="sourceUpdateDialog.source"
+    <SourceAssociatedDialog
+      :open="sourceManageDialog.open"
+      :source="sourceManageDialog.source"
       :workspace="props.workspace"
-      @close="closeSourceUpdateDialog"
-    />
-
-    <SourceAssociatedRemovalDialog
-      :open="sourceRemovalDialog.open"
-      :source="sourceRemovalDialog.source"
-      :workspace="props.workspace"
-      @close="closeSourceRemovalDialog"
+      @close="closeSourceManageDialog"
     />
 
     <!-- --- skill path create / delete --- -->

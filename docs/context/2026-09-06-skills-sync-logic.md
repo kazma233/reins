@@ -73,7 +73,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 - 常规发现/同步只在距上次成功刷新满 24 小时、ref 变化、刷新记录缺失或系统时间回退时刷新。
 - 刷新依次执行 `git fetch origin`、可选 `git checkout <ref>`、`git pull --ff-only`。
 - 刷新记录为 `<cache>/.git/reins-last-fetch`（内容保存 ref，mtime 用于 24 小时判断）。
-- 来源侧「更新关联」对 git 来源**强制拉取**，失败则中止；路径侧展开来源时沿用 24 小时自动刷新策略，界面提供取消拉取。
+- 来源侧「更新关联」与路径侧展开来源一样沿用 24 小时自动刷新策略，界面提供取消拉取；来源侧更新弹窗另提供「强制刷新」按钮绕过间隔，拉取失败则中止。
 
 ## 4. 路径侧：管理技能
 
@@ -112,28 +112,35 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 - 外部技能删除是强确认动作，走二次确认：第一个确认弹窗显示真实目录路径并明确“删除目录及内容，不可撤销”，点「继续」后进入第二个确认弹窗，再确认才执行。后端再次校验：真实目录、含 `SKILL.md`、不是另一条已登记技能路径的目录，也不与其它技能路径互相包含；分类目录与普通文件拒绝。
 - 别名路径拒绝所有写操作，包括穿链接移除。
 
-## 5. 来源侧：更新关联 / 移除关联
+## 5. 来源侧：管理关联（更新 / 移除）
+
+入口：来源行「管理关联」按钮，打开单个弹窗。来源视图携带 `associatedPathCount`（打开弹窗前即可预知关联）：纯本地归属扫描、与弹窗的「已关联」同口径，无关联时入口按钮禁用并以悬浮提示说明，计数未能计算（null，未知）时不禁用；随 workspace state 各处 reload 自动保鲜。**单视图无模式**：每条已关联路径一行，行内提供「移除」（把该来源从这条路径移除）；行可展开，懒加载 `get_skill_path_content` 过滤出本来源的链接，逐技能「移除」走 `remove_skill_path_entry`；底部动作区提供「开始更新」（逐路径 `sync_source_to_paths`）与「全部移除」（逐路径 `remove_source_sync`）。三层移除动作都走确认弹窗，逐路径回执、部分成功。
 
 ### 5.1 已关联路径
 
 “已关联路径”= 至少一条链接解析后落在该来源根目录下的技能路径，包含 `excluded` 与 `sourceMissing` 待清理项。来源侧只作用于这组路径。
 
-### 5.2 更新关联
+### 5.2 预演与数据组装
 
-1. git 来源先强制拉取；失败中止。
-2. `preview_source_associated_update` 读取来源技能与全部路径，返回每个关联路径的新增/净移除/刷新计数与冲突：
-   - 新增 = matched 但未装；
-   - 净移除 = 已装但不在 matched；
-   - 刷新 = 已装且仍 matched；
-   - 冲突路径整条跳过（`skipReason=conflict`），别名路径跳过（`skipReason=alias`）。
-3. 用户确认后，对每个未跳过路径逐个调用 `sync_source_to_paths`，共享预演返回的 `sourceRoot + skills` 快照，避免逐路径重复发现/拉取。
-4. 某个路径运行时失败不影响后续路径；结果逐路径回执。冲突路径不提供覆盖重试，用户回到路径侧处理。
+1. 打开弹窗并行加载双预演：`preview_source_associated_update`（git 来源按 24 小时自动刷新策略按需拉取；「强制刷新」按钮先调 `refresh_git_skill_source` 绕过间隔强制拉取，失败中止）与 `preview_source_associated_removal`（**不做来源发现**，git 来源只解析缓存路径，不校验存在、不拉网）。
+2. 行集 = 双预演 pathId **并集**：新增/净移除/刷新计数、跳过原因与冲突来自 update 预演（新增 = matched 但未装，净移除 = 已装但不在 matched，刷新 = 已装且仍 matched；冲突路径 `skipReason=conflict`、别名路径 `skipReason=alias`）；移除目标集（行内移除、全部移除的确认计数与执行范围）来自移除预演。只在移除预演出现的路径（指进来源但不匹配规则）也要可见，否则「全部移除」会清掉用户看不见的路径。
+3. 「开始更新」对未跳过路径逐个调用 `sync_source_to_paths`，共享 update 预演的 `sourceRoot + skills` 快照；某个路径运行时失败不影响后续路径。冲突路径不提供覆盖重试，用户回到路径侧处理。
 
-### 5.3 移除关联
+### 5.3 移除与失效传播
 
-1. `preview_source_associated_removal` 按路径列出将删除的链接。
-2. 确认后逐路径调用 `remove_source_sync`。
-3. 只删除解析后指向该来源根目录的目录链接；不删来源目录、git cache、真实目录或普通文件；别名路径跳过并警告。
+- 单技能移除 `remove_skill_path_entry(pathId, skillName, link)`；行移除与全部移除逐路径 `remove_source_sync`。只删目录链接，不删来源目录、git cache、真实目录或普通文件；别名路径的移除动作前端禁用（后端也拒绝）。
+- 三层移除都会改变链接面：行内容缓存与双预演全部失效，**后台静默重演**（不进加载态、不清空当前视图，计数就绪后原地更新；失败以软提示呈现，不抢主视图）。
+- 单路径移除不是永久排除：「开始更新」仍会按来源规则把匹配技能装回。
+
+### 5.4 降级（来源不可发现）
+
+- update 预演失败而移除预演成功（典型：本地来源目录被删）：降级为**仅可移除**——横幅说明原因，隐藏「开始更新」与「强制刷新」，行 meta 退化为移除计数；行展开与三层移除照常可用。移除预演不依赖来源发现，这条救赎路径必须保留。
+- 双预演都失败 → 整体错误态，错误区内联「重试」重跑（或重开弹窗）。
+
+### 5.5 口径差异（有意保留，呈现时不抹平）
+
+- 「来源足迹」判定：update 预演用关联分类（`scanPathSkillLinks`，含 excluded/sourceMissing 状态机）；移除预演用指向判定（`linksIntoSource`）。执行侧统一走 `removeInstalled`（指向判定），差异只在预演统计。
+- 冲突与覆盖语义只属于更新动作；移除不装东西，没有冲突概念，冲突路径行允许移除。
 
 ## 6. 编辑和删除来源
 
@@ -164,8 +171,8 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 前端：
 
-- `features/workspace/components/panels/SkillsPanel.vue`：路径卡片计数与双入口。
+- `features/workspace/components/panels/SkillsPanel.vue`：路径卡片计数与管理关联入口。
 - `features/workspace/components/dialogs/SkillPathManageDialog.vue`：路径侧管理弹窗。
-- `features/workspace/components/dialogs/SourceAssociatedUpdateDialog.vue` / `SourceAssociatedRemovalDialog.vue`：来源侧批量入口。
+- `features/workspace/components/dialogs/SourceAssociatedDialog.vue`：来源侧管理关联弹窗（按规则更新 / 移除全部双模式）。
 - `features/workspace/skillPathManage.ts`：默认勾选、dirty 判定、同名冲突检测。
 - `features/workspace/syncAssociations.ts`：链接状态展示与来源标签。

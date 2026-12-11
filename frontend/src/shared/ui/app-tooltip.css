@@ -3,6 +3,12 @@
   align-items: center;
 }
 
+/* 禁用按钮不派发鼠标事件，命中测试要让给 .app-tooltip 包裹层，
+   悬浮提示才能在禁用态触发（气泡挂在包裹层，不在按钮上）。 */
+.app-tooltip > button:disabled {
+  pointer-events: none;
+}
+
 /* 气泡挂在 body 上、fixed 定位（位置由 computeTooltipOffset 算好写进 style）：
    卡片与弹窗都有 overflow: hidden，就地渲染的气泡会被裁掉。
    悬停即显：原生 title 的提示延迟由浏览器控制（约一秒），无法满足即时提示。 */

@@ -1670,21 +1670,6 @@
   font-size: var(--font-size-sm);
 }
 
-.manager-skill-source-row__actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-}
-
-.manager-skill-source-row__action {
-  flex: 0 0 auto;
-  min-height: var(--button-height-compact);
-  padding: 0 10px;
-  font-size: var(--button-font-size-compact);
-  font-weight: var(--button-font-weight);
-}
-
 .manager-pre {
   display: block;
   margin: 0;
@@ -2203,6 +2188,23 @@
   gap: 6px;
 }
 
+/* 来源侧管理关联：一行路径 + 可展开的链接区。分隔线放组上而不是
+   PathStatusRow 上，展开体插在中间不打断分隔节奏。 */
+.manager-source-associated-row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-hairline-soft);
+}
+
+.manager-source-associated-row:last-child {
+  border-bottom: 0;
+}
+
+/* 展开体缩进 26px = chevron 列 16px + 行内 gap 10px，与标题列对齐。 */
+.manager-source-associated-row__body {
+  padding-top: 8px;
+  padding-left: 26px;
+}
+
 .manager-skill-source-list {
   display: flex;
   flex-direction: column;
@@ -2240,26 +2242,12 @@
   cursor: default;
 }
 
-.manager-skill-source-card__body {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-
 .manager-skill-source-card__main {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
   flex-direction: column;
   gap: 6px;
-}
-
-.manager-skill-source-card__actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  gap: 6px;
-  cursor: default;
 }
 
 /* 编辑弹窗的删除放左下角：flex 尾部对齐只把保存按钮留在右侧。 */
