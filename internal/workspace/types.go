@@ -274,7 +274,11 @@ type SkillSourceConfigView struct {
 	Description         *string  `json:"description,omitempty"`
 	IncludeNamePatterns []string `json:"includeNamePatterns"`
 	IncludePathPatterns []string `json:"includePathPatterns"`
-	Label               string   `json:"label"`
+	// AssociatedPathCount：已关联路径数（≥1 条链接归属该来源的受管路径数），
+	// 纯本地归属扫描，不触发来源发现。nil = 未能计算（路径目录读取失败），
+	// 前端不得据此禁用「管理关联」；0 才是「确认没有关联」。
+	AssociatedPathCount *int   `json:"associatedPathCount,omitempty"`
+	Label               string `json:"label"`
 }
 
 // McpConfigView：MCP 列表条目（createdAt/command/url/timeout 为「写 null」

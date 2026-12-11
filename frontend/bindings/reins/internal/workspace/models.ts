@@ -479,6 +479,13 @@ export interface SkillSourceConfigView {
     "description"?: string | null;
     "includeNamePatterns": string[] | null;
     "includePathPatterns": string[] | null;
+
+    /**
+     * AssociatedPathCount：已关联路径数（≥1 条链接归属该来源的受管路径数），
+     * 纯本地归属扫描，不触发来源发现。nil = 未能计算（路径目录读取失败），
+     * 前端不得据此禁用「管理关联」；0 才是「确认没有关联」。
+     */
+    "associatedPathCount"?: number | null;
     "label": string;
 }
 

@@ -23,13 +23,14 @@ func TestSkillSourceConfigViewLocalWireShapeIsByteExact(t *testing.T) {
 		Description:         strPtr("个人笔记技能库"),
 		IncludeNamePatterns: []string{"foo*"},
 		IncludePathPatterns: []string{},
+		AssociatedPathCount: intPtr(2),
 		Label:               "Local",
 	}
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	want := `{"type":"local","id":"local-source","rootPath":"/tmp/skills","description":"个人笔记技能库","includeNamePatterns":["foo*"],"includePathPatterns":[],"label":"Local"}`
+	want := `{"type":"local","id":"local-source","rootPath":"/tmp/skills","description":"个人笔记技能库","includeNamePatterns":["foo*"],"includePathPatterns":[],"associatedPathCount":2,"label":"Local"}`
 	if string(encoded) != want {
 		t.Fatalf("local 变体 wire 形状漂移：\n got: %s\nwant: %s", encoded, want)
 	}
@@ -51,13 +52,16 @@ func TestSkillSourceConfigViewGitWireShapeIsByteExact(t *testing.T) {
 		LastFetchedAt:       ptrInt64(1_744_366_400_000),
 		IncludeNamePatterns: []string{},
 		IncludePathPatterns: []string{},
+		// 0 是「确认没有关联」的禁用信号，必须与 nil（未计算，整体省略）
+		// 区分开：这里专门钉住 0 不被 omitempty 吃掉。
+		AssociatedPathCount: intPtr(0),
 		Label:               "Git",
 	}
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	want := `{"type":"git","id":"git-source","repo":"https://github.com/acme/skills.git","ref":"main","lastFetchedAt":1744366400000,"includeNamePatterns":[],"includePathPatterns":[],"label":"Git"}`
+	want := `{"type":"git","id":"git-source","repo":"https://github.com/acme/skills.git","ref":"main","lastFetchedAt":1744366400000,"includeNamePatterns":[],"includePathPatterns":[],"associatedPathCount":0,"label":"Git"}`
 	if string(encoded) != want {
 		t.Fatalf("git 变体 wire 形状漂移：\n got: %s\nwant: %s", encoded, want)
 	}
@@ -66,7 +70,8 @@ func TestSkillSourceConfigViewGitWireShapeIsByteExact(t *testing.T) {
 	}
 }
 
-// 未填的 description/ref/lastFetchedAt 整体省略（serde skip_serializing_if）。
+// 未填的 description/ref/lastFetchedAt/associatedPathCount 整体省略
+// （serde skip_serializing_if；指针 nil 即未知，0 是有效值必须保留）。
 func TestSkillSourceConfigViewOptionalFieldsOmittedWhenUnset(t *testing.T) {
 	git := SkillSourceConfigView{
 		Type:                rawSourceKindGit,
@@ -218,3 +223,5 @@ func TestMcpConfigTypeSpellings(t *testing.T) {
 }
 
 func ptrInt64(value int64) *int64 { return &value }
+
+func intPtr(value int) *int { return &value }

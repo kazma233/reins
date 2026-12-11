@@ -72,6 +72,7 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 		SkillSources: make([]SkillSourceConfigView, 0, len(config.SkillSources)),
 		Mcps:         make([]McpConfigView, 0, len(config.Mcps)),
 	}
+	associatedCounts := sourceAssociatedPathCounts(store, config)
 	for _, name := range sortedKeys(config.SkillPaths) {
 		path := config.SkillPaths[name]
 		view.SkillPaths = append(view.SkillPaths, SkillPathView{
@@ -93,6 +94,7 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 				Description:         source.Description,
 				IncludeNamePatterns: cloneStrings(source.IncludeNamePatterns),
 				IncludePathPatterns: cloneStrings(source.IncludePathPatterns),
+				AssociatedPathCount: associatedCounts[id],
 				Label:               formatLocalSkillSourceLabel(source.RootPath),
 			})
 		case rawSourceKindGit:
@@ -106,6 +108,7 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 				Description:         source.Description,
 				IncludeNamePatterns: cloneStrings(source.IncludeNamePatterns),
 				IncludePathPatterns: cloneStrings(source.IncludePathPatterns),
+				AssociatedPathCount: associatedCounts[id],
 				Label:               formatGitSkillSourceLabel(source.Repo, source.Ref),
 			})
 		}
@@ -125,6 +128,46 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 		})
 	}
 	return view
+}
+
+// sourceAssociatedPathCounts：来源 → 已关联路径数（≥1 条链接归属该来源的
+// 受管路径数，与来源更新预演的「已关联」同口径）。归属判定复用
+// scanPathSkillLinks 的关联分类：纯本地磁盘读取，不做来源发现、不碰 git。
+// 仅服务列表展示（「管理关联」入口的禁用态），沿用 gitCacheLastFetchedAtMs
+// 的展示侧口径：任一路径目录读不出来就整体放弃（返回 nil，前端按未知处理
+// 不禁用），不让 workspace state 失败，也不用残缺计数误导禁用。
+func sourceAssociatedPathCounts(
+	store *WorkspaceConfigStore,
+	config *ResolvedManagerConfig,
+) map[string]*int {
+	linkSources, err := buildSkillLinkSources(store, config)
+	if err != nil {
+		return nil
+	}
+	totals := make(map[string]int, len(config.SkillSources))
+	for _, path := range config.SkillPaths {
+		associations, err := scanPathSkillLinks(path.Dir, linkSources)
+		if err != nil {
+			return nil
+		}
+		// 同一来源在同一路径里有多条链接也只计一次路径。
+		seenPerSource := make(map[string]bool)
+		for _, association := range associations {
+			for _, sourceID := range association.MatchedSourceIDs {
+				if seenPerSource[sourceID] {
+					continue
+				}
+				seenPerSource[sourceID] = true
+				totals[sourceID]++
+			}
+		}
+	}
+	counts := make(map[string]*int, len(totals))
+	for sourceID, count := range totals {
+		value := count
+		counts[sourceID] = &value
+	}
+	return counts
 }
 
 func mcpPathToView(path *ResolvedMcpPath) McpPathView {
