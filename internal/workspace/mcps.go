@@ -121,8 +121,8 @@ func findResolvedMcp(config *ResolvedManagerConfig, name string) *ResolvedMcpCon
 // ---------------------------------------------------------------------------
 
 // readFileEntries：读既有条目。前缀段不存在时读空表（与 Rust 一致不报错）。
-func readFileEntries(writer mcpFormatWriter, prefix string, configPath string) (map[string]any, error) {
-	format, err := detectSupportedFormat(writer, configPath)
+func readFileEntries(dialect mcpFileDialect, prefix string, configPath string) (map[string]any, error) {
+	format, err := detectSupportedFormat(dialect, configPath)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +182,8 @@ func readFileEntries(writer mcpFormatWriter, prefix string, configPath string) (
 // 判定的内容探测顺带完成，后缀判定化（决策记录
 // 2026-11-19-mcp-format-detection-by-extension.md）后显式读一次——预览展示的
 // 就是将要写入的，写不进的文件不该给出预览。
-func previewFileEntry(writer mcpFormatWriter, configPath string, server *ResolvedMcpConfig) (string, string, error) {
-	format, err := detectSupportedFormat(writer, configPath)
+func previewFileEntry(dialect mcpFileDialect, configPath string, server *ResolvedMcpConfig) (string, string, error) {
+	format, err := detectSupportedFormat(dialect, configPath)
 	if err != nil {
 		return "", "", err
 	}
@@ -192,7 +192,12 @@ func previewFileEntry(writer mcpFormatWriter, configPath string, server *Resolve
 		if _, err := readTOMLConfig(configPath); err != nil {
 			return "", "", err
 		}
-		entry, err := writer.desiredTomlEntry(server)
+		// 载体断言在根读取之后：文件解析错误优先于载体缺失（旧序保持）。
+		shaper, err := carrierEntries[mcpTomlEntries](dialect, "该 config type 不支持 TOML 载体。")
+		if err != nil {
+			return "", "", err
+		}
+		entry, err := shaper.desiredTomlEntry(server)
 		if err != nil {
 			return "", "", err
 		}
@@ -208,7 +213,11 @@ func previewFileEntry(writer mcpFormatWriter, configPath string, server *Resolve
 		if _, err := readYAMLMappingRoot(configPath); err != nil {
 			return "", "", err
 		}
-		entryNode, err := writer.desiredYAMLEntry(server)
+		shaper, err := carrierEntries[mcpYamlEntries](dialect, "该 config type 不支持 YAML 载体。")
+		if err != nil {
+			return "", "", err
+		}
+		entryNode, err := shaper.desiredYAMLEntry(server)
 		if err != nil {
 			return "", "", err
 		}
@@ -221,7 +230,11 @@ func previewFileEntry(writer mcpFormatWriter, configPath string, server *Resolve
 		if _, err := readJSONConfig(configPath); err != nil {
 			return "", "", err
 		}
-		entry, err := writer.desiredJSONEntry(server)
+		shaper, err := carrierEntries[mcpJSONEntries](dialect, "该 config type 不支持 JSON 载体。")
+		if err != nil {
+			return "", "", err
+		}
+		entry, err := shaper.desiredJSONEntry(server)
 		if err != nil {
 			return "", "", err
 		}
@@ -234,8 +247,8 @@ func previewFileEntry(writer mcpFormatWriter, configPath string, server *Resolve
 }
 
 // applyFileEntry：应用条目到目标配置；幂等（重复应用内容不变）。
-func applyFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error {
-	format, err := detectSupportedFormat(writer, configPath)
+func applyFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error {
+	format, err := detectSupportedFormat(dialect, configPath)
 	if err != nil {
 		return err
 	}
@@ -245,11 +258,16 @@ func applyFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath st
 		if err != nil {
 			return err
 		}
+		// 载体断言在根读取之后：文件解析错误优先于载体缺失（旧序保持）。
+		shaper, err := carrierEntries[mcpTomlEntries](dialect, "该 config type 不支持 TOML 载体。")
+		if err != nil {
+			return err
+		}
 		serverMap, err := ensureTOMLTablePath(root, path.MCPConfigPrefix)
 		if err != nil {
 			return err
 		}
-		entry, err := writer.desiredTomlEntry(server)
+		entry, err := shaper.desiredTomlEntry(server)
 		if err != nil {
 			return err
 		}
@@ -262,11 +280,15 @@ func applyFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath st
 		if err != nil {
 			return err
 		}
+		shaper, err := carrierEntries[mcpYamlEntries](dialect, "该 config type 不支持 YAML 载体。")
+		if err != nil {
+			return err
+		}
 		serverMap, err := ensureYAMLMappingPath(root, path.MCPConfigPrefix)
 		if err != nil {
 			return err
 		}
-		entry, err := writer.desiredYAMLEntry(server)
+		entry, err := shaper.desiredYAMLEntry(server)
 		if err != nil {
 			return err
 		}
@@ -277,8 +299,12 @@ func applyFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath st
 		if err != nil {
 			return err
 		}
+		shaper, err := carrierEntries[mcpJSONEntries](dialect, "该 config type 不支持 JSON 载体。")
+		if err != nil {
+			return err
+		}
 		if root == nil {
-			defaultRoot, ok := writer.defaultJSONRoot().(map[string]any)
+			defaultRoot, ok := shaper.defaultJSONRoot().(map[string]any)
 			if !ok {
 				return fmt.Errorf("JSON 配置根节点必须是 object：%s", configPath)
 			}
@@ -288,7 +314,7 @@ func applyFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath st
 		if err != nil {
 			return err
 		}
-		entry, err := writer.desiredJSONEntry(server)
+		entry, err := shaper.desiredJSONEntry(server)
 		if err != nil {
 			return err
 		}
@@ -298,7 +324,7 @@ func applyFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath st
 }
 
 // removeFileEntry：移除条目；条目不存在时返回 action 为 noop 的结果而非报错。
-func removeFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
+func removeFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
 	noop := McpPathMutationResult{
 		ServerName:  serverName,
 		PathID:      path.Name,
@@ -307,7 +333,7 @@ func removeFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath s
 		Detail:      "目标配置里不存在该 MCP。",
 	}
 
-	format, err := detectSupportedFormat(writer, configPath)
+	format, err := detectSupportedFormat(dialect, configPath)
 	if err != nil {
 		return McpPathMutationResult{}, err
 	}
@@ -373,15 +399,25 @@ func removeFileEntry(writer mcpFormatWriter, path *ResolvedMcpPath, configPath s
 	}, nil
 }
 
-func detectSupportedFormat(writer mcpFormatWriter, configPath string) (mcpConfigFileFormat, error) {
+func detectSupportedFormat(dialect mcpFileDialect, configPath string) (mcpConfigFileFormat, error) {
 	format, err := detectMCPFileFormat(configPath)
 	if err != nil {
 		return 0, err
 	}
-	if err := writer.ensureFormatSupported(format); err != nil {
+	if err := dialect.ensureFormatSupported(format); err != nil {
 		return 0, err
 	}
 	return format, nil
+}
+
+// carrierEntries：载体断言的统一出口。方言未声明该载体构造时回退同一句报错
+// ——只在格式门放行而新 writer 漏声明载体时出现。
+func carrierEntries[T any](dialect mcpFileDialect, unsupported string) (T, error) {
+	var zero T
+	if shaper, ok := dialect.(T); ok {
+		return shaper, nil
+	}
+	return zero, fmt.Errorf("%s", unsupported)
 }
 
 // readYAMLMappingRoot：读 YAML 配置根；文件不存在/空白/根为 null 时返回

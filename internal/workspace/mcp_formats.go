@@ -47,8 +47,9 @@ const (
 // writer 契约与分发
 // ---------------------------------------------------------------------------
 
-// mcpFormatWriter：一个 config type 的完整格式知识。JSON/TOML 的读/预览/
-// 应用/移除由 mcps.go 的共享引擎完成；dsh patch 整体覆写这四个入口。
+// mcpFormatWriter：一个 config type 的命令面与操作入口。所有实现（含 dsh
+// patch）的每个方法都有真实调用方；载体条目构造不在本接口——它们只有文件
+// 引擎消费，按可达性拆到下面的载体接口。
 type mcpFormatWriter interface {
 	// prefixRequired：mcp.config_prefix 是否必填（dsh 按 name+serverName 定位，
 	// 无 prefix 概念）。
@@ -60,24 +61,43 @@ type mcpFormatWriter interface {
 	// 每段与真实写入走同一构造路径：样例 server → writer 自己的 desired 条目
 	// 构造 → 按 prefix 结构化嵌套 → 序列化，不手拼字符串。
 	shapeExamples(prefix string, serverName string) ([]shapeExample, error)
-	// defaultJSONRoot：新建空 JSON 配置的默认根（OpenCode 注入 $schema）。
-	defaultJSONRoot() any
-	// ensureFormatSupported：文件格式强校验（GrokBuild 只接受 TOML）；默认放行。
-	ensureFormatSupported(format mcpConfigFileFormat) error
-	// desiredTomlEntry / desiredJSONEntry / desiredYAMLEntry：构造 desired
-	// 条目；不支持的类型按既定文案报错。
-	desiredTomlEntry(server *ResolvedMcpConfig) (any, error)
-	desiredJSONEntry(server *ResolvedMcpConfig) (any, error)
-	desiredYAMLEntry(server *ResolvedMcpConfig) (*yaml.Node, error)
 	// entryKeyFor：读取侧的条目 key：默认与 server 名一致；dsh 按清洗后的
 	// serverName。
 	entryKeyFor(name string) string
 	// readExistingEntries / previewEntry / applyEntry / removeEntry：四个操作
-	// 入口。文件形态 writer 全部委托 mcps.go 的引擎；dsh 有自己的 patch 读写。
+	// 入口。文件形态 writer 委托 mcps.go 的引擎；dsh 有自己的 patch 读写。
 	readExistingEntries(prefix string, configPath string) (map[string]any, error)
 	previewEntry(configPath string, server *ResolvedMcpConfig) (string, string, error)
 	applyEntry(path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error
 	removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error)
+}
+
+// mcpFileDialect：文件引擎对载体方言的格式门。只有文件形态 writer 实现
+// （dsh patch 不进文件引擎）；载体构造按可达性拆成三个小接口，方言只声明
+// 自己到得了的——引擎在格式门放行的载体分支内做类型断言，漏声明的载体得到
+// 明确报错而不是逼实现填死桩。
+type mcpFileDialect interface {
+	// ensureFormatSupported：文件格式强校验（GrokBuild 只接受 TOML）。
+	ensureFormatSupported(format mcpConfigFileFormat) error
+}
+
+// mcpJSONEntries：JSON 载体。defaultJSONRoot 是新建空 JSON 配置的默认根
+// （OpenCode 注入 $schema）。
+type mcpJSONEntries interface {
+	defaultJSONRoot() any
+	desiredJSONEntry(server *ResolvedMcpConfig) (any, error)
+}
+
+// mcpTomlEntries：TOML 载体。opencode 的实现是可达报错路径（文件后缀 .toml
+// 的 opencode 路径在条目构造处拒绝，文案逐字保留）。
+type mcpTomlEntries interface {
+	desiredTomlEntry(server *ResolvedMcpConfig) (any, error)
+}
+
+// mcpYamlEntries：YAML 载体（common 独有；hermes config.yaml 同方言）。未
+// 声明它的方言在引擎 YAML 分支得到与旧嵌入基桩逐字一致的回退报错。
+type mcpYamlEntries interface {
+	desiredYAMLEntry(server *ResolvedMcpConfig) (*yaml.Node, error)
 }
 
 // 全仓库唯一允许的 config_type 分发点（对齐 mcp_format_writer）。
@@ -100,65 +120,36 @@ func mcpFormatWriterFor(configType agents.McpConfigType) mcpFormatWriter {
 }
 
 var (
-	writerCommon    = newFileWriter(&commonWriter{})
-	writerGrokBuild = newFileWriter(&grokBuildWriter{})
-	writerOpenCode  = newFileWriter(&openCodeWriter{})
+	writerCommon    = &commonWriter{}
+	writerGrokBuild = &grokBuildWriter{}
+	writerOpenCode  = &openCodeWriter{}
 	writerDshPatch  = &dshPatchWriter{}
 )
-
-// fileWriterBase：文件形态四个操作入口的默认实现（Rust trait 默认方法的 Go
-// 对应物）——全部委托 mcps.go 的共享引擎，嵌入即得；YAML 条目构造默认拒绝
-// （只有声明支持 YAML 载体的方言覆写）。引擎要回调外层 writer
-// 本体（ensureFormatSupported、desired 条目构造等），嵌入基自身拿不到接收
-// 者，self 由 newFileWriter 在构造时回填；文件形态 writer 一律经它构造，
-// 不得直接以零值 struct 参与分发（self 为 nil 会空回调）。
-type fileWriterBase struct {
-	self mcpFormatWriter
-}
-
-// initSelf 回填外层 writer 本体（仅 newFileWriter 调用）。
-func (b *fileWriterBase) initSelf(self mcpFormatWriter) {
-	b.self = self
-}
-
-func (b *fileWriterBase) desiredYAMLEntry(server *ResolvedMcpConfig) (*yaml.Node, error) {
-	return nil, errors.New("该 config type 不支持 YAML 载体。")
-}
-
-func (b *fileWriterBase) readExistingEntries(prefix string, configPath string) (map[string]any, error) {
-	return readFileEntries(b.self, prefix, configPath)
-}
-
-func (b *fileWriterBase) previewEntry(configPath string, server *ResolvedMcpConfig) (string, string, error) {
-	return previewFileEntry(b.self, configPath, server)
-}
-
-func (b *fileWriterBase) applyEntry(path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error {
-	return applyFileEntry(b.self, path, configPath, server)
-}
-
-func (b *fileWriterBase) removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
-	return removeFileEntry(b.self, path, configPath, serverName)
-}
-
-// newFileWriter：构造文件形态 writer 并回填嵌入基的 self。新增文件形态
-// writer：嵌入 fileWriterBase + 声明真差异（前缀约束、条目形态、格式约束），
-// 四个操作入口不用再写。
-func newFileWriter[W interface {
-	mcpFormatWriter
-	initSelf(mcpFormatWriter)
-}](w W) W {
-	w.initSelf(w)
-	return w
-}
 
 // ---------------------------------------------------------------------------
 // Common / GrokBuild / OpenCode writer
 // ---------------------------------------------------------------------------
 
 // commonWriter：通用 MCP 条目（标准 command/args/env），按配置文件扩展名写入
-// JSON 或 TOML 的 mcp 节点下。
-type commonWriter struct{ fileWriterBase }
+// JSON 或 TOML 的 mcp 节点下。三个载体构造都到得了（JSON/TOML/YAML）。
+type commonWriter struct{}
+
+// 四个操作入口把自身作为方言传给文件引擎（格式门 + 载体构造都在本体上）。
+func (w *commonWriter) readExistingEntries(prefix string, configPath string) (map[string]any, error) {
+	return readFileEntries(w, prefix, configPath)
+}
+
+func (w *commonWriter) previewEntry(configPath string, server *ResolvedMcpConfig) (string, string, error) {
+	return previewFileEntry(w, configPath, server)
+}
+
+func (w *commonWriter) applyEntry(path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error {
+	return applyFileEntry(w, path, configPath, server)
+}
+
+func (w *commonWriter) removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
+	return removeFileEntry(w, path, configPath, serverName)
+}
 
 func (w *commonWriter) prefixRequired() bool { return true }
 
@@ -211,8 +202,24 @@ func (w *commonWriter) desiredYAMLEntry(server *ResolvedMcpConfig) (*yaml.Node, 
 func (w *commonWriter) entryKeyFor(name string) string { return name }
 
 // grokBuildWriter：Grok Build TOML 格式（远端类型用 headers 携带自定义头），
-// 写入 config.toml。
-type grokBuildWriter struct{ fileWriterBase }
+// 写入 config.toml。格式门只放行 TOML，因此只声明 TOML 载体构造。
+type grokBuildWriter struct{}
+
+func (w *grokBuildWriter) readExistingEntries(prefix string, configPath string) (map[string]any, error) {
+	return readFileEntries(w, prefix, configPath)
+}
+
+func (w *grokBuildWriter) previewEntry(configPath string, server *ResolvedMcpConfig) (string, string, error) {
+	return previewFileEntry(w, configPath, server)
+}
+
+func (w *grokBuildWriter) applyEntry(path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error {
+	return applyFileEntry(w, path, configPath, server)
+}
+
+func (w *grokBuildWriter) removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
+	return removeFileEntry(w, path, configPath, serverName)
+}
 
 func (w *grokBuildWriter) prefixRequired() bool { return true }
 
@@ -243,8 +250,6 @@ func (w *grokBuildWriter) shapeExamples(prefix string, serverName string) ([]sha
 	}, nil
 }
 
-func (w *grokBuildWriter) defaultJSONRoot() any { return map[string]any{} }
-
 func (w *grokBuildWriter) ensureFormatSupported(format mcpConfigFileFormat) error {
 	if format != mcpFormatTOML {
 		return errors.New("Grok Build config type 仅支持 TOML。")
@@ -256,15 +261,29 @@ func (w *grokBuildWriter) desiredTomlEntry(server *ResolvedMcpConfig) (any, erro
 	return desiredGrokToMLMCP(server)
 }
 
-func (w *grokBuildWriter) desiredJSONEntry(*ResolvedMcpConfig) (any, error) {
-	return nil, errors.New("Grok Build config type 仅支持 TOML。")
-}
-
 func (w *grokBuildWriter) entryKeyFor(name string) string { return name }
 
 // openCodeWriter：OpenCode 专属格式（JSON，带 $schema 头，command 为数组、
-// environment 键），写入 mcp.servers 根。
-type openCodeWriter struct{ fileWriterBase }
+// environment 键），写入 mcp.servers 根。格式门放行全部载体：TOML 载体的
+// 拒绝发生在条目构造（可达报错路径，文案逐字保留）；YAML 载体未声明，引擎
+// 分支回退同一句「该 config type 不支持 YAML 载体。」。
+type openCodeWriter struct{}
+
+func (w *openCodeWriter) readExistingEntries(prefix string, configPath string) (map[string]any, error) {
+	return readFileEntries(w, prefix, configPath)
+}
+
+func (w *openCodeWriter) previewEntry(configPath string, server *ResolvedMcpConfig) (string, string, error) {
+	return previewFileEntry(w, configPath, server)
+}
+
+func (w *openCodeWriter) applyEntry(path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error {
+	return applyFileEntry(w, path, configPath, server)
+}
+
+func (w *openCodeWriter) removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
+	return removeFileEntry(w, path, configPath, serverName)
+}
 
 func (w *openCodeWriter) prefixRequired() bool { return true }
 
@@ -301,6 +320,8 @@ func (w *openCodeWriter) defaultJSONRoot() any {
 
 func (w *openCodeWriter) ensureFormatSupported(mcpConfigFileFormat) error { return nil }
 
+// desiredTomlEntry：OpenCode 只写 JSON，但格式门放行全部载体——指到 .toml
+// 文件的路径在这里拒绝（可达报错路径，文案逐字保留）。
 func (w *openCodeWriter) desiredTomlEntry(*ResolvedMcpConfig) (any, error) {
 	return nil, errors.New("OpenCode config type 不支持 TOML。")
 }
@@ -559,23 +580,7 @@ func (w *dshPatchWriter) shapeExamples(_ string, serverName string) ([]shapeExam
 	return examples, nil
 }
 
-// dsh 的配置根是操作列表；dsh 写入路径不走 JSON 根，该方法仅为穷尽接口。
-func (w *dshPatchWriter) defaultJSONRoot() any { return []any{} }
-
-func (w *dshPatchWriter) ensureFormatSupported(mcpConfigFileFormat) error { return nil }
-
-func (w *dshPatchWriter) desiredTomlEntry(*ResolvedMcpConfig) (any, error) {
-	return nil, errors.New("Dsh config type 仅支持 Cordis patch YAML。")
-}
-
-func (w *dshPatchWriter) desiredJSONEntry(*ResolvedMcpConfig) (any, error) {
-	return nil, errors.New("Dsh config type 仅支持 Cordis patch YAML。")
-}
-
-func (w *dshPatchWriter) desiredYAMLEntry(*ResolvedMcpConfig) (*yaml.Node, error) {
-	return nil, errors.New("Dsh config type 仅支持 Cordis patch YAML。")
-}
-
+// dsh 的配置根是操作列表；dsh patch 不进文件引擎，不声明格式门与载体构造。
 func (w *dshPatchWriter) entryKeyFor(name string) string {
 	return dshServerName(name)
 }

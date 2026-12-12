@@ -281,7 +281,7 @@ func TestOpencodeJSONRoundtripAndTOMLRejectedVerbatim(t *testing.T) {
 	if _, _, err := writer.previewEntry(tomlPath, stdioServer("probe")); err == nil || err.Error() != opencodeJSONOnly {
 		t.Fatalf("preview err：%v", err)
 	}
-	if _, err := writer.desiredTomlEntry(stdioServer("probe")); err == nil || err.Error() != opencodeJSONOnly {
+	if _, err := writer.(mcpTomlEntries).desiredTomlEntry(stdioServer("probe")); err == nil || err.Error() != opencodeJSONOnly {
 		t.Fatalf("desired toml err：%v", err)
 	}
 }
@@ -349,14 +349,6 @@ func TestDshPatchRoundtripClaimsAndRestoresOps(t *testing.T) {
 	mutation, err = writer.removeEntry(target, configPath, "probe")
 	if err != nil || mutation.Action != "noop" {
 		t.Fatalf("二次删除应为 noop：%+v %v", mutation, err)
-	}
-
-	// dsh 条目不走 TOML/JSON 形态，两个构造入口都按既定文案拒绝。
-	if _, err := writer.desiredTomlEntry(stdioServer("probe")); err == nil || err.Error() != dshYAMLOnly {
-		t.Fatalf("desired toml err：%v", err)
-	}
-	if _, err := writer.desiredJSONEntry(stdioServer("probe")); err == nil || err.Error() != dshYAMLOnly {
-		t.Fatalf("desired json err：%v", err)
 	}
 }
 
@@ -441,18 +433,21 @@ func TestWriterConstraintDeclarations(t *testing.T) {
 		t.Fatal("dsh 的 prefix 不必填")
 	}
 
-	// JSON 默认根：OpenCode 注入 $schema，其余 JSON 形态从空对象开始。
-	commonRoot, err := mcpFormatWriterFor(agents.McpConfigCommon).defaultJSONRoot().(map[string]any)
+	// JSON 默认根：OpenCode 注入 $schema，common 从空对象开始。grok 格式门
+	// 只放行 TOML，JSON 载体构造不存在（评审第 10 号候选收窄后的口径）。
+	commonRoot, err := mcpFormatWriterFor(agents.McpConfigCommon).(mcpJSONEntries).defaultJSONRoot().(map[string]any)
 	if !err || len(commonRoot) != 0 {
-		t.Fatalf("common 默认根：%v", mcpFormatWriterFor(agents.McpConfigCommon).defaultJSONRoot())
+		t.Fatalf("common 默认根：%v", commonRoot)
 	}
-	grokRoot, err := mcpFormatWriterFor(agents.McpConfigGrokBuild).defaultJSONRoot().(map[string]any)
-	if !err || len(grokRoot) != 0 {
-		t.Fatalf("grok 默认根：%v", mcpFormatWriterFor(agents.McpConfigGrokBuild).defaultJSONRoot())
-	}
-	openCodeRoot, err := mcpFormatWriterFor(agents.McpConfigOpenCode).defaultJSONRoot().(map[string]any)
+	openCodeRoot, err := mcpFormatWriterFor(agents.McpConfigOpenCode).(mcpJSONEntries).defaultJSONRoot().(map[string]any)
 	if !err || openCodeRoot["$schema"] != "https://opencode.ai/config.json" {
-		t.Fatalf("opencode 默认根：%v", mcpFormatWriterFor(agents.McpConfigOpenCode).defaultJSONRoot())
+		t.Fatalf("opencode 默认根：%v", openCodeRoot)
+	}
+	if _, ok := mcpFormatWriterFor(agents.McpConfigGrokBuild).(mcpJSONEntries); ok {
+		t.Fatal("grok 不该声明 JSON 载体构造（格式门只放行 TOML）")
+	}
+	if _, ok := mcpFormatWriterFor(agents.McpConfigDsh).(mcpFileDialect); ok {
+		t.Fatal("dsh patch 不进文件引擎，不该声明格式门")
 	}
 }
 
@@ -473,7 +468,7 @@ func TestDetectMCPFileFormatRejectsUnrecognizedExtensions(t *testing.T) {
 		configPath := filepath.Join(root, name)
 		writeFileT(t, configPath, `{"mcpServers": {}}`)
 		wantErr := "无法从文件名推断 MCP 配置格式"
-		if _, err := readFileEntries(writer, "mcpServers", configPath); err == nil || !strings.Contains(err.Error(), wantErr) {
+		if _, err := readFileEntries(writer.(mcpFileDialect), "mcpServers", configPath); err == nil || !strings.Contains(err.Error(), wantErr) {
 			t.Fatalf("read(%s) 应报「无法从文件名推断」：%v", name, err)
 		}
 		if _, _, err := writer.previewEntry(configPath, stdioServer("probe")); err == nil || !strings.Contains(err.Error(), wantErr) {
@@ -522,7 +517,7 @@ func TestReadEmptyExistingMCPConfigReturnsEmpty(t *testing.T) {
 
 	jsonPath := filepath.Join(root, "mcp.json")
 	writeFileT(t, jsonPath, "   \n")
-	entries, err := readFileEntries(writer, "mcpServers", jsonPath)
+	entries, err := readFileEntries(writer.(mcpFileDialect), "mcpServers", jsonPath)
 	if err != nil {
 		t.Fatalf("read empty json: %v", err)
 	}
@@ -532,7 +527,7 @@ func TestReadEmptyExistingMCPConfigReturnsEmpty(t *testing.T) {
 
 	tomlPath := filepath.Join(root, "mcp.toml")
 	writeFileT(t, tomlPath, "")
-	entries, err = readFileEntries(writer, "mcpServers", tomlPath)
+	entries, err = readFileEntries(writer.(mcpFileDialect), "mcpServers", tomlPath)
 	if err != nil {
 		t.Fatalf("read empty toml: %v", err)
 	}
@@ -541,7 +536,7 @@ func TestReadEmptyExistingMCPConfigReturnsEmpty(t *testing.T) {
 	}
 
 	// 不存在的文件同空表。
-	entries, err = readFileEntries(writer, "mcpServers", filepath.Join(root, "missing.json"))
+	entries, err = readFileEntries(writer.(mcpFileDialect), "mcpServers", filepath.Join(root, "missing.json"))
 	if err != nil {
 		t.Fatalf("read missing: %v", err)
 	}
@@ -552,7 +547,7 @@ func TestReadEmptyExistingMCPConfigReturnsEmpty(t *testing.T) {
 	// 顶层不是 object 的 .json 报错。
 	arrayPath := filepath.Join(root, "array.json")
 	writeFileT(t, arrayPath, "[1, 2]")
-	if _, err := readFileEntries(writer, "mcpServers", arrayPath); err == nil || !strings.Contains(err.Error(), "JSON 配置根节点必须是 object") {
+	if _, err := readFileEntries(writer.(mcpFileDialect), "mcpServers", arrayPath); err == nil || !strings.Contains(err.Error(), "JSON 配置根节点必须是 object") {
 		t.Fatalf("数组根应报错：%v", err)
 	}
 }
