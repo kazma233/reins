@@ -8,7 +8,7 @@ import {
 } from "../api";
 import {
   DEFAULT_SKILL_PATH_FORM,
-  type FieldErrors,
+  buildSkillPathErrors,
   type SkillPathDeleteDialogState,
   type SkillPathFormState,
   uniquePathName,
@@ -17,17 +17,6 @@ import type { SkillPathPreset, SkillPathView } from "../types";
 import { useProjectPathPresets } from "./useProjectPathPresets";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
-
-function buildSkillPathErrors(form: SkillPathFormState): FieldErrors {
-  const errors: FieldErrors = {};
-  if (!form.name.trim()) {
-    errors.name = "请填写条目名。";
-  }
-  if (!form.dir.trim()) {
-    errors.dir = "请填写技能目录，或先选一个预设。";
-  }
-  return errors;
-}
 
 export function useSkillPathMutations(workspace: WorkspaceStateContext) {
   const { runWorkspaceAction, runScopedAction } = useWorkspaceAction(workspace);

@@ -3,6 +3,7 @@ import {
   DEFAULT_MCP_PATH_FORM,
   DEFAULT_SKILL_PATH_FORM,
   buildMcpPathErrors,
+  buildSkillPathErrors,
   buildSkillSourcesBatchJson,
   formatMcpTransport,
   uniquePathName,
@@ -69,6 +70,21 @@ describe("buildMcpPathErrors", () => {
     );
 
     expect(errors).toEqual({});
+  });
+});
+
+describe("buildSkillPathErrors", () => {
+  it("requires name and skill dir", () => {
+    expect(buildSkillPathErrors({ ...DEFAULT_SKILL_PATH_FORM })).toEqual({
+      name: "请填写条目名。",
+      dir: "请填写技能目录，或先选一个预设。",
+    });
+  });
+
+  it("accepts a filled form without errors", () => {
+    expect(
+      buildSkillPathErrors({ ...DEFAULT_SKILL_PATH_FORM, name: "my-skills", dir: "/code/skills" }),
+    ).toEqual({});
   });
 });
 

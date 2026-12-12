@@ -122,6 +122,18 @@ export function buildMcpPathErrors(
   return errors;
 }
 
+// 路径表单的逐字段校验都落在这个模块：同一类「必填」规则一个接缝、一套测法。
+export function buildSkillPathErrors(form: SkillPathFormState): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!form.name.trim()) {
+    errors.name = "请填写条目名。";
+  }
+  if (!form.dir.trim()) {
+    errors.dir = "请填写技能目录，或先选一个预设。";
+  }
+  return errors;
+}
+
 export type McpDeleteDialogState = {
   open: boolean;
   loading: boolean;
