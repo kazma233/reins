@@ -96,16 +96,18 @@ export function agentLabel(sessionId: string, agents: SessionAgent[]): string {
 }
 
 export function agentDisplayLabel(sessionId: string, agents: SessionAgent[]): string {
-  const label = agentLabel(sessionId, agents);
-  if (label === "主 Agent" || label.startsWith("Agent ")) {
-    return label;
+  const match = agents.find((agent) => agent.sessionId === sessionId);
+  // 不消歧的两种情况都来自结构事实而非文案拼写：族根（isRoot）的后端文案
+  // 即权威；未命中 agents 列表时 agentLabel 走回退文案。
+  if (!match || match.isRoot) {
+    return agentLabel(sessionId, agents);
   }
 
-  const duplicateCount = agents.filter((agent) => agent.label === label).length;
+  const duplicateCount = agents.filter((agent) => agent.label === match.label).length;
   if (duplicateCount <= 1) {
-    return label;
+    return match.label;
   }
-  return `${label} · ${sessionId.slice(0, 8)}`;
+  return `${match.label} · ${sessionId.slice(0, 8)}`;
 }
 
 // --- visible label / empty text helpers ---

@@ -19,8 +19,8 @@ function event(overrides: Partial<SessionEvent> = {}): SessionEvent {
   };
 }
 
-function agent(sessionId: string, label: string): SessionAgent {
-  return { sessionId, label, isRoot: false };
+function agent(sessionId: string, label: string, isRoot = false): SessionAgent {
+  return { sessionId, label, isRoot };
 }
 
 describe("prepareTimelineEvent", () => {
@@ -72,9 +72,15 @@ describe("sessionIdFromPayload", () => {
 
 describe("agentDisplayLabel", () => {
   it("keeps primary and fallback labels untouched", () => {
-    const agents = [agent("root", "主 Agent")];
+    const agents = [agent("root", "主 Agent", true)];
     expect(agentDisplayLabel("root", agents)).toBe("主 Agent");
     expect(agentDisplayLabel("unknown", [])).toBe("Agent unknown");
+  });
+
+  it("keeps the root label untouched regardless of its text", () => {
+    // 族根身份来自 wire 的 isRoot 而非文案拼写：后端改文案前端不炸。
+    const agents = [agent("root-1", "Coordinator", true), agent("sub-1", "Coordinator")];
+    expect(agentDisplayLabel("root-1", agents)).toBe("Coordinator");
   });
 
   it("disambiguates duplicate labels with the session id prefix", () => {
