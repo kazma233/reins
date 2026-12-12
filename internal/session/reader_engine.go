@@ -713,44 +713,27 @@ func (e *ReaderEngine[R]) loadFamilyTimeline(family Family[R]) ([]SessionMessage
 func (e *ReaderEngine[R]) markerMessage(row R) SessionMessage {
 	memberID := row.MemberID()
 	shape := e.marker(memberID, row)
-	title := e.spec.AgentName(row)
 
-	payload := map[string]any{
-		"type":       "subagent_started",
-		"session_id": memberID,
-		"title":      title,
-	}
-	mergePayload(payload, shape.MessageExtras)
-
-	text := fmt.Sprintf("Sub-agent session: %s\n%s", title, memberID)
-	return SessionMessage{
-		ID:        shape.MessageID,
-		Role:      "assistant",
-		Timestamp: row.MemberCreatedAt(),
-		Blocks:    []ContentBlock{{Kind: "output_text", Text: &text, Payload: payload}},
-		SessionID: &memberID,
-	}
+	return subagentMarker{
+		messageID: shape.MessageID,
+		sessionID: memberID,
+		title:     e.spec.AgentName(row),
+		timestamp: row.MemberCreatedAt(),
+		extras:    shape.MessageExtras,
+	}.message()
 }
 
 func (e *ReaderEngine[R]) markerEvent(row R) SessionEvent {
 	memberID := row.MemberID()
 	shape := e.marker(memberID, row)
-	title := e.spec.AgentName(row)
 
-	payload := map[string]any{
-		"session_id": memberID,
-		"title":      title,
-	}
-	mergePayload(payload, shape.EventExtras)
-
-	return SessionEvent{
-		ID:        shape.EventID,
-		Kind:      "subagent_started",
-		Timestamp: row.MemberCreatedAt(),
-		Summary:   fmt.Sprintf("Sub-agent session started: %s", title),
-		Payload:   payload,
-		SessionID: &memberID,
-	}
+	return subagentMarker{
+		eventID:   shape.EventID,
+		sessionID: memberID,
+		title:     e.spec.AgentName(row),
+		timestamp: row.MemberCreatedAt(),
+		extras:    shape.EventExtras,
+	}.event()
 }
 
 // Clear：clear_cache 是 rescan 语义——只丢内存层（目录索引、时间线、内存

@@ -596,26 +596,22 @@ func grokFamilySummary(family Family[grokRow]) SessionSummary {
 
 func grokMarker(row grokRow) SessionMessage {
 	meta := row.meta
-	title := meta.title()
-	payload := map[string]any{
-		"type":              "subagent_started",
-		"session_id":        row.MemberID(),
-		"title":             title,
-		"parent_session_id": meta.ParentSessionID,
-		"agent_role":        meta.SubagentType,
-		"status":            meta.Status,
-		"started_at":        meta.StartedAt,
-		"completed_at":      meta.CompletedAt,
-		"transcript_path":   row.summary.TranscriptPath,
-	}
-	text := title
-	return SessionMessage{
-		ID:        fmt.Sprintf("grok-subagent-%s-%s", meta.ParentSessionID, row.MemberID()),
-		Role:      "assistant",
-		Timestamp: row.summary.CreatedAt,
-		Blocks:    []ContentBlock{{Kind: "output_text", Text: &text, Payload: payload}},
-		SessionID: someStr(row.MemberID()),
-	}
+	return subagentMarker{
+		messageID: fmt.Sprintf("grok-subagent-%s-%s", meta.ParentSessionID, row.MemberID()),
+		sessionID: row.MemberID(),
+		title:     meta.title(),
+		timestamp: row.summary.CreatedAt,
+		extras: map[string]any{
+			"parent_session_id": meta.ParentSessionID,
+			"agent_role":        meta.SubagentType,
+			"status":            meta.Status,
+			"started_at":        meta.StartedAt,
+			"completed_at":      meta.CompletedAt,
+			"transcript_path":   row.summary.TranscriptPath,
+		},
+		// 入口行是单行标题，与引擎/pi 的两行标准文案不同（现状保持）。
+		messageText: meta.title(),
+	}.message()
 }
 
 // grokParentMessages：主时间线只暴露子代理入口（marker），子会话正文由

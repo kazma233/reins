@@ -359,40 +359,23 @@ func (r *PiReader) familyTimeline(family Family[piRow]) ([]SessionMessage, []Ses
 }
 
 func (r *PiReader) markerMessage(row piRow) SessionMessage {
-	title := piMemberTitle(row)
-	text := fmt.Sprintf("Sub-agent session: %s\n%s", title, row.id)
-	return SessionMessage{
-		ID:        fmt.Sprintf("pi-subagent-start-%s", row.id),
-		Role:      "assistant",
-		Timestamp: row.createdAt,
-		Blocks: []ContentBlock{{
-			Kind: "output_text",
-			Text: &text,
-			Payload: map[string]any{
-				"type":            "subagent_started",
-				"session_id":      row.id,
-				"title":           title,
-				"transcript_path": row.path,
-			},
-		}},
-		SessionID: someStr(row.id),
-	}
+	return subagentMarker{
+		messageID: fmt.Sprintf("pi-subagent-start-%s", row.id),
+		sessionID: row.id,
+		title:     piMemberTitle(row),
+		timestamp: row.createdAt,
+		extras:    map[string]any{"transcript_path": row.path},
+	}.message()
 }
 
 func (r *PiReader) markerEvent(row piRow) SessionEvent {
-	title := piMemberTitle(row)
-	return SessionEvent{
-		ID:        fmt.Sprintf("pi-subagent-event-%s", row.id),
-		Kind:      "subagent_started",
-		Timestamp: row.createdAt,
-		Summary:   fmt.Sprintf("Sub-agent session started: %s", title),
-		Payload: map[string]any{
-			"session_id":      row.id,
-			"title":           title,
-			"transcript_path": row.path,
-		},
-		SessionID: someStr(row.id),
-	}
+	return subagentMarker{
+		eventID:   fmt.Sprintf("pi-subagent-event-%s", row.id),
+		sessionID: row.id,
+		title:     piMemberTitle(row),
+		timestamp: row.createdAt,
+		extras:    map[string]any{"transcript_path": row.path},
+	}.event()
 }
 
 // piIsAgentMember：marker 注入条件——family 成员里的子代理会话。members 只

@@ -638,7 +638,7 @@ function pushSubagentEntry(
     });
 }
 
-// family 型子代理的 marker 消息：三家 backend 格式一致
+// family 型子代理的 marker 消息：唯一生产点是 internal/session/subagent_marker.go
 // （role=assistant + payload.type="subagent_started" + title + session_id）
 function markerInfo(message: SessionMessage): {
   label: string;
