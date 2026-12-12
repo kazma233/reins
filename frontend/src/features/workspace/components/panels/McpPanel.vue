@@ -3,6 +3,7 @@ import { computed, toRefs } from "vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
+import ConfigProblemCard from "../ConfigProblemCard.vue";
 import McpCard from "../McpCard.vue";
 import McpSyncDialog from "../dialogs/McpSyncDialog.vue";
 import McpCreateDialog from "../dialogs/McpCreateDialog.vue";
@@ -11,8 +12,10 @@ import { useMcpMutations } from "../../composables/useMcpMutations";
 import { useMcpPathMutations } from "../../composables/useMcpPathMutations";
 import { useMcpSync } from "../../composables/useMcpSync";
 import type { WorkspaceStateContext } from "../../composables/useWorkspaceState";
-import { McpSyncAction } from "../../types";
+import { configProblemsOf, problemsInKind } from "../../configProblems";
+import { ConfigEntryKind, McpSyncAction } from "../../types";
 import type {
+  ConfigProblem,
   McpInspection,
   McpPathView,
   WorkspaceConfigDocument,
@@ -87,6 +90,19 @@ const {
 const configMcps = computed(() => configDocument.value?.config?.mcps ?? []);
 const configMcpPaths = computed(() => configDocument.value?.config?.mcpPaths ?? []);
 
+// 问题条目排在所属列的最前面；没有类别的（YAML 读不出来）不属于任何列，
+// 显示在页面顶部。
+const configProblems = computed(() => configProblemsOf(configDocument.value));
+const mcpProblems = computed(() =>
+  problemsInKind(configProblems.value, ConfigEntryKind.ConfigEntryMcp),
+);
+const mcpPathProblems = computed(() =>
+  problemsInKind(configProblems.value, ConfigEntryKind.ConfigEntryMcpPath),
+);
+const documentProblems = computed(() =>
+  problemsInKind(configProblems.value, ConfigEntryKind.$zero),
+);
+
 function handleOpenMcpPathEdit(path: McpPathView) {
   if (props.runningAction) return;
   openMcpPathEditDialog(path);
@@ -105,6 +121,40 @@ function handleDeleteMcpFromEdit() {
   closeMcpCreateDialog();
   openMcpDeleteDialog([name]);
 }
+
+// 问题条目的删除走同类条目现有的确认弹窗。解析不了的 MCP 路径带上原因：
+// 弹窗据此跳过清理预演，确认时只删登记。
+function handleDeleteConfigProblem(problem: ConfigProblem) {
+  if (problem.kind === ConfigEntryKind.ConfigEntryMcp) {
+    // 解析得了却仍是问题条目的 MCP 只可能是名字重复：按名字删除会把同名
+    // 登记一并移除，让确认弹窗说明。
+    openMcpDeleteDialog([problem.id], {
+      duplicate: configMcps.value.some((mcp) => mcp.name === problem.id),
+    });
+    return;
+  }
+  if (problem.kind === ConfigEntryKind.ConfigEntryMcpPath) {
+    openMcpPathDeleteDialog(problem.id, problem.message);
+  }
+}
+
+const mcpDeleteDescription = computed(() => {
+  const base = "删除后会一并移除各 MCP 路径配置文件里该 mcp 的条目。";
+  return mcpDeleteDialog.duplicate
+    ? `这个名字下的登记不止一条，删除时全部移除。${base}`
+    : base;
+});
+
+const mcpPathDeleteDescription = computed(() => {
+  const blockedReason = mcpPathDeleteDialog.cleanupBlockedReason;
+  if (blockedReason !== null) {
+    return `这条路径解析不了，无法确定该清理哪个配置文件（${blockedReason}）删除只移除登记，不会改动任何配置文件。`;
+  }
+  const serverNames = mcpPathDeleteDialog.cleanupServerNames;
+  return serverNames?.length
+    ? `将一并移除写入该路径的条目：${serverNames.join("、")}`
+    : "该路径里没有 Reins 写入的条目，删除只移除登记。";
+});
 
 const inspectionMap = computed<Map<string, McpInspection>>(
   () => new Map((inspection.value?.mcps ?? []).map((mcp) => [mcp.name, mcp])),
@@ -156,6 +206,14 @@ const confirmRemoveItems = computed(() =>
     />
     <div v-if="runningAction" class="loading-pill">正在检查状态...</div>
 
+    <ConfigProblemCard
+      v-for="(problem, index) in documentProblems"
+      :key="index"
+      :problem="problem"
+      :disabled="runningAction"
+      hint="config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。"
+    />
+
     <!-- 左列 = MCP 服务，右列 = MCP 路径；两列各自独立滚动。 -->
     <div class="manager-split">
       <section class="manager-split__col">
@@ -163,18 +221,23 @@ const confirmRemoveItems = computed(() =>
           <span>MCP 服务 · {{ configMcps.length }} 项</span>
         </div>
         <div class="manager-scroll-region">
-          <template v-if="configMcps.length">
-            <div class="manager-stack">
-              <McpCard
-                v-for="mcp in configMcps"
-                :key="mcp.name"
-                :mcp="mcp"
-                :inspection="inspectionMap.get(mcp.name) ?? null"
-                :loading="runningAction"
-                @edit-mcp="openMcpEditDialog"
-              />
-            </div>
-          </template>
+          <div v-if="mcpProblems.length || configMcps.length" class="manager-stack">
+            <ConfigProblemCard
+              v-for="(problem, index) in mcpProblems"
+              :key="index"
+              :problem="problem"
+              :disabled="runningAction"
+              @delete="handleDeleteConfigProblem"
+            />
+            <McpCard
+              v-for="mcp in configMcps"
+              :key="mcp.name"
+              :mcp="mcp"
+              :inspection="inspectionMap.get(mcp.name) ?? null"
+              :loading="runningAction"
+              @edit-mcp="openMcpEditDialog"
+            />
+          </div>
           <div v-else class="empty-state">当前还没有 mcp。</div>
         </div>
       </section>
@@ -186,32 +249,37 @@ const confirmRemoveItems = computed(() =>
           <span>MCP 路径 · {{ configMcpPaths.length }} 项</span>
         </div>
         <div class="manager-scroll-region">
-          <template v-if="configMcpPaths.length">
-            <div class="manager-target-list">
-              <AppCard
-                v-for="path in configMcpPaths"
-                :key="path.name"
-                class="manager-editable-card manager-mcp-path-card"
-                @click="handleOpenMcpPathEdit(path)"
-              >
-                <template #header>
-                  <button
-                    class="manager-editable-card__title-button"
-                    :aria-label="`编辑 MCP 路径：${path.name}`"
-                    :disabled="runningAction"
-                    type="button"
-                    @click.stop="handleOpenMcpPathEdit(path)"
-                  >
-                    <span class="manager-target-row__name-text">{{ path.name }}</span>
-                  </button>
-                </template>
-                <div class="manager-target-row__meta manager-target-row__meta--paths">
-                  <span><strong>配置</strong><span>{{ path.configPath }}</span></span>
-                  <span v-if="path.configPrefix"><strong>前缀</strong><span>{{ path.configPrefix }}</span></span>
-                </div>
-              </AppCard>
-            </div>
-          </template>
+          <div v-if="mcpPathProblems.length || configMcpPaths.length" class="manager-target-list">
+            <ConfigProblemCard
+              v-for="(problem, index) in mcpPathProblems"
+              :key="index"
+              :problem="problem"
+              :disabled="runningAction"
+              @delete="handleDeleteConfigProblem"
+            />
+            <AppCard
+              v-for="path in configMcpPaths"
+              :key="path.name"
+              class="manager-editable-card manager-mcp-path-card"
+              @click="handleOpenMcpPathEdit(path)"
+            >
+              <template #header>
+                <button
+                  class="manager-editable-card__title-button"
+                  :aria-label="`编辑 MCP 路径：${path.name}`"
+                  :disabled="runningAction"
+                  type="button"
+                  @click.stop="handleOpenMcpPathEdit(path)"
+                >
+                  <span class="manager-target-row__name-text">{{ path.name }}</span>
+                </button>
+              </template>
+              <div class="manager-target-row__meta manager-target-row__meta--paths">
+                <span><strong>配置</strong><span>{{ path.configPath }}</span></span>
+                <span v-if="path.configPrefix"><strong>前缀</strong><span>{{ path.configPrefix }}</span></span>
+              </div>
+            </AppCard>
+          </div>
           <div v-else class="empty-state">当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。</div>
         </div>
       </section>
@@ -319,7 +387,7 @@ const confirmRemoveItems = computed(() =>
     :confirm-label="runningAction ? '删除中...' : '确认删除'"
     :loading="runningAction"
     :error="mcpDeleteDialog.error"
-    description="删除后该 mcp 的配置会从工作区移除，已分发的目标配置不会自动回滚。"
+    :description="mcpDeleteDescription"
     @close="closeMcpDeleteDialog"
     @confirm="handleConfirmDeleteMcp"
   />
@@ -390,8 +458,8 @@ const confirmRemoveItems = computed(() =>
     :confirm-label="mcpPathDeleteDialog.loading ? '删除中...' : '确认删除'"
     :loading="mcpPathDeleteDialog.loading"
     :error="mcpPathDeleteDialog.error"
-    :description="mcpPathDeleteDialog.cleanupServerNames?.length ? `将一并移除写入该路径的条目：${mcpPathDeleteDialog.cleanupServerNames.join('、')}` : '该路径里没有 Reins 写入的条目，删除只移除登记。'"
+    :description="mcpPathDeleteDescription"
     @close="closeMcpPathDeleteDialog"
-    @confirm="handleConfirmDeleteMcpPath(true)"
+    @confirm="handleConfirmDeleteMcpPath"
   />
 </template>

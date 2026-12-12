@@ -28,12 +28,14 @@ type mcpEntryCacheValue struct {
 	err     error
 }
 
-// InspectAppStateDocument：inspect_app_state_document 的平移。
+// inspectAppStateDocument：inspect_app_state_document 的平移。巡检覆盖解析
+// 得了的条目；问题条目没有巡检（它已作为问题列在配置文档里）。
 func inspectAppStateDocument(rawContent string, configPath string, env *support.Environment) (*WorkspaceInspection, error) {
-	config, err := parseManagerConfig(rawContent, configPath, env)
+	document, err := openConfigDocument(rawContent, configPath, env)
 	if err != nil {
 		return nil, err
 	}
+	config := document.Config()
 
 	// 落点归属只查一次：技能路径巡检与「管理技能」弹窗的路径内容都从这张表取。
 	links, err := config.skillDirLinks()

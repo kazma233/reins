@@ -6,6 +6,7 @@ export type {
   BatchGitSkillImportInput,
   BatchGitSkillImportItemResult,
   BatchGitSkillImportResult,
+  ConfigProblem,
   DiscoveredSkill,
   ExternalSkillView,
   McpConfigView,
@@ -61,6 +62,7 @@ export type {
 } from "@bindings/reins/internal/workspace/models";
 
 export {
+  ConfigEntryKind,
   McpPathState,
   McpSyncAction,
   McpTransport,

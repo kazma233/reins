@@ -646,10 +646,11 @@ func splitConfigPath(path string) ([]string, error) {
 func CreateWorkspaceMCPInner(store *WorkspaceConfigStore, rawMcp RawMcpConfig) (*WorkspaceMcpMutationResult, error) {
 	var result *WorkspaceMcpMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 		serverName, err := normalizeMCPName(rawMcp.Name)
 		if err != nil {
 			return err
@@ -659,15 +660,13 @@ func CreateWorkspaceMCPInner(store *WorkspaceConfigStore, rawMcp RawMcpConfig) (
 			return err
 		}
 
-		for _, mcp := range rawConfig.Mcps {
-			if mcp.Name == serverName {
-				return fmt.Errorf("mcp name 已存在：%s", serverName)
-			}
+		if findRawMcpIndex(rawConfig, serverName) >= 0 {
+			return fmt.Errorf("mcp name 已存在：%s", serverName)
 		}
 
 		rawConfig.Mcps = append(rawConfig.Mcps, nextMcp)
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 
@@ -694,25 +693,12 @@ func UpdateWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string, raw
 
 	var result *WorkspaceMcpMutationResult
 	err = store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
-		resolvedConfig, err := parseManagerConfig(rawContent, lock.ConfigPath(), lock.Env())
-		if err != nil {
-			return err
-		}
-		rawConfig, err := lock.ParseRaw()
-		if err != nil {
-			return err
-		}
-		existingIndex := -1
-		for index, mcp := range rawConfig.Mcps {
-			if mcp.Name == serverName {
-				existingIndex = index
-				break
-			}
-		}
+		rawConfig := document.Raw()
+		existingIndex := findRawMcpIndex(rawConfig, serverName)
 		if existingIndex < 0 {
 			return fmt.Errorf("MCP not found: %s", serverName)
 		}
@@ -722,12 +708,8 @@ func UpdateWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string, raw
 			return err
 		}
 
-		if nextServerName != serverName {
-			for _, mcp := range rawConfig.Mcps {
-				if mcp.Name == nextServerName {
-					return fmt.Errorf("mcp name 已存在：%s", nextServerName)
-				}
-			}
+		if nextServerName != serverName && findRawMcpIndex(rawConfig, nextServerName) >= 0 {
+			return fmt.Errorf("mcp name 已存在：%s", nextServerName)
 		}
 
 		rawMcp.CreatedAt = createdAt
@@ -737,8 +719,13 @@ func UpdateWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string, raw
 		}
 
 		if nextServerName != serverName {
-			// 已装路径的手术在登记写入之前；串行整文件重写，apply 幂等，
-			// 中途失败重试整个命令即可收敛。
+			// 改名要改各路径的配置文件：动盘面，配置里有问题条目就整份拒绝
+			// 并点名。手术在登记写入之前；串行整文件重写，apply 幂等，中途
+			// 失败重试整个命令即可收敛。
+			resolvedConfig, err := document.StrictConfig()
+			if err != nil {
+				return err
+			}
 			nextResolved := resolveRawMcp(nextServerName, nextMcp)
 			for _, name := range sortedKeys(resolvedConfig.McpPaths) {
 				path := resolvedConfig.McpPaths[name]
@@ -760,7 +747,7 @@ func UpdateWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string, raw
 
 		rawConfig.Mcps[existingIndex] = nextMcp
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 
@@ -774,41 +761,35 @@ func UpdateWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string, raw
 	return result, err
 }
 
+// findRawMcpIndex：按条目名找 raw 登记的下标；没有时返回 -1。
+func findRawMcpIndex(rawConfig *RawManagerConfig, serverName string) int {
+	for index, mcp := range rawConfig.Mcps {
+		if mcp.Name == serverName {
+			return index
+		}
+	}
+	return -1
+}
+
 // DeleteWorkspaceMCPInner：delete_workspace_mcp 命令核心。整段在锁内：
-// manager config 的变更与各 target 的清理派生自同一份配置快照。
+// manager config 的变更与各 target 的清理派生自同一份配置快照。是否成立、
+// 删哪条只看登记（问题条目自己也删得掉）；盘面清理只覆盖解析得了的 MCP
+// 路径，清不到的路径本身是问题条目、已标在界面上。
 func DeleteWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string) (*WorkspaceMcpMutationResult, error) {
 	var result *WorkspaceMcpMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
-		var rawConfig RawManagerConfig
-		if err := unmarshalRawManagerConfig(rawContent, &rawConfig); err != nil {
-			return err
-		}
-		resolvedConfig, err := parseManagerConfig(rawContent, lock.ConfigPath(), lock.Env())
-		if err != nil {
-			return err
-		}
+		rawConfig := document.Raw()
 		serverName, err := normalizeMCPName(serverName)
 		if err != nil {
 			return err
 		}
 		updatedPaths := []string{support.DisplayPath(lock.ConfigPath())}
 
-		rawFound := false
-		for _, mcp := range rawConfig.Mcps {
-			if mcp.Name == serverName {
-				rawFound = true
-				break
-			}
-		}
-		if !rawFound {
-			return fmt.Errorf("MCP not found: %s", serverName)
-		}
-		resolved := findResolvedMcp(resolvedConfig, serverName)
-		if resolved == nil {
+		if findRawMcpIndex(rawConfig, serverName) < 0 {
 			return fmt.Errorf("MCP not found: %s", serverName)
 		}
 
@@ -819,13 +800,13 @@ func DeleteWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string) (*W
 			}
 		}
 		rawConfig.Mcps = kept
-		if err := lock.WriteRaw(&rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 
 		// 「全部 MCP 路径」的迭代口径与寻址层一致（条目名字典序）。
-		for _, name := range sortedKeys(resolvedConfig.McpPaths) {
-			mutation, err := removeMCPFromPathConfig(resolvedConfig.McpPaths[name], resolved.Name)
+		for _, name := range sortedKeys(document.Config().McpPaths) {
+			mutation, err := removeMCPFromPathConfig(document.Config().McpPaths[name], serverName)
 			if err != nil {
 				return err
 			}

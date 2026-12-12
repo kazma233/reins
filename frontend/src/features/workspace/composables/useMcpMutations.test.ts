@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { McpPathState, McpTransport } from "../types";
-import { getWorkspaceState, updateWorkspaceMcp } from "../api";
+import { deleteWorkspaceMcp, getWorkspaceState, updateWorkspaceMcp } from "../api";
 import { useMcpMutations } from "./useMcpMutations";
 import { useWorkspaceState } from "./useWorkspaceState";
 
@@ -13,6 +13,7 @@ vi.mock("../api", () => ({
 
 const mockedGetWorkspaceState = vi.mocked(getWorkspaceState);
 const mockedUpdateWorkspaceMcp = vi.mocked(updateWorkspaceMcp);
+const mockedDeleteWorkspaceMcp = vi.mocked(deleteWorkspaceMcp);
 
 // 编辑已有 mcp 的前提：检查结果里该 mcp 已安装到 codex。
 function inspectionWithInstalledPath() {
@@ -148,5 +149,29 @@ describe("确认重命名并同步", () => {
       error: "rename boom",
     });
     expect(mutations.mcpCreateDialog.open).toBe(true);
+  });
+});
+
+describe("删除确认", () => {
+  it("does not flag a normal delete", () => {
+    const { mutations } = setup();
+
+    mutations.openMcpDeleteDialog(["filesystem"]);
+
+    expect(mutations.mcpDeleteDialog.duplicate).toBe(false);
+  });
+
+  // 重复登记按名字删除时一并移除：确认弹窗要靠这个标记如实说明。
+  it("flags a duplicate and clears the flag once the dialog closes", async () => {
+    const { mutations } = setup();
+    mockedDeleteWorkspaceMcp.mockResolvedValue({ serverName: "twin", updatedPaths: [] });
+
+    mutations.openMcpDeleteDialog(["twin"], { duplicate: true });
+    expect(mutations.mcpDeleteDialog.duplicate).toBe(true);
+
+    await mutations.handleConfirmDeleteMcp();
+
+    expect(mockedDeleteWorkspaceMcp).toHaveBeenCalledWith("twin");
+    expect(mutations.mcpDeleteDialog.duplicate).toBe(false);
   });
 });

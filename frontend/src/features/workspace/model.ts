@@ -127,6 +127,8 @@ export type McpDeleteDialogState = {
   loading: boolean;
   error: string | null;
   serverNames: string[];
+  // 这个名字下的登记重复：删除会把它们一并移除，确认弹窗据此如实说明。
+  duplicate: boolean;
 };
 
 export type SkillPathDeleteDialogState = {
@@ -143,6 +145,8 @@ export type McpPathDeleteDialogState = {
   pathId: string | null;
   // 删除清理预演：将一并移除的 MCP 条目名。
   cleanupServerNames: string[] | null;
+  // 非空表示这条路径解析不了：不跑清理预演，确认时只删登记。值是原因。
+  cleanupBlockedReason: string | null;
 };
 
 export function parseCommaSeparatedList(value: string): string[] {

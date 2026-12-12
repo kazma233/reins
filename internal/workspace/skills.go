@@ -569,19 +569,19 @@ func ImportDiscoveredSkillsInner(
 	ApplyIncludePatterns(&discovered, namePatterns, pathPatterns)
 
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
 
-		if err := ensureSkillSource(rawConfig, &RawSkillSourceConfig{
+		if err := ensureSkillSource(document.Raw(), &RawSkillSourceConfig{
 			ID:     sourceID,
 			Source: discoverySourceToRawDefinition(&snapshot.Source, normalizedDescription, namePatterns, pathPatterns),
 		}); err != nil {
 			return err
 		}
 
-		return lock.WriteRaw(rawConfig)
+		return document.Commit()
 	})
 	if err != nil {
 		return nil, err
@@ -657,10 +657,11 @@ func ImportBatchGitSkillsInner(store *WorkspaceConfigStore, input BatchGitSkillI
 
 	var result *BatchGitSkillImportResult
 	err = store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 		items := make([]BatchGitSkillImportItemResult, 0, len(sources))
 
 		for i := range sources {
@@ -680,7 +681,7 @@ func ImportBatchGitSkillsInner(store *WorkspaceConfigStore, input BatchGitSkillI
 			}
 		}
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 
@@ -844,10 +845,11 @@ func RemovePathSkillLinkInner(store *WorkspaceConfigStore, pathName string, dest
 // 同步时才按新规则调整。
 func UpdateSkillSourceInner(store *WorkspaceConfigStore, input SkillSourceMutationInput) (*WorkspaceState, error) {
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 
 		var source *RawSkillSourceConfig
 		for _, item := range rawConfig.SkillSources {
@@ -872,7 +874,7 @@ func UpdateSkillSourceInner(store *WorkspaceConfigStore, input SkillSourceMutati
 			source.Source.Ref = &ref
 		}
 
-		return lock.WriteRaw(rawConfig)
+		return document.Commit()
 	})
 	if err != nil {
 		return nil, err
@@ -884,18 +886,14 @@ func UpdateSkillSourceInner(store *WorkspaceConfigStore, input SkillSourceMutati
 // DeleteSkillSourceInner：删除单个来源（配置项 + 软链接足迹 + git 缓存）。
 func DeleteSkillSourceInner(store *WorkspaceConfigStore, sourceID string) (*WorkspaceState, error) {
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
-		var rawConfig RawManagerConfig
-		if err := yaml.Unmarshal([]byte(rawContent), &rawConfig); err != nil {
+		if err := deleteSkillSourceEntries(store, document, sourceID); err != nil {
 			return err
 		}
-		if err := deleteSkillSourceEntries(store, lock.ConfigPath(), rawContent, &rawConfig, sourceID, lock.Env()); err != nil {
-			return err
-		}
-		return lock.WriteRaw(&rawConfig)
+		return document.Commit()
 	})
 	if err != nil {
 		return nil, err
@@ -904,16 +902,17 @@ func DeleteSkillSourceInner(store *WorkspaceConfigStore, sourceID string) (*Work
 	return WorkspaceStateInner(store)
 }
 
-// deleteSkillSourceEntries：从内存 raw 文档删一个来源：存在性检查、软链接
-// 清理、git 缓存清理与配置项本身。单删与批删共用；只能在 store 锁内调用。
+// deleteSkillSourceEntries：从文档里删一个来源：存在性检查、软链接清理、git
+// 缓存清理与登记本身。单删与批删共用；只能在 store 锁内调用。是否成立、删
+// 哪条只看登记（问题条目自己也删得掉）；软链接清理只覆盖解析得了的技能路
+// 径，清不到的路径本身是问题条目、已标在界面上。来源自己是问题条目时没有
+// 可用的来源根，不清理链接。
 func deleteSkillSourceEntries(
 	store *WorkspaceConfigStore,
-	configPath string,
-	rawContent string,
-	rawConfig *RawManagerConfig,
+	document *configDocument,
 	sourceID string,
-	env *support.Environment,
 ) error {
+	rawConfig := document.Raw()
 	found := false
 	for _, source := range rawConfig.SkillSources {
 		if source.ID == sourceID {
@@ -925,13 +924,11 @@ func deleteSkillSourceEntries(
 		return fmt.Errorf("未找到来源：%s", sourceID)
 	}
 
-	// Remove softlinks for this source's skills from every skill path.
-	resolvedConfig, err := parseManagerConfig(rawContent, configPath, env)
-	if err != nil {
-		return err
-	}
-	if _, err := removeSourceSymlinksFromPaths(store, resolvedConfig, sourceID, nil); err != nil {
-		return err
+	if _, resolved := document.Config().SkillSources[sourceID]; resolved {
+		// Remove softlinks for this source's skills from every skill path.
+		if _, err := removeSourceSymlinksFromPaths(store, document.Config(), sourceID, nil); err != nil {
+			return err
+		}
 	}
 
 	// Remove git cache if this is a git source AND no other source references
@@ -980,22 +977,18 @@ func DeleteSkillSourcesInner(store *WorkspaceConfigStore, sourceIDs []string) er
 	}
 
 	return store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
-			return err
-		}
-		var rawConfig RawManagerConfig
-		if err := yaml.Unmarshal([]byte(rawContent), &rawConfig); err != nil {
 			return err
 		}
 
 		for _, sourceID := range sourceIDs {
-			if err := deleteSkillSourceEntries(store, lock.ConfigPath(), rawContent, &rawConfig, sourceID, lock.Env()); err != nil {
+			if err := deleteSkillSourceEntries(store, document, sourceID); err != nil {
 				return err
 			}
 		}
 
-		return lock.WriteRaw(&rawConfig)
+		return document.Commit()
 	})
 }
 

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"reins/internal/agents"
 	"reins/internal/support"
 )
@@ -22,7 +20,8 @@ import (
 // App state loading
 // ---------------------------------------------------------------------------
 
-// WorkspaceStateInner：全量状态 = 配置文档 + （解析有效时的）盘面巡检。
+// WorkspaceStateInner：全量状态 = 配置文档 + 盘面巡检。巡检覆盖解析得了的
+// 条目；只有 YAML 读不出来（没有条目可显示）时才没有巡检。
 func WorkspaceStateInner(store *WorkspaceConfigStore) (*WorkspaceState, error) {
 	env := store.Env()
 	document, err := store.LoadDocument()
@@ -30,7 +29,7 @@ func WorkspaceStateInner(store *WorkspaceConfigStore) (*WorkspaceState, error) {
 		return nil, err
 	}
 	var inspection *WorkspaceInspection
-	if document.Validation.Valid {
+	if document.Config != nil {
 		inspection, err = inspectAppStateDocument(document.RawContent, store.ConfigPath(), env)
 		if err != nil {
 			return nil, err
@@ -40,25 +39,28 @@ func WorkspaceStateInner(store *WorkspaceConfigStore) (*WorkspaceState, error) {
 }
 
 func documentFromContent(store *WorkspaceConfigStore, configPath string, rawContent string) *WorkspaceConfigDocument {
-	config, err := parseManagerConfig(rawContent, configPath, store.Env())
-	if err != nil {
-		// Rust anyhow 的顶层 context 是「YAML 解析失败：路径」；Go 版把根因
-		// 一并带上（同一条错误链，信息只增不减）。
-		return &WorkspaceConfigDocument{
-			ConfigPath: support.DisplayPath(configPath),
-			Exists:     true,
-			RawContent: rawContent,
-			Config:     nil,
-			Validation: ValidationReport{Valid: false, Errors: []string{err.Error()}, Warnings: []string{}},
-		}
-	}
-	return &WorkspaceConfigDocument{
+	view := &WorkspaceConfigDocument{
 		ConfigPath: support.DisplayPath(configPath),
 		Exists:     true,
 		RawContent: rawContent,
-		Config:     configToView(store, config),
-		Validation: ValidationReport{Valid: true, Errors: []string{}, Warnings: []string{}},
 	}
+	document, err := openConfigDocument(rawContent, configPath, store.Env())
+	if err != nil {
+		// YAML 读不出来：没有可逐条判断的文档，问题不属于任何条目。
+		view.Validation = ValidationReport{
+			Valid:    false,
+			Problems: []ConfigProblem{{Message: err.Error()}},
+			Warnings: []string{},
+		}
+		return view
+	}
+	view.Config = configToView(store, document.Config())
+	view.Validation = ValidationReport{
+		Valid:    len(document.Problems()) == 0,
+		Problems: document.Problems(),
+		Warnings: []string{},
+	}
+	return view
 }
 
 // ---------------------------------------------------------------------------
@@ -206,14 +208,31 @@ func formatGitSkillSourceLabel(repo string, reference *string) string {
 // config.yaml 解析（serde_yaml → yaml.v3）
 // ---------------------------------------------------------------------------
 
+// parseManagerConfig：严格解析，盘面操作的入口：有任何问题条目就整份拒绝，
+// 报第一条。配置视图、巡检与删除走 openConfigDocument（按条目）。
 func parseManagerConfig(rawContent string, configPath string, env *support.Environment) (*ResolvedManagerConfig, error) {
-	var raw RawManagerConfig
-	if err := yaml.Unmarshal([]byte(rawContent), &raw); err != nil {
-		return nil, fmt.Errorf("YAML 解析失败：%s：%v", configPath, err)
+	document, err := openConfigDocument(rawContent, configPath, env)
+	if err != nil {
+		return nil, err
 	}
+	return document.StrictConfig()
+}
+
+// resolveManagerConfig：raw 文档 → 解析形态，按条目各自成立：一条条目自身
+// 不成立只记为一条问题、不进解析形态，不连累其余条目。问题按解析顺序排列，
+// 严格入口报的就是第一条。
+func resolveManagerConfig(
+	raw *RawManagerConfig,
+	configPath string,
+	env *support.Environment,
+) (*ResolvedManagerConfig, []ConfigProblem) {
 	skillPaths := map[string]*ResolvedSkillPath{}
 	mcpPaths := map[string]*ResolvedMcpPath{}
 	skillSources := map[string]*ResolvedSkillSourceDefinition{}
+	var problems []ConfigProblem
+	fail := func(kind ConfigEntryKind, id string, err error) {
+		problems = append(problems, ConfigProblem{Kind: kind, ID: id, Message: err.Error()})
+	}
 
 	skillDefaults := builtinSkillPathDefaultsMap(env)
 	mcpDefaults := builtinMcpPathDefaultsMap(env)
@@ -223,7 +242,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 	for _, rawName := range sortedKeys(raw.SkillPaths) {
 		name := strings.TrimSpace(rawName)
 		if name == "" {
-			return nil, errors.New("发现空的 skill path 条目名。")
+			fail(ConfigEntrySkillPath, "", errors.New("发现空的 skill path 条目名。"))
+			continue
 		}
 		rawPath := raw.SkillPaths[rawName]
 		dirRaw := strings.TrimSpace(rawPath.Dir)
@@ -232,7 +252,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 		case dirRaw != "":
 			expanded, err := expandPath(dirRaw, configBaseDir)
 			if err != nil {
-				return nil, err
+				fail(ConfigEntrySkillPath, name, err)
+				continue
 			}
 			dir = expanded
 		case skillDefaults[name].Dir != "":
@@ -240,7 +261,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 			// 用法（如 grokbuild）迁移后保持语义。
 			dir = skillDefaults[name].Dir
 		default:
-			return nil, fmt.Errorf("技能路径 %s 的 dir 不能为空。", name)
+			fail(ConfigEntrySkillPath, name, fmt.Errorf("技能路径 %s 的 dir 不能为空。", name))
+			continue
 		}
 		skillPaths[name] = &ResolvedSkillPath{Name: name, Dir: dir}
 	}
@@ -248,7 +270,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 	for _, rawName := range sortedKeys(raw.McpPaths) {
 		name := strings.TrimSpace(rawName)
 		if name == "" {
-			return nil, errors.New("发现空的 mcp path 条目名。")
+			fail(ConfigEntryMcpPath, "", errors.New("发现空的 mcp path 条目名。"))
+			continue
 		}
 		rawPath := raw.McpPaths[rawName]
 		defaults, hasDefaults := mcpDefaults[name]
@@ -257,7 +280,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 		case rawPath.ConfigPath != nil && strings.TrimSpace(*rawPath.ConfigPath) != "":
 			result, err := expandPath(*rawPath.ConfigPath, configBaseDir)
 			if err != nil {
-				return nil, err
+				fail(ConfigEntryMcpPath, name, err)
+				continue
 			}
 			expanded = result
 		case hasDefaults && defaults.ConfigPath != "":
@@ -265,7 +289,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 			// 用法（如 grokbuild）与技能路径的空目录回落同语义。
 			expanded = defaults.ConfigPath
 		default:
-			return nil, fmt.Errorf("MCP 路径 %s 的 config_path 不能为空。", name)
+			fail(ConfigEntryMcpPath, name, fmt.Errorf("MCP 路径 %s 的 config_path 不能为空。", name))
+			continue
 		}
 		prefix := ""
 		if rawPath.ConfigPrefix != nil {
@@ -285,7 +310,8 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 		// configPrefix 只在 writer 声明必填时才要求（dsh/hermes 按文件结构
 		// 定位条目，允许空 prefix）。
 		if prefix == "" && mcpFormatWriterFor(configType).prefixRequired() {
-			return nil, fmt.Errorf("MCP 路径 %s 的 config_prefix 不能为空。", name)
+			fail(ConfigEntryMcpPath, name, fmt.Errorf("MCP 路径 %s 的 config_prefix 不能为空。", name))
+			continue
 		}
 
 		mcpPaths[name] = &ResolvedMcpPath{
@@ -300,10 +326,12 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 	for index, source := range raw.SkillSources {
 		id := strings.TrimSpace(source.ID)
 		if id == "" {
-			return nil, errors.New("发现空的 skill source id。")
+			fail(ConfigEntrySkillSource, "", errors.New("发现空的 skill source id。"))
+			continue
 		}
 		if _, exists := skillSources[id]; exists {
-			return nil, fmt.Errorf("skill source id 重复：%s", id)
+			fail(ConfigEntrySkillSource, id, fmt.Errorf("skill source id 重复：%s", id))
+			continue
 		}
 		definition := source.Source
 		resolved := &ResolvedSkillSourceDefinition{
@@ -318,13 +346,15 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 		case rawSourceKindLocal:
 			rootPath, err := expandPath(definition.RootPath, configBaseDir)
 			if err != nil {
-				return nil, err
+				fail(ConfigEntrySkillSource, id, err)
+				continue
 			}
 			resolved.RootPath = rootPath
 		case rawSourceKindGit:
 			resolved.Repo = definition.Repo
 		default:
-			return nil, fmt.Errorf("未知 skill source type：%s", definition.Type)
+			fail(ConfigEntrySkillSource, id, fmt.Errorf("未知 skill source type：%s", definition.Type))
+			continue
 		}
 		skillSources[id] = resolved
 	}
@@ -334,33 +364,40 @@ func parseManagerConfig(rawContent string, configPath string, env *support.Envir
 	for _, mcp := range raw.Mcps {
 		name := strings.TrimSpace(mcp.Name)
 		if name == "" {
-			return nil, errors.New("发现空的 mcp name。")
+			fail(ConfigEntryMcp, "", errors.New("发现空的 mcp name。"))
+			continue
 		}
 		if seenMcpNames[name] {
-			return nil, fmt.Errorf("mcp name 重复：%s", name)
+			fail(ConfigEntryMcp, name, fmt.Errorf("mcp name 重复：%s", name))
+			continue
 		}
 		seenMcpNames[name] = true
 
 		switch mcp.Transport {
 		case TransportStdio:
 			if strings.TrimSpace(stringOrEmpty(mcp.Command)) == "" {
-				return nil, fmt.Errorf("stdio MCP %s 必须提供 command。", name)
+				fail(ConfigEntryMcp, name, fmt.Errorf("stdio MCP %s 必须提供 command。", name))
+				continue
 			}
 		case TransportHTTP, TransportSSE:
 			if strings.TrimSpace(stringOrEmpty(mcp.URL)) == "" {
-				return nil, fmt.Errorf("远程 MCP %s 必须提供 mcp 链接。", name)
+				fail(ConfigEntryMcp, name, fmt.Errorf("远程 MCP %s 必须提供 mcp 链接。", name))
+				continue
 			}
 		}
 
 		mcps = append(mcps, resolveRawMcp(name, mcp))
 	}
 
+	if problems == nil {
+		problems = []ConfigProblem{}
+	}
 	return &ResolvedManagerConfig{
 		SkillPaths:   skillPaths,
 		McpPaths:     mcpPaths,
 		SkillSources: skillSources,
 		Mcps:         mcps,
-	}, nil
+	}, problems
 }
 
 // resolveRawMcp：raw MCP 条目 → 解析形态（映射只此一份：解析侧与改名手术

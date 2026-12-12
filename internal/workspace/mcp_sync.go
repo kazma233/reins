@@ -128,15 +128,16 @@ func PreviewMcpSyncInner(store *WorkspaceConfigStore, input McpSyncInput) (*McpS
 
 // SyncMcpsToPathsInner：sync_mcps_to_paths 命令核心。整段在 store 锁内：
 // 登记视图与各路径写入派生自同一份配置快照（与删除 MCP 同模式），并发命令
-// 被挡在串行写入之外。逐格收集成败，一处失败不中断其余格子。
+// 被挡在串行写入之外。逐格收集成败，一处失败不中断其余格子。要动盘面，
+// 配置里有问题条目就整份拒绝并点名。
 func SyncMcpsToPathsInner(store *WorkspaceConfigStore, input McpSyncInput) (*McpSyncResult, error) {
 	var result *McpSyncResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
-		config, err := parseManagerConfig(rawContent, lock.ConfigPath(), lock.Env())
+		config, err := document.StrictConfig()
 		if err != nil {
 			return err
 		}

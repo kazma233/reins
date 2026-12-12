@@ -390,11 +390,11 @@ func TestConcurrentMutationsDoNotLoseUpdates(t *testing.T) {
 		go func(id string) {
 			defer wg.Done()
 			err := store.Locked(func(lock *ConfigLock) error {
-				raw, err := lock.ParseRaw()
+				document, err := lock.Document()
 				if err != nil {
 					return err
 				}
-				raw.SkillSources = append(raw.SkillSources, &RawSkillSourceConfig{
+				document.Raw().SkillSources = append(document.Raw().SkillSources, &RawSkillSourceConfig{
 					ID: id,
 					Source: RawSkillSourceDefinition{
 						Type:                rawSourceKindLocal,
@@ -404,7 +404,7 @@ func TestConcurrentMutationsDoNotLoseUpdates(t *testing.T) {
 						IncludePathPatterns: []string{},
 					},
 				})
-				return lock.WriteRaw(raw)
+				return document.Commit()
 			})
 			if err != nil {
 				t.Errorf("locked(%s): %v", id, err)

@@ -5,6 +5,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -97,7 +98,8 @@ func (s *WorkspaceConfigStore) ReadRaw() (string, error) {
 }
 
 // Parse 用 store 自带的环境解析配置：配置里写死的绝对路径与清单派生的
-// 默认值必须落在同一个 home 口径上。
+// 默认值必须落在同一个 home 口径上。严格解析：有问题条目就整份拒绝（盘面
+// 操作的入口；配置视图、巡检与删除走 openConfigDocument）。
 func (s *WorkspaceConfigStore) Parse() (*ResolvedManagerConfig, error) {
 	rawContent, err := s.ReadRaw()
 	if err != nil {
@@ -137,7 +139,8 @@ func (s *WorkspaceConfigStore) Locked(body func(lock *ConfigLock) error) error {
 	return body(&ConfigLock{store: s})
 }
 
-// ConfigLock：锁作用域内的读写句柄。
+// ConfigLock：锁作用域内的读写句柄。它只负责打开文档；读到的内容、变更与
+// 提交都在文档上。
 type ConfigLock struct {
 	store *WorkspaceConfigStore
 }
@@ -148,30 +151,89 @@ func (l *ConfigLock) ConfigPath() string { return l.store.ConfigPath() }
 // Env 返回路径解析环境（持锁期间）。
 func (l *ConfigLock) Env() *support.Environment { return l.store.Env() }
 
-// ReadRaw 读 config.yaml 原文（持锁期间）。
-func (l *ConfigLock) ReadRaw() (string, error) { return l.store.ReadRaw() }
-
-// ParseRaw 反序列化 raw 文档。故意不加额外 context：serde_yaml 的解析错误
-// 本身自描述，这一层从未包过。
-func (l *ConfigLock) ParseRaw() (*RawManagerConfig, error) {
-	rawContent, err := l.ReadRaw()
+// Document 读并打开 config.yaml 文档（持锁期间）。
+func (l *ConfigLock) Document() (*configDocument, error) {
+	rawContent, err := l.store.ReadRaw()
 	if err != nil {
 		return nil, err
 	}
-	var raw RawManagerConfig
-	if err := unmarshalRawManagerConfig(rawContent, &raw); err != nil {
+	document, err := openConfigDocument(rawContent, l.ConfigPath(), l.Env())
+	if err != nil {
 		return nil, err
 	}
-	return &raw, nil
+	document.lock = l
+	return document, nil
 }
 
-// WriteRaw 序列化 raw 文档并原子落盘（持锁期间）。
-func (l *ConfigLock) WriteRaw(config *RawManagerConfig) error {
-	serialized, err := marshalRawManagerConfig(config)
+// configDocument：一次读取得到的 config.yaml 文档。raw 与解析形态出自同一份
+// 原文，不存在两支镜头各自读、各自解析后再对齐的问题。变更只改 raw，经
+// Commit 落盘；解析形态按条目各自成立，解析不了的条目记在 problems（决策
+// 记录 2026-12-12-config-entry-problems.md）。
+type configDocument struct {
+	// lock 只在 store 锁内打开时有值；提交经它落盘。
+	lock     *ConfigLock
+	raw      *RawManagerConfig
+	config   *ResolvedManagerConfig
+	problems []ConfigProblem
+}
+
+// openConfigDocument：读出的 config.yaml 原文 → 文档。只有 YAML 读不出来才
+// 报错——那时没有可逐条判断的文档。
+func openConfigDocument(
+	rawContent string,
+	configPath string,
+	env *support.Environment,
+) (*configDocument, error) {
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(rawContent, &raw); err != nil {
+		// Rust anyhow 的顶层 context 是「YAML 解析失败：路径」；Go 版把根因
+		// 一并带上（同一条错误链，信息只增不减）。
+		return nil, fmt.Errorf("YAML 解析失败：%s：%v", configPath, err)
+	}
+	config, problems := resolveManagerConfig(&raw, configPath, env)
+	return &configDocument{
+		raw:      &raw,
+		config:   config,
+		problems: problems,
+	}, nil
+}
+
+// Raw：raw 文档。变更只改它，不直接落盘。
+func (d *configDocument) Raw() *RawManagerConfig { return d.raw }
+
+// Config：解析形态，只含解析得了的条目。盘面清理用它：清不到的路径正是
+// 问题条目，已作为问题列在界面上。
+func (d *configDocument) Config() *ResolvedManagerConfig { return d.config }
+
+// Problems：解析不了的问题条目，按解析顺序排列。
+func (d *configDocument) Problems() []ConfigProblem { return d.problems }
+
+// Problem：某一条目解析不了的原因；它解析得了时返回 nil。
+func (d *configDocument) Problem(kind ConfigEntryKind, id string) *ConfigProblem {
+	for i := range d.problems {
+		if d.problems[i].Kind == kind && d.problems[i].ID == id {
+			return &d.problems[i]
+		}
+	}
+	return nil
+}
+
+// StrictConfig：盘面操作的入口。有任何问题条目就整份拒绝，报第一条：带着
+// 没解析出来的条目去动盘面，只会把问题藏起来。
+func (d *configDocument) StrictConfig() (*ResolvedManagerConfig, error) {
+	if len(d.problems) > 0 {
+		return nil, errors.New(d.problems[0].Message)
+	}
+	return d.config, nil
+}
+
+// Commit 把 raw 文档原子落盘。
+func (d *configDocument) Commit() error {
+	serialized, err := marshalRawManagerConfig(d.raw)
 	if err != nil {
 		return err
 	}
-	configPath := l.ConfigPath()
+	configPath := d.lock.ConfigPath()
 	if err := support.WriteAtomic(configPath, serialized); err != nil {
 		return fmt.Errorf("Failed to write config file %s: %w", configPath, err)
 	}

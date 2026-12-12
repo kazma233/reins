@@ -75,7 +75,7 @@ describe("reloadWorkspaceState loading state", () => {
         exists: true,
         rawContent: "",
         config: null,
-        validation: { valid: true, errors: [], warnings: [] },
+        validation: { valid: true, problems: [], warnings: [] },
       },
       inspection: null,
     });

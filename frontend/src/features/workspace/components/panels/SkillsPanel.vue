@@ -12,10 +12,18 @@ import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
 import AppCard from "@shared/ui/AppCard.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import AppTooltip from "@shared/ui/AppTooltip.vue";
+import ConfigProblemCard from "../ConfigProblemCard.vue";
 import { extractErrorMessage } from "@shared/lib/errors";
 import { getSkillPathOverview } from "../../api";
+import { configProblemsOf, problemsInKind } from "../../configProblems";
 import { skillPathDirStateInfo, useSkillDirLinks } from "../../skillDirLink";
-import type { SkillPathOverview, SkillPathView, SkillSourceConfigView } from "../../types";
+import { ConfigEntryKind } from "../../types";
+import type {
+  ConfigProblem,
+  SkillPathOverview,
+  SkillPathView,
+  SkillSourceConfigView,
+} from "../../types";
 import type { WorkspaceStateContext } from "../../composables/useWorkspaceState";
 import { useSkillImport } from "../../composables/useSkillImport";
 import { useSkillPathMutations } from "../../composables/useSkillPathMutations";
@@ -41,6 +49,19 @@ const configSkillSources = computed(
   () => configDocument.value?.config?.skillSources ?? [],
 );
 const configSkillPaths = computed(() => configDocument.value?.config?.skillPaths ?? []);
+
+// 问题条目排在所属列的最前面；没有类别的（YAML 读不出来）不属于任何列，
+// 显示在页面顶部。
+const configProblems = computed(() => configProblemsOf(configDocument.value));
+const skillSourceProblems = computed(() =>
+  problemsInKind(configProblems.value, ConfigEntryKind.ConfigEntrySkillSource),
+);
+const skillPathProblems = computed(() =>
+  problemsInKind(configProblems.value, ConfigEntryKind.ConfigEntrySkillPath),
+);
+const documentProblems = computed(() =>
+  problemsInKind(configProblems.value, ConfigEntryKind.$zero),
+);
 // 技能路径的落点归属来自 inspection（探测结果），config 只回显配置。
 const skillDirLink = useSkillDirLinks(() => props.inspection);
 
@@ -212,6 +233,41 @@ function handleDeleteSourceFromEdit() {
   openSkillSourceDeleteDialog(source);
 }
 
+// 来源删除的说明。解析不了的来源没有可用的根目录，删除不会移除任何链接；
+// 重复登记按名字删除时一并移除。
+const skillSourceDeleteDescription = computed(() => {
+  const source = skillSourceDeleteDialog.source;
+  if (!source) return "";
+  const resolvable = configSkillSources.value.some(
+    (candidate) => candidate.id === source.id,
+  );
+  if (!resolvable) {
+    return "这条来源解析不了，删除只移除登记：不会移除任何软链接，也不会删除来源目录里的任何内容。";
+  }
+  if (source.duplicate) {
+    return "这个名字下的来源登记不止一条：删除会把它们一并移除，并移除技能路径中指向该来源的软链接；不会删除来源目录里的原始 skills。";
+  }
+  return "删除后会移除技能路径中指向该来源的软链接，但不会删除来源目录里的原始 skills。";
+});
+
+// 问题条目的删除走同类条目现有的确认弹窗。来源的问题条目没有完整视图，而
+// 确认弹窗只用 id 与名字，所以拿 id 当名字。
+function handleDeleteConfigProblem(problem: ConfigProblem) {
+  if (problem.kind === ConfigEntryKind.ConfigEntrySkillSource) {
+    // 解析得了却仍是问题条目的来源只可能是 id 重复：按名字删除会把同名
+    // 登记一并移除，让确认弹窗说明。
+    openSkillSourceDeleteDialog({
+      id: problem.id,
+      label: problem.id,
+      duplicate: configSkillSources.value.some((candidate) => candidate.id === problem.id),
+    });
+    return;
+  }
+  if (problem.kind === ConfigEntryKind.ConfigEntrySkillPath) {
+    openSkillPathDeleteDialog(problem.id);
+  }
+}
+
 const skillNameFilter = ref("");
 const debouncedSkillNameFilter = refDebounced(skillNameFilter, 200);
 const normalizedSkillNameFilter = computed(() =>
@@ -277,6 +333,14 @@ const exportableSources = computed(() =>
     />
     <div v-if="runningAction" class="loading-pill">正在检查状态...</div>
 
+    <ConfigProblemCard
+      v-for="(problem, index) in documentProblems"
+      :key="index"
+      :problem="problem"
+      :disabled="runningAction"
+      hint="config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。"
+    />
+
     <!-- 左列 = 技能源，右列 = 技能路径；两列各自独立滚动。 -->
     <div class="manager-split">
       <section class="manager-split__col">
@@ -284,18 +348,23 @@ const exportableSources = computed(() =>
           <span>技能来源 · {{ visibleSources.length }} 项</span>
         </div>
         <div class="manager-scroll-region">
-          <template v-if="visibleSources.length">
-            <div class="manager-skill-source-list">
-              <SourceRow
-                v-for="source in visibleSources"
-                :key="source.id"
-                :loading="runningAction"
-                :source="source"
-                @edit="openSkillSourceEditDialog"
-                @manage-associated="openSourceManageDialog"
-              />
-            </div>
-          </template>
+          <div v-if="skillSourceProblems.length || visibleSources.length" class="manager-skill-source-list">
+            <ConfigProblemCard
+              v-for="(problem, index) in skillSourceProblems"
+              :key="index"
+              :problem="problem"
+              :disabled="runningAction"
+              @delete="handleDeleteConfigProblem"
+            />
+            <SourceRow
+              v-for="source in visibleSources"
+              :key="source.id"
+              :loading="runningAction"
+              :source="source"
+              @edit="openSkillSourceEditDialog"
+              @manage-associated="openSourceManageDialog"
+            />
+          </div>
           <div v-else class="empty-state">当前没有匹配的来源。</div>
         </div>
       </section>
@@ -307,76 +376,81 @@ const exportableSources = computed(() =>
           <span v-if="pathOverviewError" class="manager-skill-note" :title="pathOverviewError">计数读取失败</span>
         </div>
         <div class="manager-scroll-region">
-          <template v-if="configSkillPaths.length">
-            <div class="manager-target-list">
-              <AppCard
-                v-for="card in skillPathCards"
-                :key="card.path.name"
-                class="manager-editable-card manager-skill-path-card"
-                @click="handleOpenSkillPathEdit(card.path)"
-              >
-                <template #header>
-                  <button
-                    class="manager-editable-card__title-button"
-                    :aria-label="skillPathEditLabel(card)"
-                    :disabled="runningAction"
-                    type="button"
-                    @click.stop="handleOpenSkillPathEdit(card.path)"
+          <div v-if="skillPathProblems.length || configSkillPaths.length" class="manager-target-list">
+            <ConfigProblemCard
+              v-for="(problem, index) in skillPathProblems"
+              :key="index"
+              :problem="problem"
+              :disabled="runningAction"
+              @delete="handleDeleteConfigProblem"
+            />
+            <AppCard
+              v-for="card in skillPathCards"
+              :key="card.path.name"
+              class="manager-editable-card manager-skill-path-card"
+              @click="handleOpenSkillPathEdit(card.path)"
+            >
+              <template #header>
+                <button
+                  class="manager-editable-card__title-button"
+                  :aria-label="skillPathEditLabel(card)"
+                  :disabled="runningAction"
+                  type="button"
+                  @click.stop="handleOpenSkillPathEdit(card.path)"
+                >
+                  <span class="manager-target-row__name-text">{{ card.path.name }}</span>
+                  <AppTooltip
+                    v-if="card.overview && !card.overview.dirLinkTarget"
+                    :tip="`已装 ${card.overview.installedCount} 个技能：这个路径里由 Reins 写入的链接`"
                   >
-                    <span class="manager-target-row__name-text">{{ card.path.name }}</span>
-                    <AppTooltip
-                      v-if="card.overview && !card.overview.dirLinkTarget"
-                      :tip="`已装 ${card.overview.installedCount} 个技能：这个路径里由 Reins 写入的链接`"
-                    >
-                      <span class="manager-skill-path-installed-count">{{ card.overview.installedCount }}</span>
-                    </AppTooltip>
-                    <AppTooltip
-                      v-if="card.overview
-                        && !card.overview.dirLinkTarget
-                        && card.overview.externalCount > 0"
-                      tip="外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接"
-                    >
-                      <span class="manager-skill-path-external-count">{{ card.overview.externalCount }}</span>
-                    </AppTooltip>
-                  </button>
-                </template>
-                <template #ext>
-                  <div class="manager-target-row__actions" @click.stop>
-                    <button
-                      class="secondary-button"
-                      :disabled="runningAction"
-                      type="button"
-                      @click="openSkillPathManageDialog(card.path.name)"
-                    >
-                      {{ card.overview?.dirLinkTarget ? "查看技能" : "管理技能" }}
-                    </button>
-                  </div>
-                </template>
-                <div class="manager-target-row__meta manager-target-row__meta--paths">
-                  <span>
-                    <strong>目录</strong>
-                    <AppTooltip :tip="pathDirDetail(card.path.name)">
-                      <span :class="`manager-path-dir ${pathDirTextClass(card.path.name)}`">{{ card.path.dir }}</span>
-                    </AppTooltip>
-                  </span>
-                  <!-- 目录是软链接：这个条目不拥有它，内容在别处。 -->
-                  <span v-if="skillDirLink(card.path.name)?.place" class="manager-target-row__link">
-                    <AppTooltip :tip="pathDirDetail(card.path.name)">
-                      <span class="manager-target-row__place">{{ skillDirLink(card.path.name)?.place }}</span>
-                    </AppTooltip>
-                  </span>
-                  <span
+                    <span class="manager-skill-path-installed-count">{{ card.overview.installedCount }}</span>
+                  </AppTooltip>
+                  <AppTooltip
                     v-if="card.overview
                       && !card.overview.dirLinkTarget
-                      && card.overview.pendingCleanupCount > 0"
-                    class="manager-skill-path-counts"
+                      && card.overview.externalCount > 0"
+                    tip="外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接"
                   >
-                    <span class="pill pill--note">待清理 {{ card.overview.pendingCleanupCount }}</span>
-                  </span>
+                    <span class="manager-skill-path-external-count">{{ card.overview.externalCount }}</span>
+                  </AppTooltip>
+                </button>
+              </template>
+              <template #ext>
+                <div class="manager-target-row__actions" @click.stop>
+                  <button
+                    class="secondary-button"
+                    :disabled="runningAction"
+                    type="button"
+                    @click="openSkillPathManageDialog(card.path.name)"
+                  >
+                    {{ card.overview?.dirLinkTarget ? "查看技能" : "管理技能" }}
+                  </button>
                 </div>
-              </AppCard>
-            </div>
-          </template>
+              </template>
+              <div class="manager-target-row__meta manager-target-row__meta--paths">
+                <span>
+                  <strong>目录</strong>
+                  <AppTooltip :tip="pathDirDetail(card.path.name)">
+                    <span :class="`manager-path-dir ${pathDirTextClass(card.path.name)}`">{{ card.path.dir }}</span>
+                  </AppTooltip>
+                </span>
+                <!-- 目录是软链接：这个条目不拥有它，内容在别处。 -->
+                <span v-if="skillDirLink(card.path.name)?.place" class="manager-target-row__link">
+                  <AppTooltip :tip="pathDirDetail(card.path.name)">
+                    <span class="manager-target-row__place">{{ skillDirLink(card.path.name)?.place }}</span>
+                  </AppTooltip>
+                </span>
+                <span
+                  v-if="card.overview
+                    && !card.overview.dirLinkTarget
+                    && card.overview.pendingCleanupCount > 0"
+                  class="manager-skill-path-counts"
+                >
+                  <span class="pill pill--note">待清理 {{ card.overview.pendingCleanupCount }}</span>
+                </span>
+              </div>
+            </AppCard>
+          </div>
           <div v-else class="empty-state">当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。</div>
         </div>
       </section>
@@ -426,11 +500,8 @@ const exportableSources = computed(() =>
       :error="skillSourceDeleteDialog.error"
       @close="closeSkillSourceDeleteDialog"
       @confirm="handleConfirmDeleteSkillSource"
-    >
-      <p class="manager-skill-description">
-        删除后会移除技能路径中指向该来源的软链接，但不会删除来源目录中的原始 skills。
-      </p>
-    </ConfirmDialog>
+      :description="skillSourceDeleteDescription"
+    />
 
     <!-- --- 路径侧技能管理 / 来源侧批量更新与移除 --- -->
 

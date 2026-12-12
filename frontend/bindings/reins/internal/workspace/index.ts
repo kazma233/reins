@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    ConfigEntryKind,
     McpPathState,
     McpSyncAction,
     McpTransport,
@@ -22,6 +23,7 @@ export type {
     BatchGitSkillImportInput,
     BatchGitSkillImportItemResult,
     BatchGitSkillImportResult,
+    ConfigProblem,
     DiscoveredSkill,
     ExternalSkillView,
     McpConfigView,

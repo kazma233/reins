@@ -19,10 +19,11 @@ import (
 func CreateSkillPathInner(store *WorkspaceConfigStore, input RawSkillPathInput) (*WorkspacePathMutationResult, error) {
 	var result *WorkspacePathMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 		name, dir, err := normalizeRawSkillPathInput(input)
 		if err != nil {
 			return err
@@ -32,7 +33,7 @@ func CreateSkillPathInner(store *WorkspaceConfigStore, input RawSkillPathInput) 
 		}
 		rawConfig.SkillPaths[name] = &RawSkillPathConfig{Dir: dir}
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 		return mutationResult(lock, name, &result)
@@ -48,10 +49,11 @@ func UpdateSkillPathInner(store *WorkspaceConfigStore, currentName string, input
 
 	var result *WorkspacePathMutationResult
 	err = store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 		if _, exists := rawConfig.SkillPaths[current]; !exists {
 			return pathUnavailable(current)
 		}
@@ -67,7 +69,7 @@ func UpdateSkillPathInner(store *WorkspaceConfigStore, currentName string, input
 		delete(rawConfig.SkillPaths, current)
 		rawConfig.SkillPaths[name] = &RawSkillPathConfig{Dir: dir}
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 		return mutationResult(lock, name, &result)
@@ -77,32 +79,21 @@ func UpdateSkillPathInner(store *WorkspaceConfigStore, currentName string, input
 
 // DeleteSkillPathInner：删除技能路径登记。只删登记，不动盘上内容：受管
 // 链接与外部技能目录原样保留（决策记录
-// 2026-12-11-skill-path-delete-keeps-content.md）。
+// 2026-12-11-skill-path-delete-keeps-content.md）。是否成立、删哪条只看
+// 登记，不先解析：问题条目自己也删得掉。
 func DeleteSkillPathInner(store *WorkspaceConfigStore, name string) (*WorkspacePathMutationResult, error) {
 	var result *WorkspacePathMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
-		config, err := parseManagerConfig(rawContent, lock.ConfigPath(), lock.Env())
-		if err != nil {
-			return err
-		}
-		if config.skillPathByName(name) == nil {
+		if _, exists := document.Raw().SkillPaths[name]; !exists {
 			return pathUnavailable(name)
 		}
+		delete(document.Raw().SkillPaths, name)
 
-		rawConfig, err := lock.ParseRaw()
-		if err != nil {
-			return err
-		}
-		if _, exists := rawConfig.SkillPaths[name]; !exists {
-			return pathUnavailable(name)
-		}
-		delete(rawConfig.SkillPaths, name)
-
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 		return mutationResult(lock, name, &result)
@@ -117,10 +108,11 @@ func DeleteSkillPathInner(store *WorkspaceConfigStore, name string) (*WorkspaceP
 func CreateMcpPathInner(store *WorkspaceConfigStore, input RawMcpPathInput) (*WorkspacePathMutationResult, error) {
 	var result *WorkspacePathMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 		name, path, err := normalizeRawMcpPathInput(input, nil, lock.Env())
 		if err != nil {
 			return err
@@ -130,7 +122,7 @@ func CreateMcpPathInner(store *WorkspaceConfigStore, input RawMcpPathInput) (*Wo
 		}
 		rawConfig.McpPaths[name] = path
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 		return mutationResult(lock, name, &result)
@@ -146,10 +138,11 @@ func UpdateMcpPathInner(store *WorkspaceConfigStore, currentName string, input R
 
 	var result *WorkspacePathMutationResult
 	err = store.Locked(func(lock *ConfigLock) error {
-		rawConfig, err := lock.ParseRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
+		rawConfig := document.Raw()
 		stored, exists := rawConfig.McpPaths[current]
 		if !exists {
 			return mcpPathUnavailable(current)
@@ -167,7 +160,7 @@ func UpdateMcpPathInner(store *WorkspaceConfigStore, currentName string, input R
 		delete(rawConfig.McpPaths, current)
 		rawConfig.McpPaths[name] = path
 
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 		return mutationResult(lock, name, &result)
@@ -176,25 +169,27 @@ func UpdateMcpPathInner(store *WorkspaceConfigStore, currentName string, input R
 }
 
 // DeleteMcpPathInner：删除 MCP 路径登记；cleanup=true 时一并移除该配置
-// 文件里名字与 Reins 已配置 server 相同的条目。
+// 文件里名字与 Reins 已配置 server 相同的条目。是否成立、删哪条只看登记；
+// 清理清的是它自己的配置文件，所以它自己解析不了就报错。别的条目有没有
+// 问题不影响它。界面删除解析不了的路径时不带清理（弹窗没有清理开关），
+// 这道拒绝守的是命令面。
 func DeleteMcpPathInner(store *WorkspaceConfigStore, name string, cleanup bool) (*WorkspacePathMutationResult, error) {
 	var result *WorkspacePathMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
-		rawContent, err := lock.ReadRaw()
+		document, err := lock.Document()
 		if err != nil {
 			return err
 		}
-		config, err := parseManagerConfig(rawContent, lock.ConfigPath(), lock.Env())
-		if err != nil {
-			return err
-		}
-		path := config.mcpPathByName(name)
-		if path == nil {
+		if _, exists := document.Raw().McpPaths[name]; !exists {
 			return mcpPathUnavailable(name)
 		}
 
 		if cleanup {
-			serverNames, err := collectPathReinsServers(config, path)
+			path, err := cleanableMcpPath(document, name)
+			if err != nil {
+				return err
+			}
+			serverNames, err := collectPathReinsServers(document.Config(), path)
 			if err != nil {
 				return err
 			}
@@ -204,17 +199,9 @@ func DeleteMcpPathInner(store *WorkspaceConfigStore, name string, cleanup bool) 
 				}
 			}
 		}
+		delete(document.Raw().McpPaths, name)
 
-		rawConfig, err := lock.ParseRaw()
-		if err != nil {
-			return err
-		}
-		if _, exists := rawConfig.McpPaths[name]; !exists {
-			return mcpPathUnavailable(name)
-		}
-		delete(rawConfig.McpPaths, name)
-
-		if err := lock.WriteRaw(rawConfig); err != nil {
+		if err := document.Commit(); err != nil {
 			return err
 		}
 		return mutationResult(lock, name, &result)
@@ -222,18 +209,38 @@ func DeleteMcpPathInner(store *WorkspaceConfigStore, name string, cleanup bool) 
 	return result, err
 }
 
+// cleanableMcpPath：要清理其配置文件的 MCP 路径，必须是解析得了的那一条。
+func cleanableMcpPath(document *configDocument, name string) (*ResolvedMcpPath, error) {
+	path := document.Config().McpPaths[name]
+	if path != nil {
+		return path, nil
+	}
+	problem := document.Problem(ConfigEntryMcpPath, name)
+	if problem == nil {
+		return nil, mcpPathUnavailable(name)
+	}
+	return nil, fmt.Errorf(
+		"MCP 路径 %s 无法解析，不能清理它的配置文件：%s 可以不带清理、只删除登记。",
+		name, problem.Message)
+}
+
 // PreviewMcpPathCleanupInner：删除清理预演：列出 cleanup 删除时会移除的
-// MCP 条目名。只读，不改文件。
+// MCP 条目名。只读，不改文件；口径与带清理的删除一致（该路径自己解析不了
+// 就报同样的错）。
 func PreviewMcpPathCleanupInner(store *WorkspaceConfigStore, name string) (*McpPathCleanupPreview, error) {
-	config, err := store.Parse()
+	rawContent, err := store.ReadRaw()
 	if err != nil {
 		return nil, err
 	}
-	path := config.mcpPathByName(name)
-	if path == nil {
-		return nil, mcpPathUnavailable(name)
+	document, err := openConfigDocument(rawContent, store.ConfigPath(), store.Env())
+	if err != nil {
+		return nil, err
 	}
-	serverNames, err := collectPathReinsServers(config, path)
+	path, err := cleanableMcpPath(document, name)
+	if err != nil {
+		return nil, err
+	}
+	serverNames, err := collectPathReinsServers(document.Config(), path)
 	if err != nil {
 		return nil, err
 	}

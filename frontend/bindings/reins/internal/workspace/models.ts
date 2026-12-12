@@ -33,6 +33,32 @@ export interface BatchGitSkillImportResult {
 }
 
 /**
+ * ConfigEntryKind：问题条目所属的登记类别，值即契约，前端据此把它归到所属
+ * 的那一列。零值表示问题不属于任何条目（YAML 读不出来）。
+ */
+export enum ConfigEntryKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ConfigEntrySkillPath = "skill_path",
+    ConfigEntryMcpPath = "mcp_path",
+    ConfigEntrySkillSource = "skill_source",
+    ConfigEntryMcp = "mcp",
+};
+
+/**
+ * ConfigProblem：一条问题条目。ID 是条目名 / 来源 id / server 名；没有名字
+ * 可报时为空（空条目名、YAML 读不出来）。
+ */
+export interface ConfigProblem {
+    "kind": ConfigEntryKind;
+    "id": string;
+    "message": string;
+}
+
+/**
  * DiscoveredSkill：发现的一个 skill。
  */
 export interface DiscoveredSkill {
@@ -726,17 +752,18 @@ export interface SyncSkillOptionsResult {
 }
 
 /**
- * ValidationReport：config.yaml 的解析报告。
+ * ValidationReport：config.yaml 的解析报告。按条目解析：有问题条目时
+ * Valid 为 false，Problems 逐条列出。
  */
 export interface ValidationReport {
     "valid": boolean;
-    "errors": string[] | null;
+    "problems": ConfigProblem[] | null;
     "warnings": string[] | null;
 }
 
 /**
  * WorkspaceConfigDocument：config.yaml 文档视图（config 为「写 null」的
- * Option：文件缺失或解析失败时为 null）。
+ * Option：只有 YAML 读不出来时才为 null；有问题条目时仍带着解析得了的条目）。
  */
 export interface WorkspaceConfigDocument {
     "configPath": string;

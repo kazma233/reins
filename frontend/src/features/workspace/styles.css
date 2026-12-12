@@ -2221,6 +2221,19 @@
   gap: 12px;
 }
 
+/* 问题条目卡片：排在所属列的最前面，红边红底与正常卡片区分。原因可能带
+   YAML 解析器给出的多行位置，保留换行。 */
+.app-card.manager-config-problem-card {
+  border-color: var(--color-danger-line);
+  background: var(--color-danger-tint);
+}
+
+.manager-config-problem-card__message {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* 可点击编辑的卡片：卡片主体点开编辑，操作按钮自行 stop。 */
 .manager-editable-card {
   cursor: pointer;

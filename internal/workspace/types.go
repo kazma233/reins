@@ -163,15 +163,35 @@ type BatchGitSkillImportInput struct {
 	JSONContent string `json:"jsonContent"`
 }
 
-// ValidationReport：config.yaml 的解析报告。
+// ConfigEntryKind：问题条目所属的登记类别，值即契约，前端据此把它归到所属
+// 的那一列。零值表示问题不属于任何条目（YAML 读不出来）。
+type ConfigEntryKind string
+
+const (
+	ConfigEntrySkillPath   ConfigEntryKind = "skill_path"
+	ConfigEntryMcpPath     ConfigEntryKind = "mcp_path"
+	ConfigEntrySkillSource ConfigEntryKind = "skill_source"
+	ConfigEntryMcp         ConfigEntryKind = "mcp"
+)
+
+// ConfigProblem：一条问题条目。ID 是条目名 / 来源 id / server 名；没有名字
+// 可报时为空（空条目名、YAML 读不出来）。
+type ConfigProblem struct {
+	Kind    ConfigEntryKind `json:"kind"`
+	ID      string          `json:"id"`
+	Message string          `json:"message"`
+}
+
+// ValidationReport：config.yaml 的解析报告。按条目解析：有问题条目时
+// Valid 为 false，Problems 逐条列出。
 type ValidationReport struct {
-	Valid    bool     `json:"valid"`
-	Errors   []string `json:"errors"`
-	Warnings []string `json:"warnings"`
+	Valid    bool            `json:"valid"`
+	Problems []ConfigProblem `json:"problems"`
+	Warnings []string        `json:"warnings"`
 }
 
 // WorkspaceConfigDocument：config.yaml 文档视图（config 为「写 null」的
-// Option：文件缺失或解析失败时为 null）。
+// Option：只有 YAML 读不出来时才为 null；有问题条目时仍带着解析得了的条目）。
 type WorkspaceConfigDocument struct {
 	ConfigPath string               `json:"configPath"`
 	Exists     bool                 `json:"exists"`

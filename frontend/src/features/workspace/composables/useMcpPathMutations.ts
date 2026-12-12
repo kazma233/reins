@@ -68,6 +68,7 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     error: null,
     pathId: null,
     cleanupServerNames: null,
+    cleanupBlockedReason: null,
   });
 
   function openMcpPathCreateDialog(): Promise<void> {
@@ -250,13 +251,17 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     mcpPathDialog.loading = false;
   }
 
-  // 删除弹窗打开时先拉清理预演（将一并移除的 Reins 条目名）。
-  function openMcpPathDeleteDialog(pathId: string) {
+  // 删除弹窗打开时先拉清理预演（将一并移除的 Reins 条目名）。解析不了的
+  // 路径（问题条目）没有可清理的配置文件：传入原因即不跑预演，确认时只删
+  // 登记——弹窗没有清理开关，清理与否只能由这里决定。
+  function openMcpPathDeleteDialog(pathId: string, unresolvableReason?: string) {
     mcpPathDeleteDialog.open = true;
     mcpPathDeleteDialog.loading = false;
     mcpPathDeleteDialog.error = null;
     mcpPathDeleteDialog.pathId = pathId;
     mcpPathDeleteDialog.cleanupServerNames = null;
+    mcpPathDeleteDialog.cleanupBlockedReason = unresolvableReason ?? null;
+    if (unresolvableReason !== undefined) return;
     void runWorkspaceAction({
       action: async () => {
         const preview = await previewMcpPathCleanup(pathId);
@@ -276,14 +281,16 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     mcpPathDeleteDialog.error = null;
     mcpPathDeleteDialog.pathId = null;
     mcpPathDeleteDialog.cleanupServerNames = null;
+    mcpPathDeleteDialog.cleanupBlockedReason = null;
   }
 
-  async function handleConfirmDeleteMcpPath(cleanup: boolean) {
+  async function handleConfirmDeleteMcpPath() {
     const pathId = mcpPathDeleteDialog.pathId;
     if (!pathId) {
       closeMcpPathDeleteDialog();
       return;
     }
+    const cleanup = mcpPathDeleteDialog.cleanupBlockedReason === null;
 
     mcpPathDeleteDialog.loading = true;
     await runWorkspaceAction({

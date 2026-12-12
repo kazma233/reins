@@ -59,6 +59,7 @@ export function useMcpMutations(workspace: WorkspaceStateContext) {
     loading: false,
     error: null,
     serverNames: [],
+    duplicate: false,
   });
 
   const mcpSyncConfirmDialog = reactive<McpSyncConfirmDialogState>({
@@ -177,11 +178,13 @@ export function useMcpMutations(workspace: WorkspaceStateContext) {
     mcpCreateDialog.loading = false;
   }
 
-  function openMcpDeleteDialog(serverNames: string[]) {
+  // duplicate：这个名字下的登记重复，删除会把它们一并移除。
+  function openMcpDeleteDialog(serverNames: string[], options: { duplicate?: boolean } = {}) {
     mcpDeleteDialog.open = true;
     mcpDeleteDialog.loading = false;
     mcpDeleteDialog.error = null;
     mcpDeleteDialog.serverNames = serverNames;
+    mcpDeleteDialog.duplicate = options.duplicate ?? false;
   }
 
   function closeMcpDeleteDialog() {
@@ -189,6 +192,7 @@ export function useMcpMutations(workspace: WorkspaceStateContext) {
     mcpDeleteDialog.loading = false;
     mcpDeleteDialog.error = null;
     mcpDeleteDialog.serverNames = [];
+    mcpDeleteDialog.duplicate = false;
   }
 
   async function handleConfirmDeleteMcp() {

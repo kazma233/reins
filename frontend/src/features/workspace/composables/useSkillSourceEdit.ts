@@ -10,6 +10,12 @@ import { useSkillPreview } from "./useSkillPreview";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
+// 删除确认只用来源的 id 与名字：问题条目没有完整视图，同样能从这里删。
+// duplicate：这个名字的登记重复，删除会把它们一并移除——确认弹窗据此说明。
+type SkillSourceDeleteTarget = Pick<SkillSourceConfigView, "id" | "label"> & {
+  duplicate?: boolean;
+};
+
 export function useSkillSourceEdit(workspace: WorkspaceStateContext) {
   const { runWorkspaceAction } = useWorkspaceAction(workspace);
 
@@ -18,7 +24,7 @@ export function useSkillSourceEdit(workspace: WorkspaceStateContext) {
     open: boolean;
     loading: boolean;
     error: string | null;
-    source: SkillSourceConfigView | null;
+    source: SkillSourceDeleteTarget | null;
   }>({
     open: false,
     loading: false,
@@ -112,7 +118,7 @@ export function useSkillSourceEdit(workspace: WorkspaceStateContext) {
     skillSourceEditDialog.loading = false;
   }
 
-  function openSkillSourceDeleteDialog(source: SkillSourceConfigView) {
+  function openSkillSourceDeleteDialog(source: SkillSourceDeleteTarget) {
     skillSourceDeleteDialog.open = true;
     skillSourceDeleteDialog.loading = false;
     skillSourceDeleteDialog.error = null;
