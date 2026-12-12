@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import {
   importBatchGitSkills,
   importDiscoveredSkills,
@@ -11,7 +11,7 @@ import {
   type SkillImportDialogState,
 } from "../model";
 import { useSkillPreview, type SkillSourcePreviewInput } from "./useSkillPreview";
-import { useWorkspaceAction } from "./useWorkspaceAction";
+import { useWorkspaceAction, type RunWorkspaceActionOptions } from "./useWorkspaceAction";
 import type { SkillSourceKind } from "../types";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
@@ -35,6 +35,23 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
   const { discoverAndFilterSkills, invalidatePreviewRequests, clearPreview, failPreview } =
     useSkillPreview(skillImportDialog);
 
+  // 弹窗的忙碌态：整页写入（导入）进行中，或弹窗自己的来源发现进行中。
+  const importDialogBusy = computed(
+    () => workspace.runningAction.value || skillImportDialog.loading,
+  );
+
+  // 发现来源是只读动作，git 来源还要走网络、可能很久：只锁弹窗，不占整页
+  // 忙碌态。面板在整页忙碌时顶部会多出一条状态条，两列内容整体下移、结束时
+  // 再弹回，来源行也跟着变灰；弹窗自己已有「扫描中...」，这些都没有意义。
+  async function runDialogScoped<T>(options: RunWorkspaceActionOptions<T>): Promise<void> {
+    skillImportDialog.loading = true;
+    try {
+      await runWorkspaceAction({ ...options, pageLock: false });
+    } finally {
+      skillImportDialog.loading = false;
+    }
+  }
+
   function openImportDialog() {
     Object.assign(skillImportDialog, createSkillImportDialogState(skillImportDialog.sourceKind));
     skillImportDialog.open = true;
@@ -50,7 +67,7 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
     // Reset preview so the loading state is visible while discovery runs.
     clearPreview();
 
-    await runWorkspaceAction({
+    await runDialogScoped({
       action: () =>
         discoverAndFilterSkills(
           source,
@@ -81,7 +98,7 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
   }
 
   async function selectLocalDirectory() {
-    await runWorkspaceAction({
+    await runDialogScoped({
       action: async () => {
         const selected = await selectLocalSkillSourceDirectory(skillImportDialog.rootPath);
         if (!selected) return;
@@ -146,6 +163,7 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
 
   return {
     skillImportDialog,
+    importDialogBusy,
     openImportDialog,
     closeImportDialog,
     scanGitSkills,

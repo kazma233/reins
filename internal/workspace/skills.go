@@ -1149,17 +1149,7 @@ func refreshGitRepoCache(
 	}
 
 	if pathExistsFollow(cacheDir) {
-		markerPath := gitCacheRefreshMarkerPath(cacheDir)
-		var recordedReference *string
-		if content, err := os.ReadFile(markerPath); err == nil {
-			text := string(content)
-			recordedReference = &text
-		}
-		var lastRefreshedAt *time.Time
-		if metadata, err := os.Stat(markerPath); err == nil {
-			modified := metadata.ModTime()
-			lastRefreshedAt = &modified
-		}
+		recordedReference, lastRefreshedAt := readGitCacheRefreshRecord(cacheDir)
 		shouldRefresh := policy == refreshForce
 		if !shouldRefresh {
 			shouldRefresh = GitCacheRefreshIsDue(recordedReference, reference, lastRefreshedAt, time.Now())
@@ -1206,6 +1196,42 @@ func refreshGitRepoCache(
 
 func gitCacheRefreshMarkerPath(cacheDir string) string {
 	return joinPath(joinPath(cacheDir, ".git"), gitCacheRefreshMarker)
+}
+
+// readGitCacheRefreshRecord：缓存上记的刷新记录——上次拉取时的 ref（marker
+// 内容）与时间（marker 修改时间）。没有 marker 时两者都是 nil，判定为需要
+// 刷新。
+func readGitCacheRefreshRecord(cacheDir string) (*string, *time.Time) {
+	markerPath := gitCacheRefreshMarkerPath(cacheDir)
+	var recordedReference *string
+	if content, err := os.ReadFile(markerPath); err == nil {
+		text := string(content)
+		recordedReference = &text
+	}
+	var lastRefreshedAt *time.Time
+	if metadata, err := os.Stat(markerPath); err == nil {
+		modified := metadata.ModTime()
+		lastRefreshedAt = &modified
+	}
+	return recordedReference, lastRefreshedAt
+}
+
+// gitCacheFreshness：git 来源本地缓存的新鲜度，只看盘上状态、不碰远端。与
+// 拉取共用同一份刷新判定，预演据它告诉前端要不要在后台拉取。目录在但不是
+// git 工作树时拉取会清掉它重新 clone，对预演而言等于没有缓存。
+func gitCacheFreshness(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition) (SkillSourceCacheState, error) {
+	cacheDir, err := store.GitCacheDirForRepo(source.Repo)
+	if err != nil {
+		return "", err
+	}
+	if !pathExistsFollow(joinPath(cacheDir, ".git")) {
+		return SkillSourceCacheMissing, nil
+	}
+	recordedReference, lastRefreshedAt := readGitCacheRefreshRecord(cacheDir)
+	if GitCacheRefreshIsDue(recordedReference, source.Ref, lastRefreshedAt, time.Now()) {
+		return SkillSourceCacheStale, nil
+	}
+	return SkillSourceCacheFresh, nil
 }
 
 // gitCacheLastFetchedAtMs：列表展示复用刷新 marker 的修改时间，避免为展示

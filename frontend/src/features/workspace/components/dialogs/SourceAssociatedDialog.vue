@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import {
-  cancelSkillSourceFetch,
   getSkillPathContent,
-  previewSourceAssociatedRemoval,
-  previewSourceAssociatedUpdate,
-  refreshGitSkillSource,
   removeSkillPathEntry,
   removeSourceSync,
   updateSourceAssociated,
@@ -22,13 +18,12 @@ import {
   syncRemoveReceipt,
   type SyncReceipt,
 } from "../../syncAssociations";
+import { useSourceAssociatedPreview } from "../../composables/useSourceAssociatedPreview";
 import { SkillPathEntryKind, SourceAssociatedSkipReason } from "../../types";
 import type {
   SkillLinkAssociation,
   SkillSourceConfigView,
   SkillSyncItem,
-  SourceAssociatedRemovalPreview,
-  SourceAssociatedUpdatePreview,
   SourceSyncConflict,
 } from "../../types";
 import type { WorkspaceStateContext } from "../../composables/useWorkspaceState";
@@ -73,22 +68,36 @@ type PendingRemoval =
 const props = defineProps<SourceAssociatedDialogProps>();
 const emit = defineEmits<{ close: [] }>();
 
-const loading = ref(false);
 const applying = ref(false);
-const cancelled = ref(false);
-const cancelRequested = ref(false);
-// 标记当前在途的是「强制刷新」：拉取文案与常规预演区分，按钮共用 busy 锁。
-const forceRefreshing = ref(false);
-const error = ref<string | null>(null);
-const updatePreview = ref<SourceAssociatedUpdatePreview | null>(null);
-const removePreview = ref<SourceAssociatedRemovalPreview | null>(null);
-// update 预演失败而移除预演可用（典型：本地来源目录被删）：降级为仅可移除。
-const updateFailed = ref(false);
-const removeFailed = ref(false);
-const degradedReason = ref<string | null>(null);
-// 后台静默重演失败：不抢主视图，软提示呈现。
-const refreshError = ref<string | null>(null);
 const receipts = ref<ApplyReceipt[]>([]);
+
+// 双预演的读取与 git 缓存的拉取编排：打开时用本地缓存瞬间显示，缓存过期再
+// 后台拉取、拉完重读；取消或拉取失败都保留本地内容。
+const {
+  loading,
+  pulling,
+  forcePulling,
+  cancelled,
+  error,
+  updatePreview,
+  removePreview,
+  updateFailed,
+  degradedReason,
+  refreshError,
+  pullWithoutContent,
+  pullNotice,
+  staleNotice,
+  loadPreviews,
+  cancelFetch,
+  reset: resetPreviews,
+} = useSourceAssociatedPreview(() => props.source, props.workspace, {
+  // 新一轮前台读取：上一轮的回执不再对应屏幕上的内容。
+  onForegroundLoad: () => {
+    receipts.value = [];
+  },
+  // 拉取落地后预演被整体替换：展开中的行内容可能已过期。
+  onContentReplaced: invalidateRowContent,
+});
 
 const expandedPaths = reactive<Record<string, boolean>>({});
 const rowContent = reactive<Record<string, RowContent>>({});
@@ -97,7 +106,6 @@ const pendingRemoval = ref<PendingRemoval | null>(null);
 const removing = ref(false);
 const removalError = ref<string | null>(null);
 
-let loadToken = 0;
 let receiptSeq = 0;
 
 const rows = computed<PathRow[]>(() => {
@@ -156,10 +164,18 @@ const warnings = computed(() => [
   ...(updatePreview.value?.warnings ?? []),
   ...(removePreview.value?.warnings ?? []),
 ]);
-const busy = computed(() => loading.value || applying.value);
-const loadingText = computed(() =>
-  forceRefreshing.value ? "正在强制拉取并预演已关联路径..." : "正在拉取并预演已关联路径...",
+const busy = computed(() => loading.value || pulling.value || applying.value);
+// 整窗占位：前台读取在途且还没有任何预演可看，或首次拉取在途（还没有缓存）。
+// 已有内容时强制刷新不换占位，读取结果原地替换。
+const placeholder = computed(
+  () => pullWithoutContent.value || (loading.value && !updatePreview.value && !removePreview.value),
 );
+const loadingText = computed(() => {
+  if (pulling.value) {
+    return forcePulling.value ? "正在强制拉取来源内容..." : "正在首次拉取来源内容...";
+  }
+  return "正在读取已关联路径...";
+});
 
 function skipLabel(reason: SourceAssociatedSkipReason): string {
   if (reason === SourceAssociatedSkipReason.SourceAssociatedSkipConflict) return "冲突跳过";
@@ -226,112 +242,6 @@ function invalidateRowContent() {
   for (const row of rows.value) {
     if (isExpanded(row)) void ensureRowContent(row.pathId);
   }
-}
-
-// loadPreviews：预演的唯一入口。打开时并行加载双预演；行内动作后 background
-// 静默重演（不进加载态、不清空当前视图，失败以 refreshError 呈现）。
-// forcePull=true 先强制拉远端再预演（绕过 24 小时间隔）。
-async function loadPreviews(opts: { forcePull?: boolean; background?: boolean } = {}) {
-  const source = props.source;
-  if (!source) return;
-  const { forcePull = false, background = false } = opts;
-  const token = ++loadToken;
-  if (!background) {
-    loading.value = true;
-    forceRefreshing.value = forcePull;
-    error.value = null;
-    cancelled.value = false;
-    refreshError.value = null;
-    updatePreview.value = null;
-    removePreview.value = null;
-    updateFailed.value = false;
-    removeFailed.value = false;
-    degradedReason.value = null;
-    receipts.value = [];
-    cancelRequested.value = false;
-  }
-  try {
-    if (!background && forcePull && source.type === "git") {
-      const refreshed = await refreshGitSkillSource(source.id);
-      if (token !== loadToken) return;
-      if (refreshed.cancelled) {
-        cancelled.value = true;
-        return;
-      }
-    }
-
-    // update 预演依赖来源发现（可能拉网）；remove 预演纯本地枚举。降级会话
-    // 的后台刷新不再重试 update 侧（来源仍不可发现，重试只会重复报错）。
-    let updateSettled: PromiseSettledResult<SourceAssociatedUpdatePreview> | null;
-    let removeSettled: PromiseSettledResult<SourceAssociatedRemovalPreview>;
-    if (background && updateFailed.value) {
-      updateSettled = null;
-      [removeSettled] = await Promise.allSettled([previewSourceAssociatedRemoval(source.id)]);
-    } else {
-      const [update, remove] = await Promise.allSettled([
-        previewSourceAssociatedUpdate(source.id),
-        previewSourceAssociatedRemoval(source.id),
-      ]);
-      updateSettled = update;
-      removeSettled = remove;
-    }
-    if (token !== loadToken) return;
-
-    // 首次 clone 被取消（无缓存可用）时如实呈现取消态，不当错误上报。
-    if (updateSettled?.status === "rejected" && cancelRequested.value) {
-      cancelled.value = true;
-      return;
-    }
-
-    const failures: string[] = [];
-    if (updateSettled) {
-      if (updateSettled.status === "fulfilled") {
-        updatePreview.value = updateSettled.value;
-        updateFailed.value = false;
-        degradedReason.value = null;
-      } else {
-        updateFailed.value = true;
-        degradedReason.value = extractErrorMessage(updateSettled.reason, "来源不可发现。");
-        failures.push(extractErrorMessage(updateSettled.reason, "读取来源更新预演失败。"));
-      }
-    }
-    if (removeSettled.status === "fulfilled") {
-      removePreview.value = removeSettled.value;
-      removeFailed.value = false;
-    } else {
-      removeFailed.value = true;
-      failures.push(extractErrorMessage(removeSettled.reason, "读取来源移除预演失败。"));
-    }
-
-    if (background) {
-      refreshError.value =
-        failures.length > 0 ? `后台刷新预演失败：${failures.join("；")} 再次改动或重开弹窗会重试。` : null;
-      return;
-    }
-    // 双预演都失败：整体错误态，错误区内联「重试」重跑。
-    if (!updatePreview.value && !removePreview.value) {
-      error.value = failures.join("；") || "读取来源预演失败。";
-      return;
-    }
-    // 预演落地后把面板的来源计数对齐现实：卡片上「管理关联」的
-    // associatedPathCount 可能已过期（链接在应用外被改动），弹窗预演是
-    // 权威口径——空预演 healing 的正是这种「卡片可点、弹窗为空」的错位。
-    void props.workspace.reloadWorkspaceState({ background: true });
-  } finally {
-    if (token === loadToken) loading.value = false;
-    forceRefreshing.value = false;
-  }
-}
-
-function cancelFetch() {
-  cancelRequested.value = true;
-  void (async () => {
-    try {
-      await cancelSkillSourceFetch();
-    } catch {
-      // 取消失败不阻断：后端请求会自行结束，结果按实际返回处理。
-    }
-  })();
 }
 
 // afterMutate：任何行内改动后的失效与刷新：行内容与双预演全部失效，后台
@@ -462,16 +372,8 @@ watch(
   () => [props.open, props.source?.id],
   ([open]) => {
     if (!open || !props.source) {
-      loadToken += 1;
-      updatePreview.value = null;
-      removePreview.value = null;
-      updateFailed.value = false;
-      removeFailed.value = false;
-      degradedReason.value = null;
-      refreshError.value = null;
+      resetPreviews();
       receipts.value = [];
-      error.value = null;
-      cancelled.value = false;
       for (const key of Object.keys(expandedPaths)) delete expandedPaths[key];
       for (const key of Object.keys(rowContent)) delete rowContent[key];
       return;
@@ -494,7 +396,7 @@ watch(
     <template #actions>
       <div class="dialog-actions__group">
         <button
-          v-if="loading && source?.type === 'git'"
+          v-if="pulling && source?.type === 'git'"
           class="secondary-button"
           type="button"
           @click="cancelFetch"
@@ -506,7 +408,7 @@ watch(
           class="secondary-button"
           :disabled="busy"
           type="button"
-          @click="loadPreviews({ forcePull: true })"
+          @click="loadPreviews({ pull: 'force' })"
         >
           强制刷新
         </button>
@@ -532,7 +434,7 @@ watch(
       </div>
     </template>
 
-    <template v-if="loading">
+    <template v-if="placeholder">
       <div class="empty-state">{{ loadingText }}</div>
     </template>
     <template v-else-if="cancelled">
@@ -549,6 +451,8 @@ watch(
     </template>
     <template v-else-if="updatePreview || removePreview">
       <div v-sticky-shadow class="dialog-sticky-toolbar">
+        <p v-if="pullNotice" class="manager-sync-dialog__hint">{{ pullNotice }}</p>
+        <p v-if="staleNotice" class="manager-sync-dialog__hint">{{ staleNotice }}</p>
         <p v-if="degraded" class="manager-sync-dialog__hint error-text">
           无法发现来源内容：{{ degradedReason }} 已降级为仅可移除，更新动作不可用。
         </p>

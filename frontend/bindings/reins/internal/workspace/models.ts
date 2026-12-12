@@ -513,6 +513,33 @@ export interface SkillPathView {
 }
 
 /**
+ * SkillSourceCacheState：git 来源本地缓存的新鲜度，随来源侧预演带回。零值
+ * 表示不适用（本地来源）。值即契约，前端按成员引用分流。
+ */
+export enum SkillSourceCacheState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * SkillSourceCacheMissing：还没有本地缓存，没有内容可预演，需先拉取。
+     */
+    SkillSourceCacheMissing = "missing",
+
+    /**
+     * SkillSourceCacheStale：有缓存，但到了刷新时间（满 24 小时、分支变了或
+     * 没有刷新记录）。
+     */
+    SkillSourceCacheStale = "stale",
+
+    /**
+     * SkillSourceCacheFresh：有缓存且没到刷新时间。
+     */
+    SkillSourceCacheFresh = "fresh",
+};
+
+/**
  * SkillSourceConfigView：来源列表条目。Rust 侧是 tag="type" 判别联合，Go
  * 侧建模为单一 struct：Type 是判别字段，Local/Git 变体字段并集且全部
  * omitempty（local 变体不含 git 字段、反之亦然，wire 形状与 serde 输出
@@ -650,11 +677,13 @@ export interface SourceAssociatedUpdatePath {
 /**
  * SourceAssociatedUpdatePreview：来源侧「更新已关联路径」的预演结果。它就是
  * 分发计划的呈现，执行（update_source_associated）自己重算同一份计划，不
- * 接收这里的任何回填。
+ * 接收这里的任何回填。预演只读本地缓存；cacheState 告诉前端要不要在后台
+ * 拉取，拉取由 refresh_git_skill_source 完成。
  */
 export interface SourceAssociatedUpdatePreview {
     "paths": SourceAssociatedUpdatePath[] | null;
     "warnings": string[] | null;
+    "cacheState": SkillSourceCacheState;
 }
 
 /**

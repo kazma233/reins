@@ -295,11 +295,11 @@ func (s *WorkspaceService) RemoveSkillPathEntry(pathName string, entryName strin
 	return RemoveSkillPathEntryInner(s.store, pathName, entryName, kind)
 }
 
-// PreviewSourceAssociatedUpdate：来源侧「更新已关联路径」只读预演。拉取
-// 取消槽与 get_sync_skill_options 同槽：预演可能首次 clone 来源。
+// PreviewSourceAssociatedUpdate：preview_source_associated_update。来源侧
+// 「管理关联」的只读预演：只读来源的本地内容、不拉取，所以不登记取消槽
+// （拉取由前端走 refresh_git_skill_source，取消槽在那里）。
 func (s *WorkspaceService) PreviewSourceAssociatedUpdate(sourceID string) (*SourceAssociatedUpdatePreview, error) {
-	ctx := s.fetchCancel.Begin()
-	return PreviewSourceAssociatedUpdateInner(ctx, s.store, sourceID)
+	return PreviewSourceAssociatedUpdateInner(s.store, sourceID)
 }
 
 // PreviewSourceAssociatedRemoval：来源侧「从已关联路径移除」只读预演。

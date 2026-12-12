@@ -102,6 +102,7 @@ function skillPathEditLabel({ path, overview }: SkillPathCard): string {
 
 const {
   skillImportDialog,
+  importDialogBusy,
   openImportDialog,
   closeImportDialog,
   scanGitSkills,
@@ -387,7 +388,7 @@ const exportableSources = computed(() =>
     <SkillImportDialog
       :dialog-state="skillImportDialog"
       :error="skillImportDialog.preview.previewError"
-      :loading="runningAction"
+      :loading="importDialogBusy"
       @close="closeImportDialog"
       @confirm="handleImportSkills"
       @discover-git-skills="scanGitSkills"

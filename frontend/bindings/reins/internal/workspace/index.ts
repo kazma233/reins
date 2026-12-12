@@ -14,6 +14,7 @@ export {
     SkillLinkState,
     SkillPathDirState,
     SkillPathEntryKind,
+    SkillSourceCacheState,
     SourceAssociatedSkipReason
 } from "./models.js";
 
