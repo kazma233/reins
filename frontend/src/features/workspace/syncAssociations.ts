@@ -4,11 +4,10 @@ import {
   SkillLinkState,
   type SkillDistributionReceipt,
   type SkillLinkAssociation,
-  type SkillSourceConfigView,
   type SourceSyncResult,
 } from "./types";
 
-export type SkillLinkStateInfo = {
+type SkillLinkStateInfo = {
   label: string;
   tone: "linked" | "cleanup" | "unmanaged";
   pendingCleanup: boolean;
@@ -25,74 +24,6 @@ const STATE_INFO: Record<SkillLinkAssociation["state"], SkillLinkStateInfo> = {
 
 export function skillLinkStateInfo(state: SkillLinkAssociation["state"]): SkillLinkStateInfo {
   return STATE_INFO[state];
-}
-
-export function skillLinkSourceLabel(
-  link: SkillLinkAssociation,
-  currentSourceId?: string,
-  sourceLabels: Record<string, string> = {},
-): string {
-  const matchedSourceIds = link.matchedSourceIds ?? [];
-  if (matchedSourceIds.length === 0) return "";
-
-  const getSourceLabel = (sourceId: string) => sourceLabels[sourceId] ?? sourceId;
-
-  if (currentSourceId && matchedSourceIds.includes(currentSourceId)) {
-    const otherSourceIds = matchedSourceIds.filter((sourceId) => sourceId !== currentSourceId);
-    if (otherSourceIds.length === 0) {
-      return "";
-    }
-    return `当前来源 · ${otherSourceIds.map(getSourceLabel).join("、")}`;
-  }
-
-  return matchedSourceIds.map(getSourceLabel).join("、");
-}
-
-function gitOwnerRepo(repo: string): string {
-  const normalized = repo
-    .trim()
-    .replace(/[\\/]+$/, "")
-    .replace(/\.git$/i, "");
-  const parts = normalized.split(/[\\/:]/).filter(Boolean);
-  return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : normalized;
-}
-
-export function buildSkillLinkSourceLabels(
-  sources: SkillSourceConfigView[],
-): Record<string, string> {
-  return Object.fromEntries(
-    sources.map((source) => [source.id, source.type === "git" ? gitOwnerRepo(source.repo ?? "") : source.label]),
-  );
-}
-
-export function hasUnmanagedSkillLinks(links: SkillLinkAssociation[]): boolean {
-  return links.some((link) => link.state === SkillLinkState.LinkStateUnmanaged);
-}
-
-export function hasCurrentSourceSkillLinks(
-  links: SkillLinkAssociation[],
-  currentSourceId?: string,
-): boolean {
-  return Boolean(
-    currentSourceId && links.some((link) => (link.matchedSourceIds ?? []).includes(currentSourceId)),
-  );
-}
-
-// 展示链接的源路径:按当前来源取后端统一下发的相对路径(与安装面同一套
-// Windows/大小写口径),查不到(非归属来源、未指定)退回绝对路径。
-export function skillLinkSourcePath(
-  link: SkillLinkAssociation,
-  currentSourceId?: string,
-): string {
-  if (!currentSourceId) return link.sourcePath;
-  return (
-    (link.sourceRelatives ?? []).find((relative) => relative.sourceId === currentSourceId)
-      ?.relativePath ?? link.sourcePath
-  );
-}
-
-export function pendingSkillLinkCleanupCount(links: SkillLinkAssociation[]): number {
-  return links.filter((link) => skillLinkStateInfo(link.state).pendingCleanup).length;
 }
 
 // 分发与移除类命令的回执：一句话文案加成败。路径侧按来源、来源侧按路径，

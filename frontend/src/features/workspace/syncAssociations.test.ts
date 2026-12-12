@@ -4,34 +4,16 @@ import {
   SkillLinkState,
   SourceAssociatedSkipReason,
   type SkillDistributionReceipt,
-  type SkillLinkAssociation,
   type SkillSyncItem,
   type SourceSyncConflict,
   type SourceSyncResult,
 } from "./types";
 import {
-  buildSkillLinkSourceLabels,
   distributionReceipt,
-  hasCurrentSourceSkillLinks,
-  hasUnmanagedSkillLinks,
-  pendingSkillLinkCleanupCount,
   settleReceipt,
-  skillLinkSourceLabel,
-  skillLinkSourcePath,
   skillLinkStateInfo,
   syncRemoveReceipt,
 } from "./syncAssociations";
-
-function makeLink(state: SkillLinkAssociation["state"], matchedSourceIds: string[] = []): SkillLinkAssociation {
-  return {
-    skillName: "alpha",
-    destinationPath: "/target/alpha",
-    sourcePath: "/source/alpha",
-    matchedSourceIds,
-    sourceRelatives: [],
-    state,
-  };
-}
 
 function makeResult(removed: SourceSyncResult["removed"] = null): SourceSyncResult {
   return { removed };
@@ -49,82 +31,6 @@ describe("skill link association presentation", () => {
       label: "非受管链接",
       pendingCleanup: false,
     });
-  });
-
-  it("counts only excluded and missing source links as pending cleanup", () => {
-    const links = [
-      makeLink(SkillLinkState.LinkStateLinked),
-      makeLink(SkillLinkState.LinkStateExcluded),
-      makeLink(SkillLinkState.LinkStateSourceMissed),
-      makeLink(SkillLinkState.LinkStateUnmanaged),
-    ];
-
-    expect(pendingSkillLinkCleanupCount(links)).toBe(2);
-  });
-
-  it("keeps every matching source label when source roots overlap", () => {
-    expect(skillLinkSourceLabel(makeLink(SkillLinkState.LinkStateLinked, ["shared", "nested"]))).toBe("shared、nested");
-    expect(skillLinkSourceLabel(makeLink(SkillLinkState.LinkStateLinked, ["shared", "nested"]), "shared")).toBe(
-      "当前来源 · nested",
-    );
-    expect(skillLinkSourceLabel(makeLink(SkillLinkState.LinkStateLinked, ["shared"]), "shared")).toBe("");
-    expect(skillLinkSourceLabel(makeLink(SkillLinkState.LinkStateUnmanaged))).toBe("");
-  });
-
-  it("uses readable owner/repo labels for configured git sources", () => {
-    const sourceLabels = buildSkillLinkSourceLabels([
-      {
-        type: "git",
-        id: "source-a",
-        repo: "https://github.com/acme/skills.git",
-        ref: "main",
-        includeNamePatterns: [],
-        includePathPatterns: [],
-        label: "https://github.com/acme/skills.git · main",
-      },
-      {
-        type: "git",
-        id: "source-b",
-        repo: "git@github.com:other/tools.git",
-        ref: "main",
-        includeNamePatterns: [],
-        includePathPatterns: [],
-        label: "git@github.com:other/tools.git · main",
-      },
-    ]);
-
-    expect(skillLinkSourceLabel(makeLink(SkillLinkState.LinkStateLinked, ["source-a", "source-b"]), "source-a", sourceLabels)).toBe(
-      "当前来源 · other/tools",
-    );
-    expect(skillLinkSourceLabel(makeLink(SkillLinkState.LinkStateLinked, ["source-a", "source-b"]), undefined, sourceLabels)).toBe(
-      "acme/skills、other/tools",
-    );
-  });
-
-  it("detects path-level unmanaged and current-source tags", () => {
-    const links = [
-      makeLink(SkillLinkState.LinkStateUnmanaged),
-      makeLink(SkillLinkState.LinkStateExcluded, ["source-a"]),
-    ];
-
-    expect(hasUnmanagedSkillLinks(links)).toBe(true);
-    expect(hasCurrentSourceSkillLinks(links, "source-a")).toBe(true);
-    expect(hasCurrentSourceSkillLinks(links, "source-b")).toBe(false);
-    expect(hasCurrentSourceSkillLinks(links)).toBe(false);
-  });
-
-  it("takes the current source's relative path from the backend payload", () => {
-    const link: SkillLinkAssociation = {
-      ...makeLink(SkillLinkState.LinkStateLinked, ["source-a", "source-b"]),
-      sourceRelatives: [
-        { sourceId: "source-a", relativePath: "nested/alpha" },
-        { sourceId: "source-b", relativePath: "elsewhere/alpha" },
-      ],
-    };
-    expect(skillLinkSourcePath(link, "source-a")).toBe("nested/alpha");
-    expect(skillLinkSourcePath(link, "source-b")).toBe("elsewhere/alpha");
-    expect(skillLinkSourcePath(link, "source-c")).toBe("/source/alpha");
-    expect(skillLinkSourcePath(link)).toBe("/source/alpha");
   });
 });
 
