@@ -236,8 +236,8 @@ func (s *skillInstall) removeInstalled(targets []*managedPath) ([]installItem, e
 	return removed, nil
 }
 
-// removeAt：单个落点的卸载（同步弹窗逐条清理）：先确认它属于该 target 的
-// 目录，再确认确实是链接；真实目录/文件一律拒绝。
+// removeAt：单个落点的卸载（路径侧逐条移除链接走这里）：先确认它属于该
+// target 的目录，再确认确实是链接；真实目录/文件一律拒绝。
 func (s *skillInstall) removeAt(pathID string, skillDir string, destination string) (installItem, error) {
 	// 只规范化父目录：对链接自身 canonicalize 会把链接解析到目标路径，
 	// 无法再判断它位于哪个 skill_dir 下。
@@ -338,49 +338,6 @@ func (s *skillInstall) sameSkill(normalizedResolved string, sourceDir string) bo
 		normalizedSource = canonical
 	}
 	return normalizedResolved == normalizedSource
-}
-
-// ---------------------------------------------------------------------------
-// 呈现层（同步弹窗的 state/detail 与安装判定共用同一状态机）
-// ---------------------------------------------------------------------------
-
-// destinationSnapshot：落点的对外呈现。state 取值 missing / installed /
-// conflict / error，action 取值 create / replace / unchanged。
-type destinationSnapshot struct {
-	state  string
-	detail string
-	action string
-}
-
-func (st destinationState) snapshot(destination string) destinationSnapshot {
-	switch st.kind {
-	case stateUninstalled:
-		return destinationSnapshot{state: "missing", detail: fmt.Sprintf("尚未安装到 %s", support.DisplayPath(destination)), action: "create"}
-	case stateLinkedHere:
-		return destinationSnapshot{state: "installed", detail: fmt.Sprintf("%s已存在：%s", st.kindLabel, support.DisplayPath(destination)), action: "unchanged"}
-	case stateLinkedOtherSkill:
-		return destinationSnapshot{state: "conflict", detail: fmt.Sprintf("%s指向本来源的其它位置：%s", st.kindLabel, support.DisplayPath(st.resolved)), action: "replace"}
-	case stateLinkedElsewhere:
-		return destinationSnapshot{state: "conflict", detail: fmt.Sprintf("当前链接指向 %s", support.DisplayPath(st.resolved)), action: "replace"}
-	case stateRealDirectory:
-		return destinationSnapshot{state: "conflict", detail: "目标位置已经有真实目录。", action: "replace"}
-	case stateRealFile:
-		return destinationSnapshot{state: "conflict", detail: "目标位置已经有真实文件。", action: "replace"}
-	default:
-		return destinationSnapshot{state: "conflict", detail: fmt.Sprintf("目标路径已存在：%s", support.DisplayPath(destination)), action: "replace"}
-	}
-}
-
-// inspectSkillDestination：UI 只读呈现的 (state, detail)。
-func inspectSkillDestination(sourcePath string, destination string) (string, string) {
-	install := newSkillInstall(sourcePath)
-	state, err := install.classify(sourcePath, destination)
-	if err != nil {
-		// 读不到落点元数据时的兜底呈现（只有 UI 只读路径会遇到）。
-		return "error", fmt.Sprintf("无法读取 %s", support.DisplayPath(destination))
-	}
-	snapshot := state.snapshot(destination)
-	return snapshot.state, snapshot.detail
 }
 
 // conflictOf：只有会阻断同步的落点产出冲突；「没东西」与「已指向本来源」

@@ -8,7 +8,7 @@ import {
   refreshGitSkillSource,
   removeSkillPathEntry,
   removeSourceSync,
-  syncSourceToPaths,
+  updateSourceAssociated,
 } from "../../api";
 import { extractErrorMessage } from "@shared/lib/errors";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
@@ -16,9 +16,9 @@ import DialogShell from "@shared/ui/DialogShell.vue";
 import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import PathStatusRow, { type PathStatus } from "../PathStatusRow.vue";
 import {
+  distributionReceipt,
   settleReceipt,
   skillLinkStateInfo,
-  syncApplyReceipt,
   syncRemoveReceipt,
   type SyncReceipt,
 } from "../../syncAssociations";
@@ -30,7 +30,6 @@ import type {
   SourceAssociatedRemovalPreview,
   SourceAssociatedUpdatePreview,
   SourceSyncConflict,
-  SyncSkillOption,
 } from "../../types";
 import type { WorkspaceStateContext } from "../../composables/useWorkspaceState";
 
@@ -43,7 +42,7 @@ type SourceAssociatedDialogProps = {
 type ApplyReceipt = SyncReceipt & { pathId: string; seq: number };
 
 // 单视图无模式：行 = 已关联路径（双预演并集），动作分三层粒度。
-// - 开始更新：逐路径 sync_source_to_paths（计数/冲突来自 update 预演）
+// - 开始更新：一次 update_source_associated，后端重算预演那份分发计划并落盘
 // - 行移除 / 全部移除：remove_source_sync（目标集来自移除预演的指向判定）
 // - 展开后单技能移除：remove_skill_path_entry（懒加载路径内容）
 // 口径差异见 docs/context/2026-09-06-skills-sync-logic.md §5，不在前端抹平。
@@ -141,9 +140,6 @@ const applicableRows = computed(() =>
   rows.value.filter((row) => !row.skipped && row.counts !== null),
 );
 const skippedRows = computed(() => rows.value.filter((row) => row.skipped));
-const matchedSkills = computed<SyncSkillOption[]>(
-  () => (updatePreview.value?.skills ?? []).filter((skill) => skill.matched),
-);
 const summary = computed(() => ({
   add: applicableRows.value.reduce((sum, row) => sum + row.counts!.add, 0),
   remove: applicableRows.value.reduce((sum, row) => sum + row.counts!.remove, 0),
@@ -348,36 +344,23 @@ async function afterMutate() {
 
 async function handleApply() {
   const source = props.source;
-  const currentPreview = updatePreview.value;
-  if (!source || !currentPreview || busy.value || cancelled.value) return;
+  if (!source || !updatePreview.value || busy.value || cancelled.value) return;
   const targets = applicableRows.value;
   if (targets.length === 0) return;
 
   applying.value = true;
   error.value = null;
   receipts.value = [];
-  const skills = matchedSkills.value;
-  const skillPaths = skills.map((skill) => skill.relativePath);
+  // 只回执这次尝试更新的路径；本来就被跳过的路径已在行里标明原因。
+  const attempted = new Set(targets.map((row) => row.pathId));
   try {
-    for (const row of targets) {
-      const receipt = await settleReceipt(
-        () =>
-          syncSourceToPaths({
-            sourceId: source.id,
-            skillPaths,
-            pathIds: [row.pathId],
-            overwriteExisting: false,
-            sourceRoot: currentPreview.sourceRoot,
-            skills,
-          }),
-        syncApplyReceipt,
-        "更新失败。",
-      );
-      receipts.value.push({ pathId: row.pathId, seq: ++receiptSeq, ...receipt });
-    }
+    const units = await updateSourceAssociated(source.id);
+    receipts.value = (units ?? [])
+      .filter((unit) => attempted.has(unit.pathId))
+      .map((unit) => ({ pathId: unit.pathId, seq: ++receiptSeq, ...distributionReceipt(unit) }));
     await afterMutate();
-  } catch (reloadError) {
-    error.value = extractErrorMessage(reloadError, "更新后刷新状态失败。");
+  } catch (applyError) {
+    error.value = extractErrorMessage(applyError, "更新失败。");
   } finally {
     applying.value = false;
   }

@@ -157,8 +157,8 @@ func RemoveSkillPathEntryInner(
 
 	switch kind {
 	case SkillPathEntryLink:
-		// 链接分支复用旧同步弹窗的同一套归属校验：只删该技能路径目录里的
-		// 链接，真实目录/文件一律拒绝。
+		// 链接分支复用单条链接卸载那一份归属校验，不在删除入口另写一套：只删
+		// 该技能路径目录里的链接，真实目录/文件一律拒绝。
 		return RemovePathSkillLinkInner(store, pathName, destination)
 	case SkillPathEntryExternalSkill:
 		return removeExternalSkillEntry(config, pathName, name, destination)

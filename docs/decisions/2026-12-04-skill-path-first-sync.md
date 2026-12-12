@@ -33,7 +33,7 @@
   - 未装但匹配 → 默认不勾选；
   - `sourceMissing` 不在技能列表里，单独展示；应用该来源时清理，也可行内立即移除。
 - 主「全选」只选已匹配技能；未匹配技能折叠展示，提供独立「全选未匹配」。
-- 跨来源同名技能（含同来源不同相对路径同名）在应用前阻止提交，按大小写不敏感判重。
+- 跨来源同名技能（含同来源不同相对路径同名）在应用前阻止提交，按大小写不敏感判重。（2026-12-12 修订：判重改由后端的分发计划校验，前端不再本地判重与禁用按钮，见 [技能分发的预演与执行收为后端分发计划](2026-12-12-skill-distribution-plan.md) 第 5 节。）
 - 一个「应用更改」按钮，只提交用户实际改动过的来源区块；按来源串行执行，逐来源回执。
 - 预演冲突聚合一次确认；取消则所有来源都不执行，确认后需要覆盖的来源带 `overwriteExisting=true`。
 - 某个来源运行时失败：继续执行剩余来源；失败来源保持 dirty，可单独重试。
@@ -81,6 +81,8 @@
 
 - 路径侧：逐 dirty 来源调用 `preview_source_sync_conflicts`，聚合冲突后逐来源调用 `sync_source_to_paths`（`pathIds` 固定为当前路径）。
 - 来源侧：预演返回 `sourceRoot + skills` 快照；逐路径调用 `sync_source_to_paths`，共享快照，避免重复发现/拉取；移除逐路径调用 `remove_source_sync`。
+
+（2026-12-12 修订：两条入口的应用循环与快照回填取消——预演与执行在后端由同一份分发计划计算，执行只扫本地目录、不拉取，整批一次返回回执。`preview_source_sync_conflicts` 与 `sync_source_to_paths` 删除，新增 `update_source_associated`、`preview_skill_path_changes`、`apply_skill_path_changes`；移除动作不变。见 [技能分发的预演与执行收为后端分发计划](2026-12-12-skill-distribution-plan.md)。上文「保留」与「执行编排」为原始决策，留存追溯。）
 
 ### 6. 明确不做
 

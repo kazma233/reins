@@ -4,6 +4,8 @@
 
 2026-12-04 起，入口从“来源行打开全量同步弹窗”改为双入口：路径侧「管理技能」负责单路径精调，来源侧「更新关联 / 移除关联」负责已关联路径的批量传播与清理。决策见 [路径优先同步](../decisions/2026-12-04-skill-path-first-sync.md)。旧来源优先弹窗已删除。
 
+2026-12-12 起，两条入口的「预演 → 确认 → 执行 → 回执」收为后端的**分发计划**：预演与执行调用同一份计算，执行只扫描本地目录、不拉取，逐单元回执一次返回。决策见 [技能分发的预演与执行收为后端分发计划](../decisions/2026-12-12-skill-distribution-plan.md)。
+
 ## 1. 核心模型
 
 ### 1.1 来源（source）
@@ -74,6 +76,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 - 刷新依次执行 `git fetch origin`、可选 `git checkout <ref>`、`git pull --ff-only`。
 - 刷新记录为 `<cache>/.git/reins-last-fetch`（内容保存 ref，mtime 用于 24 小时判断）。
 - 来源侧「更新关联」与路径侧展开来源一样沿用 24 小时自动刷新策略，界面提供取消拉取；来源侧更新弹窗另提供「强制刷新」按钮绕过间隔，拉取失败则中止。
+- 拉取只发生在读取与预演阶段。两条入口的**执行**只扫描本地目录（git 来源读现有缓存），不 fetch / clone；来源的本地内容不可读时执行报错，不回退成「来源里没有技能」——否则计划会把已装链接全判成净移除。
 
 ## 4. 路径侧：管理技能
 
@@ -93,15 +96,16 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
   - 未装且匹配 → 默认不勾选；
   - `sourceMissing` 不在技能列表里，单独列为待清理；应用该来源时清理，也可行内立即移除。
 - 主「全选已匹配」选择全部匹配技能；未匹配折叠区提供独立「全选未匹配」。
-- 跨来源同名技能（含同来源不同相对路径同名）在应用前阻止提交，按大小写不敏感判重。
+- 跨来源同名技能（含同来源不同相对路径同名）不再在前端判重：点「应用更改」后由后端的分发计划校验（按技能名大小写不敏感），整份拒绝并把同名清单显示在按钮旁；勾选时没有即时提示，改动勾选后提示消失。
 
 ### 4.3 应用
 
-- 一个「应用更改」按钮，只提交用户实际改动过的来源区块（dirty sources）。
-- 对每个 dirty 来源先调用 `preview_source_sync_conflicts`（pathIds 固定为当前路径）；冲突聚合一次确认：
+- 一个「应用更改」按钮，只提交用户实际改动过的来源区块（dirty sources），每个来源带它勾选的相对路径（= 该路径对该来源的期望集合）。
+- 点下去先调一次 `preview_skill_path_changes`：后端对全部 dirty 来源算出分发计划，逐来源给出冲突。冲突聚合一次确认：
   - 取消 → 本次所有来源都不执行；
-  - 确认 → 需要覆盖的来源 `overwriteExisting=true`。
-- 然后按来源串行调用 `sync_source_to_paths`；某个来源失败继续执行剩余来源，逐来源回执。失败来源保持 dirty，可重试。
+  - 确认 → 只有冲突的来源带覆盖。
+- 再调一次 `apply_skill_path_changes`（同一份输入 + 确认覆盖的来源）：后端重算同一份计划落盘，逐来源回执一次返回。失败的来源不中断其余来源；失败来源保持 dirty，可重试。
+- 计划不成立（同名竞争、勾选的技能已不在来源里、相对路径越界等）时预演与执行都整份拒绝，一个链接都不动，后端给出的原因显示在按钮旁。
 - 成功来源的初始勾选重置为当前勾选；随后重读路径内容、路径摘要与工作区状态，弹窗保持打开。
 - 每个来源应用时，后端先清掉该来源在此路径上解析后的旧链接，再按勾选安装；未选中的来源不参与，不会误清其他来源的链接。
 
@@ -114,7 +118,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 ## 5. 来源侧：管理关联（更新 / 移除）
 
-入口：来源行「管理关联」按钮，打开单个弹窗。来源视图携带 `associatedPathCount`（打开弹窗前即可预知关联）：纯本地归属扫描、与弹窗的「已关联」同口径，无关联时入口按钮禁用并以悬浮提示说明，计数未能计算（null，未知）时不禁用；随 workspace state 各处 reload 自动保鲜。**单视图无模式**：每条已关联路径一行，行内提供「移除」（把该来源从这条路径移除）；行可展开，懒加载 `get_skill_path_content` 过滤出本来源的链接，逐技能「移除」走 `remove_skill_path_entry`；底部动作区提供「开始更新」（逐路径 `sync_source_to_paths`）与「全部移除」（逐路径 `remove_source_sync`）。三层移除动作都走确认弹窗，逐路径回执、部分成功。
+入口：来源行「管理关联」按钮，打开单个弹窗。来源视图携带 `associatedPathCount`（打开弹窗前即可预知关联）：纯本地归属扫描、与弹窗的「已关联」同口径，无关联时入口按钮禁用并以悬浮提示说明，计数未能计算（null，未知）时不禁用；随 workspace state 各处 reload 自动保鲜。**单视图无模式**：每条已关联路径一行，行内提供「移除」（把该来源从这条路径移除）；行可展开，懒加载 `get_skill_path_content` 过滤出本来源的链接，逐技能「移除」走 `remove_skill_path_entry`；底部动作区提供「开始更新」（一次 `update_source_associated`）与「全部移除」（逐路径 `remove_source_sync`）。三层移除动作都走确认弹窗，逐路径回执、部分成功。
 
 ### 5.1 已关联路径
 
@@ -124,7 +128,8 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 1. 打开弹窗并行加载双预演：`preview_source_associated_update`（git 来源按 24 小时自动刷新策略按需拉取；「强制刷新」按钮先调 `refresh_git_skill_source` 绕过间隔强制拉取，失败中止）与 `preview_source_associated_removal`（**不做来源发现**，git 来源只解析缓存路径，不校验存在、不拉网）。
 2. 行集 = 双预演 pathId **并集**：新增/净移除/刷新计数、跳过原因与冲突来自 update 预演（新增 = matched 但未装，净移除 = 已装但不在 matched，刷新 = 已装且仍 matched；冲突路径 `skipReason=conflict`、别名路径 `skipReason=alias`）；移除目标集（行内移除、全部移除的确认计数与执行范围）来自移除预演。只在移除预演出现的路径（指进来源但不匹配规则）也要可见，否则「全部移除」会清掉用户看不见的路径。
-3. 「开始更新」对未跳过路径逐个调用 `sync_source_to_paths`，共享 update 预演的 `sourceRoot + skills` 快照；某个路径运行时失败不影响后续路径。冲突路径不提供覆盖重试，用户回到路径侧处理。
+3. 「开始更新」调用一次 `update_source_associated`（只收来源 id）：后端重算与预演同一份分发计划并落盘，逐路径回执一次返回；只扫描本地目录（git 来源读现有缓存），不 fetch / clone。某个路径落盘失败不影响其余路径；冲突与别名路径按规则跳过并在回执里带原因。冲突路径不提供覆盖重试，用户回到路径侧处理。预演与执行之间盘面漂移不设重试：执行时新出现冲突的路径回执为跳过，用户重新发起即可。
+4. 来源内出现两个相对路径不同的同名 matched 技能时，更新与预演整份拒绝并列出同名技能（与路径侧同一套计划校验）；此前只警告并按相对路径顺序后者覆盖前者。
 
 ### 5.3 移除与失效传播
 
@@ -139,8 +144,8 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 ### 5.5 口径差异（有意保留，呈现时不抹平）
 
-- 「来源足迹」判定：update 预演用关联分类（`scanPathSkillLinks`，含 excluded/sourceMissing 状态机）；移除预演用指向判定（`linksIntoSource`）。执行侧统一走 `removeInstalled`（指向判定），差异只在预演统计。
 - 冲突与覆盖语义只属于更新动作；移除不装东西，没有冲突概念，冲突路径行允许移除。
+- 「来源足迹」判定：更新、移除与执行都走安装面的指向判定（`linksIntoSource`），预演与执行同一口径。链接归类（`scanPathSkillLinks` 的 excluded / sourceMissing 状态机）只服务路径侧读模型，不参与分发计划。
 
 ## 6. 编辑和删除来源
 
@@ -163,8 +168,9 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 后端：
 
 - `internal/workspace/skill_paths.go`：路径摘要/内容/单条移除与外部技能识别。
-- `internal/workspace/source_associated.go`：来源更新/移除预演。
-- `internal/workspace/skills.go`：来源发现、技能快照、同步选择、按来源清理。
+- `internal/workspace/source_associated.go`：来源更新的预演与执行、来源移除预演。
+- `internal/workspace/skill_distribution.go`：分发计划（单元、同名竞争校验、执行与回执）。
+- `internal/workspace/skills.go`：来源发现、git cache、按来源清理。
 - `internal/workspace/skill_install.go`：安装面（落点分类、冲突、装/卸）。
 - `internal/workspace/paths.go`：技能路径寻址、别名与 skip 判定。
 - `internal/workspace/service.go`：Wails 命令面。
@@ -173,6 +179,6 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 - `features/workspace/components/panels/SkillsPanel.vue`：路径卡片计数与管理关联入口。
 - `features/workspace/components/dialogs/SkillPathManageDialog.vue`：路径侧管理弹窗。
-- `features/workspace/components/dialogs/SourceAssociatedDialog.vue`：来源侧管理关联弹窗（按规则更新 / 移除全部双模式）。
-- `features/workspace/skillPathManage.ts`：默认勾选、dirty 判定、同名冲突检测。
-- `features/workspace/syncAssociations.ts`：链接状态展示与来源标签。
+- `features/workspace/components/dialogs/SourceAssociatedDialog.vue`：来源侧管理关联弹窗（单视图无模式：「开始更新」与三层移除）。
+- `features/workspace/skillPathManage.ts`：默认勾选、dirty 判定、分发计划入参组装。
+- `features/workspace/syncAssociations.ts`：链接状态展示、来源标签与分发回执文案。

@@ -4,7 +4,6 @@
 package workspace
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -298,92 +297,6 @@ skill_sources:
 	}
 	if _, err := os.Lstat(filepath.Join(pathDir, "alpha")); err != nil {
 		t.Fatalf("链接应完好：%v", err)
-	}
-}
-
-func TestPreviewSourceAssociatedUpdateSkipsConflictsAndAliases(t *testing.T) {
-	root := testsupport.TestDir(t, "source-associated-update")
-	sourceRoot := filepath.Join(root, "source")
-	otherRoot := filepath.Join(root, "other-source")
-	p1Dir := filepath.Join(root, "p1", "skills")
-	p2Dir := filepath.Join(root, "p2", "skills")
-	p3Dir := filepath.Join(root, "p3", "skills")
-	aliasDir := filepath.Join(root, "alias", "skills")
-
-	writeTestSkill(t, sourceRoot, "alpha")
-	writeTestSkill(t, sourceRoot, "beta")
-	writeTestSkill(t, sourceRoot, "gamma")
-	writeTestSkill(t, otherRoot, "delta")
-	if err := os.MkdirAll(p1Dir, 0o777); err != nil {
-		t.Fatalf("mkdir p1: %v", err)
-	}
-	if err := os.MkdirAll(p2Dir, 0o777); err != nil {
-		t.Fatalf("mkdir p2: %v", err)
-	}
-	if err := os.MkdirAll(p3Dir, 0o777); err != nil {
-		t.Fatalf("mkdir p3: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(aliasDir), 0o777); err != nil {
-		t.Fatalf("mkdir alias parent: %v", err)
-	}
-	mustSymlink(t, filepath.Join(sourceRoot, "alpha"), filepath.Join(p1Dir, "alpha"))
-	mustSymlink(t, filepath.Join(sourceRoot, "beta"), filepath.Join(p1Dir, "beta"))
-	mustSymlink(t, filepath.Join(sourceRoot, "alpha"), filepath.Join(p2Dir, "alpha"))
-	writeTestSkill(t, p2Dir, "gamma") // 同名真实目录：gamma 的冲突
-	mustSymlink(t, filepath.Join(otherRoot, "delta"), filepath.Join(p3Dir, "delta"))
-	mustSymlink(t, p1Dir, aliasDir)
-
-	store, _ := newTestStore(t, "source-associated-update-store")
-	writeSkillPathsConfig(t, store, fmt.Sprintf(`skill_paths:
-  p1:
-    dir: %s
-  p2:
-    dir: %s
-  p3:
-    dir: %s
-  alias:
-    dir: %s
-skill_sources:
-  - id: src
-    type: local
-    root_path: %s
-    include_name_patterns: ["alpha", "gamma"]
-  - id: other
-    type: local
-    root_path: %s
-`, p1Dir, p2Dir, p3Dir, aliasDir, sourceRoot, otherRoot))
-
-	preview, err := PreviewSourceAssociatedUpdateInner(context.Background(), store, "src")
-	if err != nil {
-		t.Fatalf("PreviewSourceAssociatedUpdateInner: %v", err)
-	}
-	if len(preview.Skills) != 3 {
-		t.Fatalf("技能快照：%+v", preview.Skills)
-	}
-	if len(preview.Paths) != 3 {
-		t.Fatalf("只应包含关联路径：%+v", preview.Paths)
-	}
-	byID := map[string]SourceAssociatedUpdatePath{}
-	for _, path := range preview.Paths {
-		byID[path.PathID] = path
-	}
-	if _, ok := byID["p3"]; ok {
-		t.Fatalf("未关联路径不应出现：%+v", byID)
-	}
-	p1 := byID["p1"]
-	if p1.SkipReason != "" || p1.AddCount != 1 || p1.RemoveCount != 1 || p1.RefreshCount != 1 {
-		t.Fatalf("p1 预演：%+v", p1)
-	}
-	p2 := byID["p2"]
-	if p2.SkipReason != "conflict" || len(p2.Conflicts) != 1 || p2.Conflicts[0].SkillName != "gamma" {
-		t.Fatalf("p2 冲突预演：%+v", p2)
-	}
-	alias := byID["alias"]
-	if alias.SkipReason != "alias" {
-		t.Fatalf("alias 预演：%+v", alias)
-	}
-	if len(preview.Warnings) == 0 || !strings.Contains(strings.Join(preview.Warnings, "\n"), "alias") {
-		t.Fatalf("别名警告：%+v", preview.Warnings)
 	}
 }
 

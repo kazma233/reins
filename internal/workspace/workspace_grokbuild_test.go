@@ -153,49 +153,63 @@ func TestGrokbuildSkillLinkLifecycle(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	paths := []string{"grokbuild", "codex"}
-	input := SourceSyncInput{
-		SourceID:   "first",
-		SkillPaths: []string{"probe"},
-		PathIDs:    paths,
-	}
-	result, err := SyncSourceToPathsInner(store, input)
-	if err != nil {
-		t.Fatalf("sync: %v", err)
-	}
-	if len(result.Applied) != 2 {
-		t.Fatalf("applied：%d", len(result.Applied))
-	}
-	for _, name := range paths {
-		dest := filepath.Join(config.skillPathByName(name).Dir, "probe")
-		linked, err := readSkillDirLink(dest)
-		if err != nil {
-			t.Fatalf("readSkillDirLink(%s): %v", dest, err)
+	probeOf := func(pathID string, sourceID string) SkillPathChangeInput {
+		return SkillPathChangeInput{
+			PathID:  pathID,
+			Sources: []SkillPathChangeSelection{{SourceID: sourceID, RelativePaths: []string{"probe"}}},
 		}
-		want := linkTarget(t, filepath.Join(root, "source-a", "probe"))
-		if linked == nil || *linked != want {
-			t.Fatalf("%s 链接应指向 source-a：%+v != %s", name, linked, want)
+	}
+	applyProbe := func(sourceID string, overwrite []string) []SkillDistributionReceipt {
+		t.Helper()
+		applied := []SkillDistributionReceipt{}
+		for _, name := range paths {
+			receipts, err := ApplySkillPathChangesInner(store, probeOf(name, sourceID), overwrite)
+			if err != nil {
+				t.Fatalf("apply %s: %v", name, err)
+			}
+			applied = append(applied, receipts...)
+		}
+		return applied
+	}
+	assertProbeLinks := func(source string) {
+		t.Helper()
+		for _, name := range paths {
+			assertSkillLink(t, filepath.Join(config.skillPathByName(name).Dir, "probe"), filepath.Join(root, source, "probe"))
 		}
 	}
 
-	input.SourceID = "second"
-	conflicts, err := PreviewSourceSyncConflictsInner(store, input)
-	if err != nil {
-		t.Fatalf("preview conflicts: %v", err)
+	receipts := applyProbe("first", nil)
+	if len(receipts) != 2 || receipts[0].Status != SkillDistributionApplied || len(receipts[0].Applied) != 1 {
+		t.Fatalf("首次安装应逐路径回执：%+v", receipts)
 	}
-	if len(conflicts) != 2 {
-		t.Fatalf("切换来源后应报两条冲突：%d", len(conflicts))
+	assertProbeLinks("source-a")
+
+	// 切换来源：probe 的位置已被 first 占着，预演逐路径报冲突，不确认覆盖
+	// 就整段不落盘，确认后才换成 second。
+	conflicts := 0
+	for _, name := range paths {
+		preview, err := PreviewSkillPathChangesInner(store, probeOf(name, "second"))
+		if err != nil {
+			t.Fatalf("preview %s: %v", name, err)
+		}
+		conflicts += len(preview.Sources[0].Conflicts)
 	}
-	if _, err := SyncSourceToPathsInner(store, input); err == nil {
-		t.Fatal("不覆盖时同步必须被冲突阻断")
+	if conflicts != 2 {
+		t.Fatalf("切换来源后应逐路径报冲突：%d", conflicts)
 	}
-	input.OverwriteExisting = true
-	result, err = SyncSourceToPathsInner(store, input)
-	if err != nil {
-		t.Fatalf("overwrite sync: %v", err)
+	for _, receipt := range applyProbe("second", nil) {
+		if receipt.Status != SkillDistributionFailed {
+			t.Fatalf("不覆盖时必须被冲突阻断：%+v", receipt)
+		}
 	}
-	if len(result.Applied) != 2 {
-		t.Fatalf("覆盖同步 applied：%d", len(result.Applied))
+	assertProbeLinks("source-a")
+	for _, receipt := range applyProbe("second", []string{"second"}) {
+		if receipt.Status != SkillDistributionApplied || len(receipt.Applied) != 1 {
+			t.Fatalf("覆盖后应逐路径写入：%+v", receipt)
+		}
 	}
+	assertProbeLinks("source-b")
+
 	removeResult, err := RemoveSourceSyncInner(store, "second", paths)
 	if err != nil {
 		t.Fatalf("remove sync: %v", err)
@@ -204,8 +218,7 @@ func TestGrokbuildSkillLinkLifecycle(t *testing.T) {
 		t.Fatalf("removed：%d", len(removeResult.Removed))
 	}
 	for _, name := range paths {
-		dest := filepath.Join(config.skillPathByName(name).Dir, "probe")
-		assertLinkMissing(t, dest)
+		assertLinkMissing(t, filepath.Join(config.skillPathByName(name).Dir, "probe"))
 	}
 	if _, err := os.Stat(filepath.Join(root, "source-a", "probe", "SKILL.md")); err != nil {
 		t.Fatalf("source-a 内容应完好：%v", err)

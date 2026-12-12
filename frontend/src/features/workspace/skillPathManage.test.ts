@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SkillLinkState, type SkillLinkAssociation, type SkillSourceConfigView, type SyncSkillOption } from "./types";
 import {
-  collectDuplicateSkillNames,
+  buildSkillPathChangeInput,
   groupSelectionState,
   initialCheckedForSource,
   isSectionDirty,
@@ -58,7 +58,6 @@ function makeSection(
     loading: false,
     expanded: true,
     error: null,
-    sourceRoot: `/sources/${sourceId}`,
     skills,
     initialChecked: new Set(initialChecked),
     checked: new Set(checked),
@@ -93,7 +92,6 @@ describe("skill path management selection", () => {
       sourceRelatives: [{ sourceId: "src", relativePath: "a/same" }],
     };
     expect(initialCheckedForSource(skills, [installed], "src", ["src"])).toEqual(new Set(["a/same"]));
-    expect(collectDuplicateSkillNames([makeSection("src", skills, ["a/same"])])).toHaveLength(0);
   });
 
   it("detects dirty sections and toggles without mutating the input set", () => {
@@ -103,6 +101,21 @@ describe("skill path management selection", () => {
     section.checked = checked;
     expect(isSectionDirty(section)).toBe(true);
     expect(section.initialChecked.has("beta")).toBe(false);
+  });
+
+  it("builds the distribution plan input from the checked relative paths", () => {
+    const sections = [
+      makeSection("a", [makeSkill("alpha"), makeSkill("beta")], ["beta"]),
+      makeSection("b", [makeSkill("gamma")], []),
+    ];
+    expect(buildSkillPathChangeInput("codex", sections)).toEqual({
+      pathId: "codex",
+      sources: [
+        { sourceId: "a", relativePaths: ["beta"] },
+        // 一个都不勾也是一条单元：该来源收敛到空集合，应用即移除它的链接。
+        { sourceId: "b", relativePaths: [] },
+      ],
+    });
   });
 
   it("derives the select-all checkbox state from the visible group", () => {
@@ -140,29 +153,6 @@ describe("skill path management selection", () => {
       new Set(["beta"]),
     );
     expect(toggleGroupChecked(new Set(["beta"]), unmatched)).toEqual(new Set());
-  });
-
-  it("blocks duplicate target names across sources and inside one source", () => {
-    const crossSource = [
-      makeSection("a", [makeSkill("same")], ["same"]),
-      makeSection("b", [makeSkill("same")], ["same"]),
-    ];
-    expect(collectDuplicateSkillNames(crossSource)).toHaveLength(1);
-
-    const sameSource = [
-      makeSection(
-        "a",
-        [
-          { name: "same", relativePath: "nested/one/same", matched: true },
-          { name: "same", relativePath: "nested/two/same", matched: true },
-        ],
-        ["nested/one/same", "nested/two/same"],
-      ),
-    ];
-    expect(collectDuplicateSkillNames(sameSource)).toHaveLength(1);
-
-    const unique = [makeSection("a", [makeSkill("alpha")], ["alpha"])];
-    expect(collectDuplicateSkillNames(unique)).toHaveLength(0);
   });
 
   it("matches name, relative path and description case-insensitively", () => {

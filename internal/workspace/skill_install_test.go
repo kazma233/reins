@@ -6,6 +6,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"reins/internal/support"
@@ -232,6 +233,59 @@ func TestSkillInstallLinkToOtherSkillOfSameSourceIsConflictAndRemoved(t *testing
 	}
 	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
 		t.Fatalf("链接应已删除：%v", err)
+	}
+}
+
+// 落点上的链接指不进本来源（别的来源的技能、无关的空目录都一样）：预演报
+// 冲突并指出它当前指向哪里。它不是「已安装」，不能静默跳过。
+func TestSkillInstallLinkOutsideSourceIsReportedAsConflict(t *testing.T) {
+	outside := []struct {
+		name  string
+		setup func(t *testing.T, root string) string
+	}{
+		{"别的来源的技能", func(t *testing.T, root string) string {
+			t.Helper()
+			return writeTestSkill(t, filepath.Join(root, "other-source"), "alpha")
+		}},
+		{"无关的空目录", func(t *testing.T, root string) string {
+			t.Helper()
+			dir := filepath.Join(root, "empty")
+			if err := os.MkdirAll(dir, 0o777); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			return dir
+		}},
+	}
+	for _, target := range outside {
+		t.Run(target.name, func(t *testing.T) {
+			root := testsupport.TestDir(t, "install-outside-source")
+			sourceRoot := filepath.Join(root, "source")
+			writeTestSkill(t, sourceRoot, "alpha")
+			pathDir := filepath.Join(root, "target", "skills")
+			if err := os.MkdirAll(pathDir, 0o777); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			if err := createDirectorySymlink(target.setup(t, root), filepath.Join(pathDir, "alpha")); err != nil {
+				t.Fatalf("symlink: %v", err)
+			}
+			config := testConfigWith(testSkillPath("codex", pathDir))
+			paths, err := resolveIDs(config, []string{"codex"})
+			if err != nil {
+				t.Fatalf("resolveIDs: %v", err)
+			}
+
+			conflicts, err := newSkillInstall(sourceRoot).conflicts(
+				[]*managedPath{&paths[0]}, []selectedSkill{{name: "alpha", relativePath: "alpha"}})
+			if err != nil {
+				t.Fatalf("conflicts: %v", err)
+			}
+			if len(conflicts) != 1 || conflicts[0].pathID != "codex" || conflicts[0].skillName != "alpha" {
+				t.Fatalf("指向本来源之外的链接应产出一条冲突：%+v", conflicts)
+			}
+			if !strings.Contains(conflicts[0].detail, "当前指向") {
+				t.Fatalf("冲突应说明链接当前指向哪里：%+v", conflicts[0])
+			}
+		})
 	}
 }
 

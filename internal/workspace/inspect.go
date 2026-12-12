@@ -35,7 +35,7 @@ func inspectAppStateDocument(rawContent string, configPath string, env *support.
 		return nil, err
 	}
 
-	// 落点归属只查一次：技能路径巡检与同步弹窗候选都从这张表取。
+	// 落点归属只查一次：技能路径巡检与「管理技能」弹窗的路径内容都从这张表取。
 	links, err := config.skillDirLinks()
 	if err != nil {
 		return nil, err

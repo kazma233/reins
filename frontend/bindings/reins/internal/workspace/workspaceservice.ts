@@ -16,6 +16,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ApplySkillPathChanges：apply_skill_path_changes。路径侧「管理技能」应用
+ * 更改的执行，一次返回逐来源回执；overwriteSourceIDs 是用户在聚合确认里
+ * 同意覆盖的来源。
+ */
+export function ApplySkillPathChanges(input: $models.SkillPathChangeInput, overwriteSourceIDs: string[] | null): $CancellablePromise<$models.SkillDistributionReceipt[] | null> {
+    return $Call.ByID(2820518997, input, overwriteSourceIDs);
+}
+
+/**
  * CancelSkillSourceFetch 对齐 cancel_skill_source_fetch：无在途拉取时是
  * 空操作，无返回值（Wails 侧 CancellablePromise<void>）。
  */
@@ -193,6 +202,14 @@ export function PreviewMcpSync(input: $models.McpSyncInput): $CancellablePromise
 }
 
 /**
+ * PreviewSkillPathChanges：preview_skill_path_changes。路径侧「管理技能」
+ * 应用更改前的预演，逐来源给出冲突，供前端一次性聚合确认。
+ */
+export function PreviewSkillPathChanges(input: $models.SkillPathChangeInput): $CancellablePromise<$models.SkillPathChangePreview | null> {
+    return $Call.ByID(1831408393, input);
+}
+
+/**
  * PreviewSourceAssociatedRemoval：来源侧「从已关联路径移除」只读预演。
  */
 export function PreviewSourceAssociatedRemoval(sourceID: string): $CancellablePromise<$models.SourceAssociatedRemovalPreview | null> {
@@ -205,13 +222,6 @@ export function PreviewSourceAssociatedRemoval(sourceID: string): $CancellablePr
  */
 export function PreviewSourceAssociatedUpdate(sourceID: string): $CancellablePromise<$models.SourceAssociatedUpdatePreview | null> {
     return $Call.ByID(1412860728, sourceID);
-}
-
-/**
- * PreviewSourceSyncConflicts 对齐 preview_source_sync_conflicts。
- */
-export function PreviewSourceSyncConflicts(input: $models.SourceSyncInput): $CancellablePromise<$models.SourceSyncConflict[] | null> {
-    return $Call.ByID(2463638975, input);
 }
 
 /**
@@ -280,13 +290,6 @@ export function SyncMcpsToPaths(input: $models.McpSyncInput): $CancellablePromis
 }
 
 /**
- * SyncSourceToPaths 对齐 sync_source_to_paths。
- */
-export function SyncSourceToPaths(input: $models.SourceSyncInput): $CancellablePromise<$models.SourceSyncResult | null> {
-    return $Call.ByID(2448235231, input);
-}
-
-/**
  * UpdateMcpPath 对齐 update_mcp_path：config_type 保留存量值（客户端不传）。
  */
 export function UpdateMcpPath(currentName: string, name: string, configPath: string, configPrefix: string): $CancellablePromise<$models.WorkspacePathMutationResult | null> {
@@ -305,6 +308,15 @@ export function UpdateSkillPath(currentName: string, name: string, dir: string):
  */
 export function UpdateSkillSource(input: $models.SkillSourceMutationInput): $CancellablePromise<$models.WorkspaceState | null> {
     return $Call.ByID(105592293, input);
+}
+
+/**
+ * UpdateSourceAssociated：update_source_associated。来源侧「更新已关联路径」
+ * 的执行，一次返回逐路径回执。只扫描本地目录、不拉取，所以不登记取消槽
+ * （2026-12-12 新增，见决策记录 2026-12-12-skill-distribution-plan.md）。
+ */
+export function UpdateSourceAssociated(sourceID: string): $CancellablePromise<$models.SkillDistributionReceipt[] | null> {
+    return $Call.ByID(135801064, sourceID);
 }
 
 /**

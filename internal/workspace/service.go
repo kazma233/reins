@@ -314,14 +314,24 @@ func (s *WorkspaceService) GetSyncSkillOptions(sourceID string) (*SyncSkillOptio
 	return BuildSyncSkillOptions(ctx, s.store, sourceID)
 }
 
-// SyncSourceToPaths 对齐 sync_source_to_paths。
-func (s *WorkspaceService) SyncSourceToPaths(input SourceSyncInput) (*SourceSyncResult, error) {
-	return SyncSourceToPathsInner(s.store, input)
+// UpdateSourceAssociated：update_source_associated。来源侧「更新已关联路径」
+// 的执行，一次返回逐路径回执。只扫描本地目录、不拉取，所以不登记取消槽
+// （2026-12-12 新增，见决策记录 2026-12-12-skill-distribution-plan.md）。
+func (s *WorkspaceService) UpdateSourceAssociated(sourceID string) ([]SkillDistributionReceipt, error) {
+	return UpdateSourceAssociatedInner(s.store, sourceID)
 }
 
-// PreviewSourceSyncConflicts 对齐 preview_source_sync_conflicts。
-func (s *WorkspaceService) PreviewSourceSyncConflicts(input SourceSyncInput) ([]SourceSyncConflict, error) {
-	return PreviewSourceSyncConflictsInner(s.store, input)
+// PreviewSkillPathChanges：preview_skill_path_changes。路径侧「管理技能」
+// 应用更改前的预演，逐来源给出冲突，供前端一次性聚合确认。
+func (s *WorkspaceService) PreviewSkillPathChanges(input SkillPathChangeInput) (*SkillPathChangePreview, error) {
+	return PreviewSkillPathChangesInner(s.store, input)
+}
+
+// ApplySkillPathChanges：apply_skill_path_changes。路径侧「管理技能」应用
+// 更改的执行，一次返回逐来源回执；overwriteSourceIDs 是用户在聚合确认里
+// 同意覆盖的来源。
+func (s *WorkspaceService) ApplySkillPathChanges(input SkillPathChangeInput, overwriteSourceIDs []string) ([]SkillDistributionReceipt, error) {
+	return ApplySkillPathChangesInner(s.store, input, overwriteSourceIDs)
 }
 
 // RemoveSourceSync 对齐 remove_source_sync。

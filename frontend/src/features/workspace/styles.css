@@ -793,7 +793,7 @@
   cursor: default;
 }
 
-/* --- 同步弹窗的分组与链接状态（路径侧/来源侧共用） --- */
+/* --- 技能分发弹窗的分组与链接状态（「管理技能」/「管理关联」共用） --- */
 
 .manager-sync-target-groups {
   display: flex;

@@ -1,6 +1,8 @@
 import { extractErrorMessage } from "@shared/lib/errors";
 import {
+  SkillDistributionStatus,
   SkillLinkState,
+  type SkillDistributionReceipt,
   type SkillLinkAssociation,
   type SkillSourceConfigView,
   type SourceSyncResult,
@@ -93,21 +95,28 @@ export function pendingSkillLinkCleanupCount(links: SkillLinkAssociation[]): num
   return links.filter((link) => skillLinkStateInfo(link.state).pendingCleanup).length;
 }
 
-// 同步类命令的回执：一句话文案加成败。路径侧按来源、来源侧按路径逐条执行，
-// 回执形态相同，文案只在这里拼一次。
+// 分发与移除类命令的回执：一句话文案加成败。路径侧按来源、来源侧按路径，
+// 回执形态相同，文案只在这里拼。
 export type SyncReceipt = {
   text: string;
   failed: boolean;
 };
 
-// 命令自带 warnings 说明部分落点没按预期处理，按失败呈现而不是报成功。
-export function syncApplyReceipt(result: SourceSyncResult): SyncReceipt {
-  const warnings = result.warnings ?? [];
-  if (warnings.length > 0) return { text: warnings.join("；"), failed: true };
-  return {
-    text: `移除 ${(result.removed ?? []).length} 个旧链接，写入/刷新 ${(result.applied ?? []).length} 个链接。`,
-    failed: false,
-  };
+// 分发计划的单元回执：applied 是成功；skipped / failed 都是「没执行成」，按
+// 失败呈现，原因取后端那一句，冲突明细跟在后面。
+export function distributionReceipt(receipt: SkillDistributionReceipt): SyncReceipt {
+  if (receipt.status === SkillDistributionStatus.SkillDistributionApplied) {
+    return {
+      text: `移除 ${(receipt.removed ?? []).length} 个旧链接，写入/刷新 ${(receipt.applied ?? []).length} 个链接。`,
+      failed: false,
+    };
+  }
+  const conflicts = (receipt.conflicts ?? []).map(
+    (conflict) => `${conflict.skillName}（${conflict.detail}）`,
+  );
+  const text =
+    conflicts.length > 0 ? `${receipt.reason}冲突：${conflicts.join("、")}。` : receipt.reason;
+  return { text, failed: true };
 }
 
 export function syncRemoveReceipt(result: SourceSyncResult): SyncReceipt {

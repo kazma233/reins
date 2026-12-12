@@ -11,12 +11,13 @@ import type {
   SkillPathContent,
   SkillPathOverview,
   SkillPathEntryKind,
+  SkillDistributionReceipt,
+  SkillPathChangeInput,
+  SkillPathChangePreview,
   SyncSkillOptionsResult,
   SkillSyncItem,
   SourceAssociatedRemovalPreview,
   SourceAssociatedUpdatePreview,
-  SourceSyncInput,
-  SourceSyncConflict,
   SourceSyncResult,
   SkillSourceRefreshResult,
   McpPathCleanupPreview,
@@ -314,6 +315,12 @@ export function previewSourceAssociatedUpdate(
   return bindingsCall(WorkspaceService.PreviewSourceAssociatedUpdate(sourceId));
 }
 
+export function updateSourceAssociated(
+  sourceId: string
+): Promise<SkillDistributionReceipt[]> {
+  return bindingsCall(WorkspaceService.UpdateSourceAssociated(sourceId));
+}
+
 export function previewSourceAssociatedRemoval(
   sourceId: string
 ): Promise<SourceAssociatedRemovalPreview> {
@@ -324,16 +331,17 @@ export function getSyncSkillOptions(sourceId: string): Promise<SyncSkillOptionsR
   return bindingsCall(WorkspaceService.GetSyncSkillOptions(sourceId));
 }
 
-export function syncSourceToPaths(
-  input: SourceSyncInput
-): Promise<SourceSyncResult> {
-  return bindingsCall(WorkspaceService.SyncSourceToPaths(input));
+export function previewSkillPathChanges(
+  input: SkillPathChangeInput
+): Promise<SkillPathChangePreview> {
+  return bindingsCall(WorkspaceService.PreviewSkillPathChanges(input));
 }
 
-export function previewSourceSyncConflicts(
-  input: SourceSyncInput
-): Promise<SourceSyncConflict[]> {
-  return bindingsCall(WorkspaceService.PreviewSourceSyncConflicts(input));
+export function applySkillPathChanges(
+  input: SkillPathChangeInput,
+  overwriteSourceIds: string[]
+): Promise<SkillDistributionReceipt[]> {
+  return bindingsCall(WorkspaceService.ApplySkillPathChanges(input, overwriteSourceIds));
 }
 
 export function removeSourceSync(

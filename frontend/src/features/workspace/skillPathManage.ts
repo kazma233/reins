@@ -1,6 +1,7 @@
 import {
   SkillLinkState,
   type SkillLinkAssociation,
+  type SkillPathChangeInput,
   type SkillSourceConfigView,
   type SyncSkillOption,
 } from "./types";
@@ -12,15 +13,9 @@ export type ManagedSourceSection = {
   loading: boolean;
   expanded: boolean;
   error: string | null;
-  sourceRoot: string;
   skills: SyncSkillOption[];
   initialChecked: Set<string>;
   checked: Set<string>;
-};
-
-export type DuplicateSkillName = {
-  name: string;
-  entries: Array<{ sourceId: string; sourceLabel: string }>;
 };
 
 // 一条链接可能同时匹配多个来源根（来源目录重叠）。展示层只把它算给顺序
@@ -97,6 +92,23 @@ export function isSectionDirty(section: ManagedSourceSection): boolean {
   return section.loaded && !setEquals(section.initialChecked, section.checked);
 }
 
+// 路径侧分发计划的入参：每个来源带它在区块里勾选的相对路径（期望集合）。
+// 计划本身由后端算，预演与执行收同一份输入。
+export function buildSkillPathChangeInput(
+  pathId: string,
+  sections: readonly ManagedSourceSection[],
+): SkillPathChangeInput {
+  return {
+    pathId,
+    sources: sections.map((section) => ({
+      sourceId: section.sourceId,
+      relativePaths: section.skills
+        .filter((skill) => section.checked.has(skill.relativePath))
+        .map((skill) => skill.relativePath),
+    })),
+  };
+}
+
 export function toggleChecked(checked: ReadonlySet<string>, relativePath: string): Set<string> {
   const next = new Set(checked);
   if (next.has(relativePath)) next.delete(relativePath);
@@ -148,50 +160,6 @@ export function matchesSkillQuery(skill: SyncSkillOption, query: string): boolea
     skill.relativePath.toLocaleLowerCase().includes(normalized) ||
     (skill.description ?? "").toLocaleLowerCase().includes(normalized)
   );
-}
-
-// 跨来源同名（含同来源内不同相对路径同名）会竞争同一个落点。按目标文件
-// 系统口径做大小写不敏感判重，阻止提交。
-export function collectDuplicateSkillNames(
-  sections: readonly ManagedSourceSection[],
-): DuplicateSkillName[] {
-  const byName = new Map<string, DuplicateSkillName>();
-  for (const section of sections) {
-    if (!section.loaded) continue;
-    for (const skill of section.skills) {
-      if (!section.checked.has(skill.relativePath)) continue;
-      const key = skill.name.toLocaleLowerCase();
-      const existing = byName.get(key);
-      if (existing) {
-        if (!existing.entries.some((entry) => entry.sourceId === section.sourceId)) {
-          existing.entries.push({
-            sourceId: section.sourceId,
-            sourceLabel: section.source.label,
-          });
-        }
-        continue;
-      }
-      byName.set(key, {
-        name: skill.name,
-        entries: [{ sourceId: section.sourceId, sourceLabel: section.source.label }],
-      });
-    }
-  }
-  // 同来源内两个相对路径同名时，entries 只有一条，但 checked 里确实有两个
-  // 落点；单独补一张计数表，避免漏报。
-  const counts = new Map<string, number>();
-  for (const section of sections) {
-    if (!section.loaded) continue;
-    for (const skill of section.skills) {
-      if (!section.checked.has(skill.relativePath)) continue;
-      const key = skill.name.toLocaleLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  return Array.from(byName.values()).filter((entry) => {
-    const key = entry.name.toLocaleLowerCase();
-    return (counts.get(key) ?? 0) > 1;
-  });
 }
 
 // 展开了却还没读到技能的来源里，排在最前面的那个接着加载：展开即读取，但同一

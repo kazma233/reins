@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import {
+  applySkillPathChanges,
   cancelSkillSourceFetch,
   getSkillPathContent,
   getSyncSkillOptions,
-  previewSourceSyncConflicts,
+  previewSkillPathChanges,
   removeSkillPathEntry,
-  syncSourceToPaths,
 } from "../../api";
 import { extractErrorMessage } from "@shared/lib/errors";
 import AppInfoTip from "@shared/ui/AppInfoTip.vue";
@@ -18,13 +18,12 @@ import PathStatusRow from "../PathStatusRow.vue";
 import SelectAllCheckbox from "../SelectAllCheckbox.vue";
 import SkillOptionRow from "../SkillOptionRow.vue";
 import {
-  settleReceipt,
+  distributionReceipt,
   skillLinkStateInfo,
-  syncApplyReceipt,
   type SyncReceipt,
 } from "../../syncAssociations";
 import {
-  collectDuplicateSkillNames,
+  buildSkillPathChangeInput,
   groupSelectionState,
   initialCheckedForSource,
   isSectionDirty,
@@ -37,10 +36,12 @@ import {
   type ManagedSourceSection,
 } from "../../skillPathManage";
 import {
+  SkillDistributionStatus,
   SkillLinkState,
   SkillPathEntryKind,
   type ExternalSkillView,
   type SkillLinkAssociation,
+  type SkillPathChangeInput,
   type SkillPathContent,
   type SkillSourceConfigView,
   type SourceSyncConflict,
@@ -54,14 +55,6 @@ type SkillPathManageDialogProps = {
   sources: SkillSourceConfigView[];
   workspace: WorkspaceStateContext;
   runningAction: boolean;
-};
-
-type PendingApply = {
-  sourceId: string;
-  sourceLabel: string;
-  sourceRoot: string;
-  skillPaths: string[];
-  skills: SyncSkillOption[];
 };
 
 type ConflictEntry = {
@@ -134,11 +127,11 @@ const removalPrompt = computed(() => {
 
 const conflictDialog = reactive<{
   open: boolean;
-  pending: PendingApply[];
+  pending: SkillPathChangeInput | null;
   conflicts: ConflictEntry[];
 }>({
   open: false,
-  pending: [],
+  pending: null,
   conflicts: [],
 });
 
@@ -177,7 +170,6 @@ const dirtySections = computed(() => sections.value.filter((section) => sectionN
 // 成功的来源其结果已由区块状态表达（状态点、已关联 N 项、未应用改动徽标），
 // 回执只保留失败项：没有错误就无需特意说明。
 const failedReceipts = computed(() => receipts.value.filter((receipt) => receipt.failed));
-const duplicates = computed(() => collectDuplicateSkillNames(sections.value));
 const sectionLoading = computed(() => sections.value.some((section) => section.loading));
 const busy = computed(
   () =>
@@ -189,9 +181,7 @@ const busy = computed(
     props.runningAction ||
     sectionLoading.value,
 );
-const canApply = computed(
-  () => !busy.value && !readOnly.value && dirtySections.value.length > 0 && duplicates.value.length === 0,
-);
+const canApply = computed(() => !busy.value && !readOnly.value && dirtySections.value.length > 0);
 
 function createSection(source: SkillSourceConfigView): ManagedSourceSection {
   return {
@@ -201,7 +191,6 @@ function createSection(source: SkillSourceConfigView): ManagedSourceSection {
     loading: false,
     expanded: false,
     error: null,
-    sourceRoot: "",
     skills: [],
     initialChecked: new Set(),
     checked: new Set(),
@@ -357,7 +346,6 @@ async function loadSource(source: SkillSourceConfigView) {
     const result = await getSyncSkillOptions(source.id);
     const skills = result.skills ?? [];
     const initial = initialCheckedForSource(skills, allLinks.value, source.id, sourceOrder.value);
-    section.sourceRoot = result.sourceRoot;
     section.skills = skills;
     section.initialChecked = initial;
     section.checked = new Set(initial);
@@ -466,48 +454,28 @@ async function confirmRemoval() {
   }
 }
 
-function buildPending(section: ManagedSourceSection): PendingApply {
-  const skills = section.skills.filter((skill) => section.checked.has(skill.relativePath));
-  return {
-    sourceId: section.sourceId,
-    sourceLabel: section.source.label,
-    sourceRoot: section.sourceRoot,
-    skillPaths: skills.map((skill) => skill.relativePath),
-    skills,
-  };
+function sourceLabelOf(sourceId: string): string {
+  return sections.value.find((section) => section.sourceId === sourceId)?.source.label ?? sourceId;
 }
 
-function buildInput(pending: PendingApply, overwrite: boolean) {
-  return {
-    sourceId: pending.sourceId,
-    skillPaths: pending.skillPaths,
-    pathIds: props.pathName ? [props.pathName] : [],
-    overwriteExisting: overwrite,
-    sourceRoot: pending.sourceRoot,
-    skills: pending.skills,
-  };
-}
-
-async function executeApply(pending: PendingApply[], overwriteSourceIds: Set<string>) {
-  const pathName = props.pathName;
-  if (!pathName) return;
+async function executeApply(input: SkillPathChangeInput, overwriteSourceIds: string[]) {
   applying.value = true;
   applyError.value = null;
   receipts.value = [];
   try {
-    for (const item of pending) {
-      const receipt = await settleReceipt(
-        () => syncSourceToPaths(buildInput(item, overwriteSourceIds.has(item.sourceId))),
-        syncApplyReceipt,
-        "同步失败。",
-      );
-      receipts.value.push({ sourceId: item.sourceId, sourceLabel: item.sourceLabel, ...receipt });
-      // 失败的来源保持 dirty，用户可以单独重试。
-      if (receipt.failed) continue;
-      const section = sections.value.find((candidate) => candidate.sourceId === item.sourceId);
-      if (section) {
-        section.initialChecked = new Set(section.checked);
-      }
+    const units = await applySkillPathChanges(input, overwriteSourceIds);
+    const applied = new Set<string>();
+    receipts.value = (units ?? []).map((unit) => {
+      if (unit.status === SkillDistributionStatus.SkillDistributionApplied) applied.add(unit.sourceId);
+      return {
+        sourceId: unit.sourceId,
+        sourceLabel: sourceLabelOf(unit.sourceId),
+        ...distributionReceipt(unit),
+      };
+    });
+    // 失败的来源保持 dirty，用户可以单独重试。
+    for (const section of sections.value) {
+      if (applied.has(section.sourceId)) section.initialChecked = new Set(section.checked);
     }
     await loadContent();
     await props.workspace.reloadWorkspaceState({ background: true });
@@ -519,32 +487,34 @@ async function executeApply(pending: PendingApply[], overwriteSourceIds: Set<str
 }
 
 async function handleApply() {
-  if (!canApply.value) return;
-  const pending = dirtySections.value.map(buildPending);
+  if (!canApply.value || !props.pathName) return;
+  // 只提交用户实际改动过的来源区块；预演与执行收同一份输入。
+  const input = buildSkillPathChangeInput(props.pathName, dirtySections.value);
   applying.value = true;
   applyError.value = null;
   removalMessage.value = null;
   receipts.value = [];
   try {
+    const preview = await previewSkillPathChanges(input);
     const conflicts: ConflictEntry[] = [];
-    for (const item of pending) {
-      const preview = await previewSourceSyncConflicts(buildInput(item, false));
-      for (const conflict of preview ?? []) {
+    for (const unit of preview?.sources ?? []) {
+      for (const conflict of unit.conflicts ?? []) {
         conflicts.push({
-          sourceId: item.sourceId,
-          sourceLabel: item.sourceLabel,
+          sourceId: unit.sourceId,
+          sourceLabel: sourceLabelOf(unit.sourceId),
           conflict,
         });
       }
     }
     if (conflicts.length > 0) {
-      conflictDialog.pending = pending;
+      conflictDialog.pending = input;
       conflictDialog.conflicts = conflicts;
       conflictDialog.open = true;
       return;
     }
-    await executeApply(pending, new Set());
+    await executeApply(input, []);
   } catch (error) {
+    // 计划被整份拒绝时（如同名竞争），后端给出的原因直接显示在按钮旁。
     applyError.value = extractErrorMessage(error, "同步预演失败。");
   } finally {
     applying.value = false;
@@ -552,19 +522,26 @@ async function handleApply() {
 }
 
 async function confirmConflicts() {
-  const pending = conflictDialog.pending;
-  const overwrite = new Set(conflictDialog.conflicts.map((entry) => entry.sourceId));
-  conflictDialog.open = false;
-  conflictDialog.pending = [];
-  conflictDialog.conflicts = [];
-  await executeApply(pending, overwrite);
+  const input = conflictDialog.pending;
+  const overwrite = [...new Set(conflictDialog.conflicts.map((entry) => entry.sourceId))];
+  closeConflictDialog();
+  if (input) await executeApply(input, overwrite);
 }
 
 function closeConflictDialog() {
   conflictDialog.open = false;
-  conflictDialog.pending = [];
+  conflictDialog.pending = null;
   conflictDialog.conflicts = [];
 }
+
+// 上一次「应用」的报错（如同名竞争）说的是当时的勾选：勾选一变就不再成立。
+watch(
+  () =>
+    sections.value.map((section) => `${section.sourceId}:${[...section.checked].sort().join(",")}`).join("|"),
+  () => {
+    applyError.value = null;
+  },
+);
 
 // 搜索时把命中的来源展开；未加载的来源仍需要用户点开才会发现技能。
 watch(skillSearch, (value) => {
@@ -614,11 +591,6 @@ watch(
         class="manager-sync-result manager-sync-result--failed"
         role="status"
       >{{ applyError }}</span>
-      <span
-        v-else-if="duplicates.length > 0"
-        class="manager-sync-result manager-sync-result--failed"
-        role="status"
-      >同名技能冲突：{{ duplicates.map((item) => item.name).join("、") }}</span>
       <span
         v-else-if="dirtySections.length > 0"
         class="manager-skill-path-dialog__dirty"

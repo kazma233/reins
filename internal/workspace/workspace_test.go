@@ -120,7 +120,7 @@ func assertLinkMissing(t *testing.T, path string) {
 }
 
 // ---------------------------------------------------------------------------
-// 同步弹窗的路径候选与链接归类
+// 路径摘要/内容的扫描与链接归类
 // ---------------------------------------------------------------------------
 
 func TestSkillPathScanReportAllLinkStates(t *testing.T) {
@@ -426,66 +426,8 @@ func TestReadDirectoryLinkTargetKeepsMissingSymlinkTargetOnUnix(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 安装面（UI 只读呈现与链接清理）
+// 安装面（链接检测与清理）
 // ---------------------------------------------------------------------------
-
-func TestInspectSkillDestinationTreatsSymlinkToAnotherSkillDirAsConflict(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows 的目录链接是 junction，语义由 junction 用例覆盖")
-	}
-	root := testsupport.TestDir(t, "inspect-symlink")
-	source := filepath.Join(root, "source")
-	claudeDir := filepath.Join(root, "claude", "skills", "alpha")
-	codexDestination := filepath.Join(root, "codex", "skills", "alpha")
-
-	if err := os.MkdirAll(source, 0o777); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("alpha"), 0o666); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.MkdirAll(claudeDir, 0o777); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeDir, "SKILL.md"), []byte("alpha"), 0o666); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(codexDestination), 0o777); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	mustSymlink(t, claudeDir, codexDestination)
-
-	state, _ := inspectSkillDestination(source, codexDestination)
-	if state != "conflict" {
-		t.Fatalf("软链接指向另一份同名 skill（来自不同 source）应判 conflict，got %s", state)
-	}
-}
-
-func TestInspectSkillDestinationTreatsSymlinkToEmptyDirAsConflict(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows 的目录链接是 junction，语义由 junction 用例覆盖")
-	}
-	root := testsupport.TestDir(t, "inspect-symlink-empty")
-	source := filepath.Join(root, "source")
-	emptyDir := filepath.Join(root, "empty")
-	destination := filepath.Join(root, "destination")
-
-	if err := os.MkdirAll(source, 0o777); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("alpha"), 0o666); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.MkdirAll(emptyDir, 0o777); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	mustSymlink(t, emptyDir, destination)
-
-	state, _ := inspectSkillDestination(source, destination)
-	if state != "conflict" {
-		t.Fatalf("软链接指向空目录应判 conflict，got %s", state)
-	}
-}
 
 func TestCreateDirectoryLinkIsDetectedAsInstalled(t *testing.T) {
 	root := testsupport.TestDir(t, "directory-link-detect")
@@ -518,8 +460,8 @@ func TestCreateDirectoryLinkIsDetectedAsInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("classify: %v", err)
 	}
-	if snapshot := state.snapshot(destination); snapshot.action != "unchanged" {
-		t.Fatalf("应判定为已安装（unchanged）：%+v", snapshot)
+	if state.kind != stateLinkedHere {
+		t.Fatalf("应判定为已安装（指向本 skill）：%+v", state)
 	}
 
 	if err := removeExistingPath(destination); err != nil {
@@ -1439,7 +1381,7 @@ func TestMcpPathViewFlagsSSEUnsupportedByConfigFile(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // inspection 也要带上落点归属：技能路径面板的列表用它标注「这个目录不归它」，
-// 与同步弹窗同一份数据，不再让两个界面各自判断。
+// 与「管理技能」弹窗同一份数据，不再让两个界面各自判断。
 func TestInspectionReportsSkillDirLinkAttribution(t *testing.T) {
 	store, root := newTestStore(t, "inspect-skill-dir-link")
 

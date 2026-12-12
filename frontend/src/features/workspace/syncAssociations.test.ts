@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  SkillDistributionStatus,
   SkillLinkState,
+  SourceAssociatedSkipReason,
+  type SkillDistributionReceipt,
   type SkillLinkAssociation,
   type SkillSyncItem,
+  type SourceSyncConflict,
   type SourceSyncResult,
 } from "./types";
 import {
   buildSkillLinkSourceLabels,
+  distributionReceipt,
   hasCurrentSourceSkillLinks,
   hasUnmanagedSkillLinks,
   pendingSkillLinkCleanupCount,
@@ -14,7 +19,6 @@ import {
   skillLinkSourceLabel,
   skillLinkSourcePath,
   skillLinkStateInfo,
-  syncApplyReceipt,
   syncRemoveReceipt,
 } from "./syncAssociations";
 
@@ -29,23 +33,9 @@ function makeLink(state: SkillLinkAssociation["state"], matchedSourceIds: string
   };
 }
 
-function makeResult(
-  removed: SourceSyncResult["removed"] = null,
-  applied: SourceSyncResult["applied"] = null,
-  warnings: SourceSyncResult["warnings"] = null,
-): SourceSyncResult {
-  return { removed, applied, warnings };
+function makeResult(removed: SourceSyncResult["removed"] = null): SourceSyncResult {
+  return { removed };
 }
-
-// 回执只数条目个数，不读条目内容。
-const item: SkillSyncItem = {
-  skillName: "alpha",
-  pathId: "codex",
-  sourcePath: "/source/alpha",
-  destinationPath: "/codex/alpha",
-  action: "apply",
-  detail: "",
-};
 
 describe("skill link association presentation", () => {
   it("labels every scanned link state", () => {
@@ -138,17 +128,69 @@ describe("skill link association presentation", () => {
   });
 });
 
-describe("sync command receipts", () => {
-  it("summarizes counts and reports warnings as a failure instead of a success line", () => {
-    expect(syncApplyReceipt(makeResult([item, item], [item]))).toEqual({
+describe("distribution receipts", () => {
+  function makeUnit(overrides: Partial<SkillDistributionReceipt>): SkillDistributionReceipt {
+    return {
+      pathId: "codex",
+      sourceId: "src",
+      status: SkillDistributionStatus.SkillDistributionApplied,
+      skipReason: SourceAssociatedSkipReason.$zero,
+      conflicts: [],
+      removed: [],
+      applied: [],
+      reason: "",
+      ...overrides,
+    };
+  }
+
+  // 回执只数条目个数，不读条目内容。
+  const item: SkillSyncItem = {
+    skillName: "alpha",
+    pathId: "codex",
+    sourcePath: "/source/alpha",
+    destinationPath: "/codex/alpha",
+    action: "apply",
+    detail: "",
+  };
+
+  it("summarizes an applied unit by item counts, reading absent arrays as empty", () => {
+    expect(distributionReceipt(makeUnit({ removed: [item, item], applied: [item] }))).toEqual({
       text: "移除 2 个旧链接，写入/刷新 1 个链接。",
       failed: false,
     });
-    expect(syncApplyReceipt(makeResult(null, null, ["alpha 冲突", "beta 冲突"]))).toEqual({
-      text: "alpha 冲突；beta 冲突",
-      failed: true,
+    expect(distributionReceipt(makeUnit({ removed: null, applied: null }))).toEqual({
+      text: "移除 0 个旧链接，写入/刷新 0 个链接。",
+      failed: false,
     });
-    expect(syncApplyReceipt(makeResult())).toEqual({ text: "移除 0 个旧链接，写入/刷新 0 个链接。", failed: false });
+  });
+
+  it("reports skipped and failed units as not applied, with the backend reason", () => {
+    const gamma: SourceSyncConflict = {
+      skillName: "gamma",
+      pathId: "codex",
+      sourcePath: "/source/gamma",
+      destinationPath: "/codex/gamma",
+      existingKind: "目录",
+      detail: "当前是同名目录",
+    };
+    expect(
+      distributionReceipt(
+        makeUnit({
+          status: SkillDistributionStatus.SkillDistributionSkipped,
+          skipReason: SourceAssociatedSkipReason.SourceAssociatedSkipConflict,
+          reason: "落点已有其它内容，未更新。",
+          conflicts: [gamma],
+        }),
+      ),
+    ).toEqual({ text: "落点已有其它内容，未更新。冲突：gamma（当前是同名目录）。", failed: true });
+    expect(
+      distributionReceipt(
+        makeUnit({ status: SkillDistributionStatus.SkillDistributionFailed, reason: "磁盘已满" }),
+      ),
+    ).toEqual({ text: "磁盘已满", failed: true });
+  });
+
+  it("summarizes removal by link count", () => {
     expect(syncRemoveReceipt(makeResult([item, item]))).toEqual({ text: "移除 2 个链接。", failed: false });
   });
 

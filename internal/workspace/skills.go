@@ -217,8 +217,8 @@ func classifySkillLink(destination string, sourcePath string, sources []skillLin
 	}
 }
 
-// BuildSyncSkillOptions：同步弹窗的 skill 候选集，逐个标注是否命中来源的
-// include patterns（命中的默认勾选，未命中的折叠展示）。
+// BuildSyncSkillOptions：路径侧「管理技能」弹窗的 skill 候选集，逐个标注是否
+// 命中来源的 include patterns（命中的默认勾选，未命中的折叠展示）。
 func BuildSyncSkillOptions(ctx context.Context, store *WorkspaceConfigStore, sourceID string) (*SyncSkillOptionsResult, error) {
 	config, err := store.Parse()
 	if err != nil {
@@ -228,7 +228,7 @@ func BuildSyncSkillOptions(ctx context.Context, store *WorkspaceConfigStore, sou
 	if err != nil {
 		return nil, err
 	}
-	sourceRoot, skills, err := discoverSourceSkillsRaw(ctx, store, sourceDefinition)
+	_, skills, err := discoverSourceSkillsRaw(ctx, store, sourceDefinition)
 	if err != nil {
 		return nil, err
 	}
@@ -244,136 +244,7 @@ func BuildSyncSkillOptions(ctx context.Context, store *WorkspaceConfigStore, sou
 		})
 	}
 
-	return &SyncSkillOptionsResult{
-		Skills:     options,
-		SourceRoot: support.DisplayPath(sourceRoot),
-	}, nil
-}
-
-// SyncSourceToPathsInner：统一同步：发现来源 → 清掉全部技能路径上本来源
-// 的旧链接 → 把选中的 skill 按目录链接装进选中的技能路径。不再读写 config
-// 里的技能注册表；只操作链接。
-func SyncSourceToPathsInner(store *WorkspaceConfigStore, input SourceSyncInput) (*SourceSyncResult, error) {
-	config, err := store.Parse()
-	if err != nil {
-		return nil, err
-	}
-
-	// 1. 同一输入的同一份解释：来源定义 → 弹窗快照/发现 → 勾选过滤。
-	sourceRoot, selectedSkills, err := syncSelection(store, config, &input)
-	if err != nil {
-		return nil, err
-	}
-
-	conflicts, err := sourceSyncConflicts(config, sourceRoot, selectedSkills, input.PathIDs)
-	if err != nil {
-		return nil, err
-	}
-	if !input.OverwriteExisting && len(conflicts) > 0 {
-		lines := make([]string, 0, len(conflicts))
-		for _, conflict := range conflicts {
-			lines = append(lines, fmt.Sprintf("%s / %s -> %s", conflict.PathID, conflict.SkillName, conflict.DestinationPath))
-		}
-		return nil, fmt.Errorf("同步会覆盖非本来源路径：\n%s", strings.Join(lines, "\n"))
-	}
-
-	// 2. 参与分发的目标。skip 产出提示而不是静默：正常界面已经把它们标成
-	//    不可勾并说明原因，能走到这里说明是客户端直接调用（或界面过期快照）。
-	resolved, err := resolveIDs(config, input.PathIDs)
-	if err != nil {
-		return nil, err
-	}
-	participating, warnings := participatingPaths(resolved, nil)
-	selectedEntries := toSelectedSkills(selectedSkills)
-
-	// 3. 先清掉本来源在这批目标上的旧链接，再按选中集合装回去；两次操作
-	//    共用同一份目标列表，同步不会碰用户没选的目标。
-	install := newSkillInstall(sourceRoot)
-	removedItems, err := install.removeInstalled(participating)
-	if err != nil {
-		return nil, err
-	}
-	removed := make([]SkillSyncItem, 0, len(removedItems))
-	for _, item := range removedItems {
-		removed = append(removed, item.ToSyncItem())
-	}
-	appliedItems, err := install.apply(participating, selectedEntries)
-	if err != nil {
-		return nil, err
-	}
-	applied := make([]SkillSyncItem, 0, len(appliedItems))
-	for _, item := range appliedItems {
-		applied = append(applied, item.ToSyncItem())
-	}
-
-	return &SourceSyncResult{Removed: removed, Applied: applied, Warnings: warnings}, nil
-}
-
-func sourceSyncSnapshot(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition, input *SourceSyncInput) (string, []DiscoveredSkill, error) {
-	if input.SourceRoot != nil && input.Skills != nil {
-		sourceRoot, err := validateSyncSnapshotRoot(store, source, *input.SourceRoot)
-		if err != nil {
-			return "", nil, err
-		}
-		discovered := make([]DiscoveredSkill, 0, len(input.Skills))
-		for i := range input.Skills {
-			skill, err := syncSkillOptionToDiscovered(sourceRoot, &input.Skills[i])
-			if err != nil {
-				return "", nil, err
-			}
-			discovered = append(discovered, skill)
-		}
-		return sourceRoot, discovered, nil
-	}
-	// 同步命令带着弹窗快照走到这里时没有网络拉取可取消。
-	return discoverSourceSkillsRaw(context.Background(), store, source)
-}
-
-func PreviewSourceSyncConflictsInner(store *WorkspaceConfigStore, input SourceSyncInput) ([]SourceSyncConflict, error) {
-	config, err := store.Parse()
-	if err != nil {
-		return nil, err
-	}
-	// 执行与预演共用 syncSelection：预演会报的，同步才会覆盖，靠的是同一份
-	// 输入解释，不是两处代码人工对齐。
-	sourceRoot, selectedSkills, err := syncSelection(store, config, &input)
-	if err != nil {
-		return nil, err
-	}
-	return sourceSyncConflicts(config, sourceRoot, selectedSkills, input.PathIDs)
-}
-
-// syncSelection：同步弹窗确认输入的解释（执行与预演共用）：来源定义 →
-// 弹窗快照/发现（打开时已刷新，确认不重拉）→ 勾选集合过滤。解释只此一份。
-func syncSelection(store *WorkspaceConfigStore, config *ResolvedManagerConfig, input *SourceSyncInput) (string, []DiscoveredSkill, error) {
-	sourceDefinition, err := sourceDefinitionFromConfig(config, input.SourceID)
-	if err != nil {
-		return "", nil, err
-	}
-	sourceRoot, discovered, err := sourceSyncSnapshot(store, sourceDefinition, input)
-	if err != nil {
-		return "", nil, err
-	}
-	selected := map[string]bool{}
-	for _, path := range input.SkillPaths {
-		selected[path] = true
-	}
-	selectedSkills := make([]DiscoveredSkill, 0)
-	for _, skill := range discovered {
-		if selected[skill.RelativePath] {
-			selectedSkills = append(selectedSkills, skill)
-		}
-	}
-	return sourceRoot, selectedSkills, nil
-}
-
-// toSelectedSkills：DiscoveredSkill 到安装面选择条目的转换（同步与预演共用）。
-func toSelectedSkills(skills []DiscoveredSkill) []selectedSkill {
-	selected := make([]selectedSkill, 0, len(skills))
-	for _, skill := range skills {
-		selected = append(selected, selectedSkill{name: skill.Name, relativePath: skill.RelativePath})
-	}
-	return selected
+	return &SyncSkillOptionsResult{Skills: options}, nil
 }
 
 // participatingPaths：resolveIDs/managedSkillPaths 结果里真正参与分发的
@@ -403,26 +274,6 @@ func participatingPaths(resolved []managedPath, pathIDs *map[string]bool) ([]*ma
 	return participating, notes
 }
 
-func sourceSyncConflicts(config *ResolvedManagerConfig, sourceRoot string, selectedSkills []DiscoveredSkill, pathNames []string) ([]SourceSyncConflict, error) {
-	// 与同步共用同一套 skip 判定与落点分类：预演会报的，同步才会覆盖。
-	resolved, err := resolveIDs(config, pathNames)
-	if err != nil {
-		return nil, err
-	}
-	participating, _ := participatingPaths(resolved, nil)
-	selected := toSelectedSkills(selectedSkills)
-
-	installConflicts, err := newSkillInstall(sourceRoot).conflicts(participating, selected)
-	if err != nil {
-		return nil, err
-	}
-	conflicts := make([]SourceSyncConflict, 0, len(installConflicts))
-	for _, conflict := range installConflicts {
-		conflicts = append(conflicts, toSourceSyncConflict(conflict))
-	}
-	return conflicts, nil
-}
-
 // toSourceSyncConflict：安装面冲突 → wire 条目。预演与路径侧聚合共用同一
 // 转换，避免两处字段口径分叉。
 func toSourceSyncConflict(conflict installConflict) SourceSyncConflict {
@@ -436,32 +287,6 @@ func toSourceSyncConflict(conflict installConflict) SourceSyncConflict {
 	}
 }
 
-func validateSyncSnapshotRoot(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition, sourceRoot string) (string, error) {
-	trimmed := strings.TrimSpace(sourceRoot)
-	if trimmed == "" {
-		return "", errors.New("同步来源路径不能为空。")
-	}
-
-	expectedRoot, err := resolveSourceRoot(store, source)
-	if err != nil {
-		return "", err
-	}
-	normalizedExpected := expectedRoot
-	if canonical, err := support.Canonicalize(expectedRoot); err == nil {
-		normalizedExpected = canonical
-	}
-	normalizedSource, err := support.Canonicalize(trimmed)
-	if err != nil {
-		return "", fmt.Errorf("同步来源路径不存在：%s", support.DisplayPath(trimmed))
-	}
-
-	if _, ok := stripPathPrefix(normalizedSource, normalizedExpected); !ok {
-		return "", fmt.Errorf("同步来源路径不属于当前来源：%s", support.DisplayPath(normalizedSource))
-	}
-
-	return normalizedSource, nil
-}
-
 // resolveSourceRoot：来源定义的本地根：local 用配置的根路径，git 用缓存
 // 目录。
 func resolveSourceRoot(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition) (string, error) {
@@ -472,20 +297,6 @@ func resolveSourceRoot(store *WorkspaceConfigStore, source *ResolvedSkillSourceD
 		return store.GitCacheDirForRepo(source.Repo)
 	}
 	return "", fmt.Errorf("未知 skill source type：%s", source.Kind)
-}
-
-func syncSkillOptionToDiscovered(sourceRoot string, skill *SyncSkillOption) (DiscoveredSkill, error) {
-	sourceDir, err := newSkillInstall(sourceRoot).sourceDir(skill.RelativePath)
-	if err != nil {
-		return DiscoveredSkill{}, err
-	}
-	return DiscoveredSkill{
-		Name:          skill.Name,
-		RelativePath:  skill.RelativePath,
-		SkillFilePath: support.DisplayPath(joinPath(sourceDir, "SKILL.md")),
-		SourcePath:    strPtr(support.DisplayPath(sourceDir)),
-		Description:   skill.Description,
-	}, nil
 }
 
 // RemoveSourceSyncInner：remove sync 动作：只清该来源在被选技能路径上的
@@ -503,7 +314,7 @@ func RemoveSourceSyncInner(store *WorkspaceConfigStore, sourceID string, pathNam
 	if err != nil {
 		return nil, err
 	}
-	return &SourceSyncResult{Removed: removed, Applied: []SkillSyncItem{}, Warnings: []string{}}, nil
+	return &SourceSyncResult{Removed: removed}, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -566,6 +377,16 @@ func skillDescriptionOf(skillFile string) *string {
 	return SkillDescriptionFromContents(string(content))
 }
 
+// skillDirName：技能目录的展示名 = 目录名；根目录这类取不出名字时退回
+// skill。发现与分发计划都从这里取名，落点名只有一种算法。
+func skillDirName(parent string) string {
+	name := filepath.Base(parent)
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return "skill"
+	}
+	return name
+}
+
 // DiscoverSkillsInDirectory：来源根下的全部 skill（SKILL.md 所在目录），
 // 按 relative_path 排序。符号链接不跟随（与 walkdir 口径一致）。
 func DiscoverSkillsInDirectory(root string) ([]DiscoveredSkill, error) {
@@ -584,12 +405,8 @@ func DiscoverSkillsInDirectory(root string) ([]DiscoveredSkill, error) {
 		if !relativeOK {
 			relativePath = parent
 		}
-		name := filepath.Base(parent)
-		if name == "" || name == "." || name == string(filepath.Separator) {
-			name = "skill"
-		}
 		skills = append(skills, DiscoveredSkill{
-			Name:          name,
+			Name:          skillDirName(parent),
 			RelativePath:  relativePath,
 			SkillFilePath: support.DisplayPath(path),
 			SourcePath:    strPtr(support.DisplayPath(parent)),
@@ -1496,8 +1313,8 @@ func matchesInclude(name string, path string, namePatterns []string, pathPattern
 }
 
 // ApplyIncludePatterns：只保留命中 include 过滤的 skill。import/discovery
-// 路径用它只持久化命中的 skill；同步弹窗不调它——它保留全部 skill 并按
-// matched 标注分组。
+// 路径用它只持久化命中的 skill；路径侧「管理技能」弹窗不调它——那里保留全部
+// skill 并按 matched 标注分组。
 func ApplyIncludePatterns(skills *[]DiscoveredSkill, namePatterns []string, pathPatterns []string) {
 	if len(namePatterns) == 0 && len(pathPatterns) == 0 {
 		return

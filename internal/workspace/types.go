@@ -118,8 +118,8 @@ const (
 	SkillPathEntryExternalSkill SkillPathEntryKind = "externalSkill"
 )
 
-// SourceAssociatedSkipReason：来源批量更新预演里整条路径被跳过的原因。零值
-// 表示可执行；值即契约，前端按成员引用分流。
+// SourceAssociatedSkipReason：来源批量更新里整条路径被跳过的原因（预演与
+// 执行回执共用）。零值表示可执行；值即契约，前端按成员引用分流。
 type SourceAssociatedSkipReason string
 
 const (
@@ -474,25 +474,13 @@ type BatchGitSkillImportResult struct {
 	Items          []BatchGitSkillImportItemResult `json:"items"`
 }
 
-// SourceSyncInput：同步来源到一组技能路径的统一入参（overwrite/sourceRoot/
-// skills 可省略，serde(default) 语义）。
-type SourceSyncInput struct {
-	SourceID          string            `json:"sourceId"`
-	SkillPaths        []string          `json:"skillPaths"`
-	PathIDs           []string          `json:"pathIds"`
-	OverwriteExisting bool              `json:"overwriteExisting,omitempty"`
-	SourceRoot        *string           `json:"sourceRoot,omitempty"`
-	Skills            []SyncSkillOption `json:"skills,omitempty"`
-}
-
-// SourceSyncResult：同步结果。
+// SourceSyncResult：按来源移除链接（remove_source_sync）的结果。只含被删
+// 掉的链接：移除不装东西，也没有需要提示的部分成功。
 type SourceSyncResult struct {
-	Removed  []SkillSyncItem `json:"removed"`
-	Applied  []SkillSyncItem `json:"applied"`
-	Warnings []string        `json:"warnings"`
+	Removed []SkillSyncItem `json:"removed"`
 }
 
-// SourceSyncConflict：同步冲突预演条目。
+// SourceSyncConflict：分发计划里挡住落点的冲突条目（预演与执行回执共用）。
 type SourceSyncConflict struct {
 	SkillName       string `json:"skillName"`
 	PathID          string `json:"pathId"`
@@ -521,8 +509,8 @@ type SkillSourceRelative struct {
 	RelativePath string `json:"relativePath"`
 }
 
-// SyncSkillOption：同步弹窗的 skill 候选（matched 恒出现；description 未填
-// 省略）。
+// SyncSkillOption：路径侧「管理技能」弹窗的 skill 候选（matched 恒出现；
+// description 未填省略）。
 type SyncSkillOption struct {
 	Name         string  `json:"name"`
 	RelativePath string  `json:"relativePath"`
@@ -530,10 +518,10 @@ type SyncSkillOption struct {
 	Description  *string `json:"description,omitempty"`
 }
 
-// SyncSkillOptionsResult：同步弹窗的 skill 候选集。
+// SyncSkillOptionsResult：路径侧「管理技能」弹窗的 skill 候选集。只含候选：
+// 执行不经这里回填任何快照，自己重算分发计划。
 type SyncSkillOptionsResult struct {
-	Skills     []SyncSkillOption `json:"skills"`
-	SourceRoot string            `json:"sourceRoot"`
+	Skills []SyncSkillOption `json:"skills"`
 }
 
 // SkillPathOverview：技能路径卡片摘要。计数只统计条目自己的内容；目录本身
@@ -582,13 +570,68 @@ type SourceAssociatedUpdatePath struct {
 	RefreshCount int                        `json:"refreshCount"`
 }
 
-// SourceAssociatedUpdatePreview：来源侧「更新已关联路径」的预演结果。
-// sourceRoot/skills 是执行阶段的快照，避免逐路径重复发现/拉取。
+// SourceAssociatedUpdatePreview：来源侧「更新已关联路径」的预演结果。它就是
+// 分发计划的呈现，执行（update_source_associated）自己重算同一份计划，不
+// 接收这里的任何回填。
 type SourceAssociatedUpdatePreview struct {
-	SourceRoot string                       `json:"sourceRoot"`
-	Skills     []SyncSkillOption            `json:"skills"`
-	Paths      []SourceAssociatedUpdatePath `json:"paths"`
-	Warnings   []string                     `json:"warnings"`
+	Paths    []SourceAssociatedUpdatePath `json:"paths"`
+	Warnings []string                     `json:"warnings"`
+}
+
+// SkillDistributionStatus：分发计划里一个单元的执行结果。
+type SkillDistributionStatus string
+
+const (
+	SkillDistributionApplied SkillDistributionStatus = "applied"
+	// SkillDistributionSkipped：按规则不执行，重试也不会执行（来源更新里的
+	// 冲突与别名路径）。
+	SkillDistributionSkipped SkillDistributionStatus = "skipped"
+	// SkillDistributionFailed：想执行而没执行成：落盘失败，或路径侧未确认
+	// 覆盖的冲突。
+	SkillDistributionFailed SkillDistributionStatus = "failed"
+)
+
+// SkillDistributionReceipt：分发计划里一个单元（技能路径 × 技能源）的执行
+// 回执。Removed / Applied 只在 applied 时有内容；conflicts 是预判时挡住
+// 落点的那些，Reason 只在 skipped / failed 时有值（没执行成的原因）。
+type SkillDistributionReceipt struct {
+	PathID     string                     `json:"pathId"`
+	SourceID   string                     `json:"sourceId"`
+	Status     SkillDistributionStatus    `json:"status"`
+	SkipReason SourceAssociatedSkipReason `json:"skipReason"`
+	Conflicts  []SourceSyncConflict       `json:"conflicts"`
+	Removed    []SkillSyncItem            `json:"removed"`
+	Applied    []SkillSyncItem            `json:"applied"`
+	Reason     string                     `json:"reason"`
+}
+
+// SkillPathChangeInput：路径侧「管理技能」应用更改的入参：一条技能路径 +
+// 各改动来源勾选的技能相对路径。预演与执行收同一份输入。
+type SkillPathChangeInput struct {
+	PathID  string                     `json:"pathId"`
+	Sources []SkillPathChangeSelection `json:"sources"`
+}
+
+// SkillPathChangeSelection：路径侧改动里一个来源的期望集合：用户在该来源
+// 区块勾选的相对路径，一个都不勾即收敛到空集合。
+type SkillPathChangeSelection struct {
+	SourceID      string   `json:"sourceId"`
+	RelativePaths []string `json:"relativePaths"`
+}
+
+// SkillPathChangePreview：路径侧预演，即分发计划的呈现：逐来源的冲突与净
+// 变化计数（新增 = 想装而未装，移除 = 已装而不再勾选，刷新 = 已装且仍勾选）。
+type SkillPathChangePreview struct {
+	Sources []SkillPathChangeSource `json:"sources"`
+}
+
+// SkillPathChangeSource：路径侧预演里的一个来源：挡住它的冲突与净变化计数。
+type SkillPathChangeSource struct {
+	SourceID     string               `json:"sourceId"`
+	Conflicts    []SourceSyncConflict `json:"conflicts"`
+	AddCount     int                  `json:"addCount"`
+	RemoveCount  int                  `json:"removeCount"`
+	RefreshCount int                  `json:"refreshCount"`
 }
 
 // SourceAssociatedRemovalPath：来源批量移除预演里的单条路径。
