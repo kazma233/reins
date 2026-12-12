@@ -11,7 +11,7 @@ import {
   type SkillImportDialogState,
 } from "../model";
 import { useSkillPreview, type SkillSourcePreviewInput } from "./useSkillPreview";
-import { useWorkspaceAction, type RunWorkspaceActionOptions } from "./useWorkspaceAction";
+import { useWorkspaceAction } from "./useWorkspaceAction";
 import type { SkillSourceKind } from "../types";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
@@ -29,28 +29,17 @@ function buildImportSourcePreviewInput(
 }
 
 export function useSkillImport(workspace: WorkspaceStateContext) {
-  const { runWorkspaceAction } = useWorkspaceAction(workspace);
+  const { runWorkspaceAction, runScopedAction } = useWorkspaceAction(workspace);
 
   const skillImportDialog = reactive<SkillImportDialogState>(createSkillImportDialogState());
   const { discoverAndFilterSkills, invalidatePreviewRequests, clearPreview, failPreview } =
     useSkillPreview(skillImportDialog);
 
-  // 弹窗的忙碌态：整页写入（导入）进行中，或弹窗自己的来源发现进行中。
+  // 弹窗的忙碌态：整页写入（导入）进行中，或弹窗自己的只读动作（扫描来源、
+  // 选文件、选目录）进行中。
   const importDialogBusy = computed(
     () => workspace.runningAction.value || skillImportDialog.loading,
   );
-
-  // 发现来源是只读动作，git 来源还要走网络、可能很久：只锁弹窗，不占整页
-  // 忙碌态。面板在整页忙碌时顶部会多出一条状态条，两列内容整体下移、结束时
-  // 再弹回，来源行也跟着变灰；弹窗自己已有「扫描中...」，这些都没有意义。
-  async function runDialogScoped<T>(options: RunWorkspaceActionOptions<T>): Promise<void> {
-    skillImportDialog.loading = true;
-    try {
-      await runWorkspaceAction({ ...options, pageLock: false });
-    } finally {
-      skillImportDialog.loading = false;
-    }
-  }
 
   function openImportDialog() {
     Object.assign(skillImportDialog, createSkillImportDialogState(skillImportDialog.sourceKind));
@@ -67,7 +56,7 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
     // Reset preview so the loading state is visible while discovery runs.
     clearPreview();
 
-    await runDialogScoped({
+    await runScopedAction(skillImportDialog, {
       action: () =>
         discoverAndFilterSkills(
           source,
@@ -80,8 +69,9 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
   }
 
   // 选择批量导入 JSON 文件：内容直接填入编辑框，选后仍可手动微调再导入。
+  // 系统的选择框本身是模态的，只锁弹窗。
   async function selectBatchImportFile() {
-    await runWorkspaceAction({
+    await runScopedAction(skillImportDialog, {
       action: async () => {
         const selected = await selectSkillBatchImportFile();
         if (!selected) return;
@@ -98,7 +88,7 @@ export function useSkillImport(workspace: WorkspaceStateContext) {
   }
 
   async function selectLocalDirectory() {
-    await runDialogScoped({
+    await runScopedAction(skillImportDialog, {
       action: async () => {
         const selected = await selectLocalSkillSourceDirectory(skillImportDialog.rootPath);
         if (!selected) return;

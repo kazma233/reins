@@ -30,7 +30,7 @@ function buildSkillPathErrors(form: SkillPathFormState): FieldErrors {
 }
 
 export function useSkillPathMutations(workspace: WorkspaceStateContext) {
-  const { runWorkspaceAction } = useWorkspaceAction(workspace);
+  const { runWorkspaceAction, runScopedAction } = useWorkspaceAction(workspace);
   const projectPaths = useProjectPathPresets("skill");
   const existingSkillPathNames = computed(
     () => workspace.configDocument.value?.config?.skillPaths?.map((path) => path.name) ?? [],
@@ -138,8 +138,9 @@ export function useSkillPathMutations(workspace: WorkspaceStateContext) {
     });
   }
 
+  // 系统的选择框本身是模态的：只锁弹窗，不占整页忙碌态。
   async function handlePickSkillPathDirectory() {
-    await runWorkspaceAction({
+    await runScopedAction(skillPathDialog, {
       action: async () => {
         const currentPath = skillPathDialog.form.dir.trim() || undefined;
         const selected = await selectSkillPathDirectory(currentPath);

@@ -5,6 +5,7 @@ import {
   getWorkspaceState,
   importDiscoveredSkills,
   selectLocalSkillSourceDirectory,
+  selectSkillBatchImportFile,
 } from "../api";
 import type { SkillDiscoveryResult } from "../types";
 import { useSkillImport } from "./useSkillImport";
@@ -26,6 +27,7 @@ const mockedDiscoverLocalSkills = vi.mocked(discoverLocalSkills);
 const mockedGetWorkspaceState = vi.mocked(getWorkspaceState);
 const mockedImportDiscoveredSkills = vi.mocked(importDiscoveredSkills);
 const mockedSelectLocalSkillSourceDirectory = vi.mocked(selectLocalSkillSourceDirectory);
+const mockedSelectSkillBatchImportFile = vi.mocked(selectSkillBatchImportFile);
 
 function makeDiscovery(skills: string[] = []): SkillDiscoveryResult {
   return {
@@ -92,6 +94,21 @@ describe("useSkillImport busy state", () => {
     expect(duringRead).toEqual({ page: false, dialog: true });
     expect(importDialogBusy.value).toBe(false);
     expect(skillImportDialog.rootPath).toBe("D:/skills");
+  });
+
+  it("locks only the dialog while picking the batch import file", async () => {
+    const { workspace, skillImportDialog, importDialogBusy, selectBatchImportFile } = setup();
+    let duringPick: { page: boolean; dialog: boolean } | null = null;
+    mockedSelectSkillBatchImportFile.mockImplementation(async () => {
+      duringPick = { page: workspace.runningAction.value, dialog: importDialogBusy.value };
+      return { path: "D:/import.json", content: "[]" };
+    });
+
+    await selectBatchImportFile();
+
+    expect(duringPick).toEqual({ page: false, dialog: true });
+    expect(skillImportDialog.batchFilePath).toBe("D:/import.json");
+    expect(importDialogBusy.value).toBe(false);
   });
 
   it("still takes the page lock and reloads the workspace when importing", async () => {

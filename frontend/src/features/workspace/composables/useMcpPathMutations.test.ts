@@ -3,6 +3,7 @@ import {
   deleteMcpPath,
   getWorkspaceState,
   previewMcpPathCleanup,
+  selectMcpPathConfigFile,
 } from "../api";
 import { useMcpPathMutations } from "./useMcpPathMutations";
 import { useWorkspaceState } from "./useWorkspaceState";
@@ -22,6 +23,7 @@ vi.mock("../api", () => ({
 
 const mockedDeleteMcpPath = vi.mocked(deleteMcpPath);
 const mockedPreviewCleanup = vi.mocked(previewMcpPathCleanup);
+const mockedSelectMcpPathConfigFile = vi.mocked(selectMcpPathConfigFile);
 const mockedGetWorkspaceState = vi.mocked(getWorkspaceState);
 
 beforeEach(() => {
@@ -62,5 +64,23 @@ describe("useMcpPathMutations delete confirm", () => {
     expect(mockedPreviewCleanup).not.toHaveBeenCalled();
     expect(mockedDeleteMcpPath).toHaveBeenCalledWith("broken", false);
     expect(mcpPathDeleteDialog.open).toBe(false);
+  });
+});
+
+describe("useMcpPathMutations busy state", () => {
+  it("locks only the dialog while picking the config file", async () => {
+    const workspace = useWorkspaceState();
+    const { mcpPathDialog, handlePickMcpPathConfigFile } = useMcpPathMutations(workspace);
+    let duringPick: { page: boolean; dialog: boolean } | null = null;
+    mockedSelectMcpPathConfigFile.mockImplementation(async () => {
+      duringPick = { page: workspace.runningAction.value, dialog: mcpPathDialog.loading };
+      return { workspaceDir: "D:/claude.json" };
+    });
+
+    await handlePickMcpPathConfigFile();
+
+    expect(duringPick).toEqual({ page: false, dialog: true });
+    expect(mcpPathDialog.form.configPath).toBe("D:/claude.json");
+    expect(mcpPathDialog.loading).toBe(false);
   });
 });

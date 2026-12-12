@@ -204,8 +204,6 @@ const confirmRemoveItems = computed(() =>
       :retrying="runningAction"
       @retry="retryWorkspaceState"
     />
-    <div v-if="runningAction" class="loading-pill">正在检查状态...</div>
-
     <ConfigProblemCard
       v-for="(problem, index) in documentProblems"
       :key="index"
@@ -216,6 +214,7 @@ const confirmRemoveItems = computed(() =>
 
     <!-- 左列 = MCP 服务，右列 = MCP 路径；两列各自独立滚动。 -->
     <div class="manager-split">
+      <div v-if="runningAction" class="loading-pill manager-split__busy-pill">正在检查状态...</div>
       <section class="manager-split__col">
         <div class="manager-split__header">
           <span>MCP 服务 · {{ configMcps.length }} 项</span>

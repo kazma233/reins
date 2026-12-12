@@ -1352,6 +1352,19 @@
   gap: 14px;
   min-height: 0;
   flex: 1 1 auto;
+  /* 整页忙碌状态条的定位基准。 */
+  position: relative;
+}
+
+/* 整页忙碌的状态条：浮在两列上方居中、不占高度。它是保存类动作的瞬时
+   提示，占高度会让两列随出现与消失一起跳动。按钮置灰仍由整页忙碌态表达。 */
+.manager-split__busy-pill {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  box-shadow: var(--shadow-pop);
 }
 
 .manager-split__col {

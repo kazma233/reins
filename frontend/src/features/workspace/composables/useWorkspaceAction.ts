@@ -47,5 +47,21 @@ export function useWorkspaceAction(workspace: WorkspaceStateContext) {
     }
   }
 
-  return { runWorkspaceAction };
+  // 弹窗/卡片内的只读动作（扫描来源、选文件、选目录）：不占整页忙碌态，
+  // 进行中状态写到调用方给的对象的 loading 上——那是该弹窗自己的忙碌态。
+  // 整页忙碌会把整个页面的按钮一起置灰并显示状态条，看起来像别处也在忙；
+  // 动作只关乎这个弹窗时没有意义。
+  async function runScopedAction<T>(
+    busy: { loading: boolean },
+    options: RunWorkspaceActionOptions<T>,
+  ): Promise<void> {
+    busy.loading = true;
+    try {
+      await runWorkspaceAction({ ...options, pageLock: false });
+    } finally {
+      busy.loading = false;
+    }
+  }
+
+  return { runWorkspaceAction, runScopedAction };
 }

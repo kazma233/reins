@@ -1622,6 +1622,54 @@ mcps:
 	}
 }
 
+// 清理失败时登记必须还在：命令报的是「删除失败」，重试要能接着完成。登记
+// 先删的话，残留条目没有登记可依，MCP 同步也不会再清理它（决策记录
+// 2026-12-12-delete-cleans-disk-before-registration.md）。
+func TestDeleteWorkspaceMCPKeepsRegistrationWhenPathCleanupFails(t *testing.T) {
+	store, root := newTestStore(t, "mcp-delete-cleanup-fails")
+	goodConfig := filepath.Join(root, "a-good.json")
+	brokenConfig := filepath.Join(root, "z-broken.json")
+	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
+  a-good:
+    config_path: %s
+    config_prefix: mcpServers
+    config_type: common
+  z-broken:
+    config_path: %s
+    config_prefix: mcpServers
+    config_type: common
+mcps:
+- name: test-server
+  transport: stdio
+  command: node
+`, goodConfig, brokenConfig))
+	entry := `{"mcpServers": {"test-server": {"type": "stdio", "command": "node"}}}`
+	writeFileT(t, goodConfig, entry)
+	// 路径名决定清理顺序：a-good 清得掉，z-broken 解析不了，清理在中途中断。
+	writeFileT(t, brokenConfig, `{not json`)
+
+	if _, err := DeleteWorkspaceMCPInner(store, "test-server"); err == nil {
+		t.Fatal("清理失败应如实报错")
+	}
+	if !strings.Contains(readFileT(t, store.ConfigPath()), "test-server") {
+		t.Fatal("清理失败时登记应原样保留")
+	}
+
+	// 修好那个配置文件后重试：登记删除，两个路径里的条目都清掉。
+	writeFileT(t, brokenConfig, entry)
+	if _, err := DeleteWorkspaceMCPInner(store, "test-server"); err != nil {
+		t.Fatalf("重试应完成删除：%v", err)
+	}
+	if strings.Contains(readFileT(t, store.ConfigPath()), "test-server") {
+		t.Fatalf("登记应已删除：%s", readFileT(t, store.ConfigPath()))
+	}
+	for _, path := range []string{goodConfig, brokenConfig} {
+		if strings.Contains(readFileT(t, path), "test-server") {
+			t.Fatalf("重试后两个路径里的条目都应清掉，%s 仍含条目", path)
+		}
+	}
+}
+
 func TestOpencodeMcpEntryWritesTransportAndTimeoutWithoutEnabled(t *testing.T) {
 	server := &ResolvedMcpConfig{
 		Name:      "probe-server",

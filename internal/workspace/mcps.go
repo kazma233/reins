@@ -772,9 +772,9 @@ func findRawMcpIndex(rawConfig *RawManagerConfig, serverName string) int {
 }
 
 // DeleteWorkspaceMCPInner：delete_workspace_mcp 命令核心。整段在锁内：
-// manager config 的变更与各 target 的清理派生自同一份配置快照。是否成立、
-// 删哪条只看登记（问题条目自己也删得掉）；盘面清理只覆盖解析得了的 MCP
-// 路径，清不到的路径本身是问题条目、已标在界面上。
+// manager config 的变更与各 target 的清理派生自同一份配置快照，先清理、后
+// 提交登记。是否成立、删哪条只看登记（问题条目自己也删得掉）；盘面清理只
+// 覆盖解析得了的 MCP 路径，清不到的路径本身是问题条目、已标在界面上。
 func DeleteWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string) (*WorkspaceMcpMutationResult, error) {
 	var result *WorkspaceMcpMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
@@ -800,11 +800,10 @@ func DeleteWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string) (*W
 			}
 		}
 		rawConfig.Mcps = kept
-		if err := document.Commit(); err != nil {
-			return err
-		}
 
-		// 「全部 MCP 路径」的迭代口径与寻址层一致（条目名字典序）。
+		// 「全部 MCP 路径」的迭代口径与寻址层一致（条目名字典序）。清理在登记
+		// 提交之前：清理失败时登记还在，修好后重试即可完成；登记先删的话，
+		// 残留条目没有登记可依，MCP 同步也不会再清理它。
 		for _, name := range sortedKeys(document.Config().McpPaths) {
 			mutation, err := removeMCPFromPathConfig(document.Config().McpPaths[name], serverName)
 			if err != nil {
@@ -813,6 +812,9 @@ func DeleteWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string) (*W
 			if mutation.UpdatedPath != nil {
 				updatedPaths = append(updatedPaths, *mutation.UpdatedPath)
 			}
+		}
+		if err := document.Commit(); err != nil {
+			return err
 		}
 
 		sort.Strings(updatedPaths)

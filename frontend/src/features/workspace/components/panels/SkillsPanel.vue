@@ -343,6 +343,7 @@ const exportableSources = computed(() =>
 
     <!-- 左列 = 技能源，右列 = 技能路径；两列各自独立滚动。 -->
     <div class="manager-split">
+      <div v-if="runningAction" class="loading-pill manager-split__busy-pill">正在检查状态...</div>
       <section class="manager-split__col">
         <div class="manager-split__header">
           <span>技能来源 · {{ visibleSources.length }} 项</span>

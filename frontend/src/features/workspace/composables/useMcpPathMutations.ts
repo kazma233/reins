@@ -21,7 +21,7 @@ import { useWorkspaceAction } from "./useWorkspaceAction";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
 export function useMcpPathMutations(workspace: WorkspaceStateContext) {
-  const { runWorkspaceAction } = useWorkspaceAction(workspace);
+  const { runWorkspaceAction, runScopedAction } = useWorkspaceAction(workspace);
   const projectPaths = useProjectPathPresets("mcp");
   const existingMcpPathNames = computed(
     () => workspace.configDocument.value?.config?.mcpPaths?.map((path) => path.name) ?? [],
@@ -201,8 +201,9 @@ export function useMcpPathMutations(workspace: WorkspaceStateContext) {
     }
   }
 
+  // 系统的选择框本身是模态的：只锁弹窗，不占整页忙碌态。
   async function handlePickMcpPathConfigFile() {
-    await runWorkspaceAction({
+    await runScopedAction(mcpPathDialog, {
       action: async () => {
         const selected = await selectMcpPathConfigFile(
           mcpPathDialog.form.configPath.trim() || undefined,

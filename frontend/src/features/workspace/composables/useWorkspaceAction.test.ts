@@ -13,8 +13,8 @@ const mockedGetWorkspaceState = vi.mocked(getWorkspaceState);
 
 function setup() {
   const workspace = useWorkspaceState();
-  const { runWorkspaceAction } = useWorkspaceAction(workspace);
-  return { workspace, runWorkspaceAction };
+  const { runWorkspaceAction, runScopedAction } = useWorkspaceAction(workspace);
+  return { workspace, runWorkspaceAction, runScopedAction };
 }
 
 beforeEach(() => {
@@ -192,6 +192,50 @@ describe("runWorkspaceAction failure path", () => {
       }),
     ).resolves.toBeUndefined();
 
+    expect(workspace.runningAction.value).toBe(false);
+  });
+});
+
+describe("runScopedAction", () => {
+  it("marks the caller's state busy during the action and reload, and leaves the page unlocked", async () => {
+    const { workspace, runScopedAction } = setup();
+    const busy = { loading: false };
+    const observed: { page: boolean; local: boolean }[] = [];
+    const snapshot = () => ({ page: workspace.runningAction.value, local: busy.loading });
+    mockedGetWorkspaceState.mockImplementation(async () => {
+      observed.push(snapshot());
+      return { document: null, inspection: null };
+    });
+
+    await runScopedAction(busy, {
+      action: async () => {
+        observed.push(snapshot());
+        return null;
+      },
+      reload: true,
+      error: "fallback",
+    });
+
+    expect(observed).toEqual([
+      { page: false, local: true },
+      { page: false, local: true },
+    ]);
+    expect(busy.loading).toBe(false);
+  });
+
+  it("clears the busy mark when the action fails", async () => {
+    const { workspace, runScopedAction } = setup();
+    const busy = { loading: true };
+    const onError = vi.fn();
+
+    await runScopedAction(busy, {
+      action: () => Promise.reject(new Error("boom")),
+      error: "fallback",
+      onError,
+    });
+
+    expect(busy.loading).toBe(false);
+    expect(onError).toHaveBeenCalledWith("boom");
     expect(workspace.runningAction.value).toBe(false);
   });
 });
