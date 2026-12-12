@@ -26,10 +26,13 @@ import {
   buildSkillPathChangeInput,
   groupSelectionState,
   initialCheckedForSource,
+  installedLinkForSkill,
   isSectionDirty,
   linksForSource,
   matchesSkillQuery,
   nextSectionToLoad,
+  sectionNeedsApply,
+  sourceMissingLinks,
   toggleChecked,
   toggleGroupChecked,
   unmanagedLinks,
@@ -144,29 +147,9 @@ const externalLinks = computed(() => unmanagedLinks(allLinks.value, sourceOrder.
 
 // 已排除但用户主动勾选的链接表示“本次保留”，不把该区块算成待清理；未勾选
 // 的已排除项与 sourceMissing 则进入待清理状态，允许直接点应用清掉。
-function linkIsKept(section: ManagedSourceSection, link: SkillLinkAssociation): boolean {
-  const relatives = (link.sourceRelatives ?? []).filter(
-    (relative) => relative.sourceId === section.sourceId,
-  );
-  if (relatives.length > 0) {
-    return relatives.some((relative) => section.checked.has(relative.relativePath));
-  }
-  const skill = section.skills.find(
-    (candidate) => !candidate.matched && candidate.name === link.skillName,
-  );
-  return Boolean(skill && section.checked.has(skill.relativePath));
-}
-
-function sectionNeedsApply(section: ManagedSourceSection): boolean {
-  if (!section.loaded) return false;
-  if (isSectionDirty(section)) return true;
-  if (sectionSourceMissing(section).length > 0) return true;
-  return sectionLinks(section).some(
-    (link) => link.state === SkillLinkState.LinkStateExcluded && !linkIsKept(section, link),
-  );
-}
-
-const dirtySections = computed(() => sections.value.filter((section) => sectionNeedsApply(section)));
+const dirtySections = computed(() =>
+  sections.value.filter((section) => sectionNeedsApply(section, allLinks.value, sourceOrder.value)),
+);
 // 成功的来源其结果已由区块状态表达（状态点、已关联 N 项、未应用改动徽标），
 // 回执只保留失败项：没有错误就无需特意说明。
 const failedReceipts = computed(() => receipts.value.filter((receipt) => receipt.failed));
@@ -202,21 +185,11 @@ function sectionLinks(section: ManagedSourceSection): SkillLinkAssociation[] {
 }
 
 function sectionSourceMissing(section: ManagedSourceSection): SkillLinkAssociation[] {
-  return sectionLinks(section).filter((link) => link.state === SkillLinkState.LinkStateSourceMissed);
+  return sourceMissingLinks(allLinks.value, section.sourceId, sourceOrder.value);
 }
 
 function installedLinkFor(section: ManagedSourceSection, skill: SyncSkillOption): SkillLinkAssociation | null {
-  return (
-    sectionLinks(section).find((link) => {
-      const relatives = (link.sourceRelatives ?? []).filter(
-        (relative) => relative.sourceId === section.sourceId,
-      );
-      if (relatives.length > 0) {
-        return relatives.some((relative) => relative.relativePath === skill.relativePath);
-      }
-      return link.skillName === skill.name;
-    }) ?? null
-  );
+  return installedLinkForSkill(allLinks.value, section.sourceId, sourceOrder.value, skill);
 }
 
 function visibleMatched(section: ManagedSourceSection): SyncSkillOption[] {
@@ -259,14 +232,14 @@ function sourceLinkLabel(section: ManagedSourceSection): string {
 
 function sourceStatusTone(section: ManagedSourceSection): "muted" | "info" | "warning" | "danger" {
   if (section.error) return "danger";
-  if (sectionNeedsApply(section)) return "warning";
+  if (sectionNeedsApply(section, allLinks.value, sourceOrder.value)) return "warning";
   return sectionLinks(section).length > 0 ? "info" : "muted";
 }
 
 function sourceStatusTooltip(section: ManagedSourceSection): string {
   if (section.error) return `读取来源失败：${section.error}`;
   const summary = sourceLinkLabel(section);
-  if (sectionNeedsApply(section)) return `${summary}；有未应用改动。`;
+  if (sectionNeedsApply(section, allLinks.value, sourceOrder.value)) return `${summary}；有未应用改动。`;
   if (sectionLinks(section).length > 0) {
     return `${summary}；展开后可管理该来源在这个路径里的技能。`;
   }

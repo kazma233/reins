@@ -4,11 +4,16 @@ import {
   buildSkillPathChangeInput,
   groupSelectionState,
   initialCheckedForSource,
+  installedLinkForSkill,
+  isLinkKept,
   isSectionDirty,
+  linkCorrespondsToSkill,
+  linkRelativePathsForSource,
   linksForSource,
   matchesSkillQuery,
   nextSectionToLoad,
   primarySourceId,
+  sectionNeedsApply,
   toggleChecked,
   toggleGroupChecked,
   unmanagedLinks,
@@ -178,5 +183,89 @@ describe("skill path management selection", () => {
     expect(nextSectionToLoad([collapsed, failed, loaded])).toBeNull();
     expect(nextSectionToLoad([])).toBeNull();
     expect(nextSectionToLoad([collapsed, failed, waiting, loaded])?.sourceId).toBe("waiting");
+  });
+
+  it("corresponds by relative path when sourceRelatives hit the source, by name otherwise", () => {
+    const withRelatives = {
+      ...makeLink("same", SkillLinkState.LinkStateLinked, ["src"]),
+      sourceRelatives: [{ sourceId: "src", relativePath: "a/same" }],
+    };
+    expect(linkRelativePathsForSource(withRelatives, "src")).toEqual(["a/same"]);
+    // relatives 命中时只按路径对应，名称不再参与。
+    expect(linkCorrespondsToSkill(withRelatives, "src", { name: "same", relativePath: "a/same", matched: true })).toBe(true);
+    expect(linkCorrespondsToSkill(withRelatives, "src", { name: "same", relativePath: "b/same", matched: true })).toBe(false);
+    // relatives 只认当前来源：另一来源上没有命中，回退按名称对应。
+    expect(linkRelativePathsForSource(withRelatives, "other")).toBeNull();
+    expect(linkCorrespondsToSkill(withRelatives, "other", { name: "same", relativePath: "x/same", matched: true })).toBe(true);
+    // 无 relatives 的链接始终按名称对应。
+    const byName = makeLink("alpha", SkillLinkState.LinkStateLinked, ["src"]);
+    expect(linkCorrespondsToSkill(byName, "src", { name: "alpha", relativePath: "whatever", matched: true })).toBe(true);
+    expect(linkCorrespondsToSkill(byName, "src", { name: "beta", relativePath: "whatever", matched: true })).toBe(false);
+  });
+
+  it("finds the installed link behind a skill row through the same correspondence", () => {
+    const links = [
+      {
+        ...makeLink("same", SkillLinkState.LinkStateLinked, ["src"]),
+        sourceRelatives: [{ sourceId: "src", relativePath: "a/same" }],
+      },
+      {
+        ...makeLink("same", SkillLinkState.LinkStateLinked, ["src"]),
+        sourceRelatives: [{ sourceId: "src", relativePath: "b/same" }],
+      },
+      makeLink("gamma", SkillLinkState.LinkStateLinked, ["src"]),
+    ];
+    // 同名技能按相对路径区分对应哪条链接。
+    const found = installedLinkForSkill(links, "src", ["src"], { name: "same", relativePath: "b/same", matched: true });
+    expect(found?.sourceRelatives?.map((relative) => relative.relativePath)).toEqual(["b/same"]);
+    expect(installedLinkForSkill(links, "src", ["src"], makeSkill("gamma"))?.skillName).toBe("gamma");
+    expect(installedLinkForSkill(links, "src", ["src"], { name: "missing", relativePath: "m", matched: true })).toBeNull();
+    // 只在本来源自己的链接里找，不跨来源。
+    const other = makeLink("gamma", SkillLinkState.LinkStateLinked, ["other"]);
+    expect(installedLinkForSkill([other], "src", ["src", "other"], makeSkill("gamma"))).toBeNull();
+  });
+
+  it("keeps an excluded link only when its own skill is re-checked", () => {
+    const excluded = {
+      ...makeLink("same", SkillLinkState.LinkStateExcluded, ["src"]),
+      sourceRelatives: [{ sourceId: "src", relativePath: "a/same" }],
+    };
+    const row = { name: "same", relativePath: "a/same", matched: false };
+    expect(isLinkKept(makeSection("src", [row], ["a/same"]), excluded)).toBe(true);
+    expect(isLinkKept(makeSection("src", [row], []), excluded)).toBe(false);
+
+    // 名称回退只在未匹配行里找：同名的已匹配行是别的技能实例，勾它不构成保留。
+    const byName = makeLink("foo", SkillLinkState.LinkStateExcluded, ["src"]);
+    const rows = [
+      { name: "foo", relativePath: "y/foo", matched: true },
+      { name: "foo", relativePath: "x/foo", matched: false },
+    ];
+    expect(isLinkKept(makeSection("src", rows, ["y/foo"]), byName)).toBe(false);
+    expect(isLinkKept(makeSection("src", rows, ["x/foo"]), byName)).toBe(true);
+  });
+
+  it("submits a section when it is dirty, has pending cleanup or unkept excluded links", () => {
+    const excluded = {
+      ...makeLink("old", SkillLinkState.LinkStateExcluded, ["src"]),
+      sourceRelatives: [{ sourceId: "src", relativePath: "old" }],
+    };
+    const missed = makeLink("gone", SkillLinkState.LinkStateSourceMissed, ["src"]);
+    const skills = [{ name: "old", relativePath: "old", matched: false }];
+
+    // 未加载的区块永远不进提交范围。
+    const unloaded = { ...makeSection("src", [], [], []), loaded: false };
+    expect(sectionNeedsApply(unloaded, [excluded, missed], ["src"])).toBe(false);
+
+    // 干净且无待清理项：未保留的已排除链接让区块进提交范围（应用即移除）。
+    expect(sectionNeedsApply(makeSection("src", skills, [], []), [excluded, missed], ["src"])).toBe(true);
+
+    // 已排除链接被保留（勾选回到初始集合）的干净区块不进提交范围。
+    expect(sectionNeedsApply(makeSection("src", skills, ["old"], ["old"]), [excluded], ["src"])).toBe(false);
+
+    // sourceMissing 让干净区块进提交范围。
+    expect(sectionNeedsApply(makeSection("src", [], [], []), [missed], ["src"])).toBe(true);
+
+    // 勾选偏离初始集合即 dirty。
+    expect(sectionNeedsApply(makeSection("src", [makeSkill("alpha")], ["alpha"], []), [], ["src"])).toBe(true);
   });
 });

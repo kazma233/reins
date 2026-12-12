@@ -47,6 +47,29 @@ export function unmanagedLinks(
   return links.filter((link) => primarySourceId(link, sourceOrder) === null);
 }
 
+// 「sourceRelatives 优先、回退技能名」的分支只此一处：relatives 命中当前来源
+// 时返回相对路径数组（链接按路径与技能行一一对应——同一来源可以有不同路径
+// 下的同名技能，只按名称匹配会把两条都算上）；否则返回 null，链接回退按技
+// 能名对应。
+export function linkRelativePathsForSource(
+  link: SkillLinkAssociation,
+  sourceId: string,
+): string[] | null {
+  const relatives = (link.sourceRelatives ?? []).filter((relative) => relative.sourceId === sourceId);
+  if (relatives.length === 0) return null;
+  return relatives.map((relative) => relative.relativePath);
+}
+
+export function linkCorrespondsToSkill(
+  link: SkillLinkAssociation,
+  sourceId: string,
+  skill: SyncSkillOption,
+): boolean {
+  const relativePaths = linkRelativePathsForSource(link, sourceId);
+  if (relativePaths !== null) return relativePaths.includes(skill.relativePath);
+  return link.skillName === skill.name;
+}
+
 // 默认勾选 = 已装且仍匹配。已装但被 patterns 排除的链接不勾选，应用该
 // 来源时会移除；sourceMissing 不在 skills 列表里，另行展示。
 export function initialCheckedForSource(
@@ -58,14 +81,12 @@ export function initialCheckedForSource(
   const sourceLinks = linksForSource(links, sourceId, sourceOrder).filter(
     (link) => link.state === SkillLinkState.LinkStateLinked,
   );
-  // 优先按来源内相对路径匹配：同一来源可以有不同路径下的同名技能，只按
-  // 名称匹配会把两条都勾上，随后被同名冲突误拦。
   const installedRelatives = new Set<string>();
   const installedNames = new Set<string>();
   for (const link of sourceLinks) {
-    const relatives = (link.sourceRelatives ?? []).filter((relative) => relative.sourceId === sourceId);
-    if (relatives.length > 0) {
-      for (const relative of relatives) installedRelatives.add(relative.relativePath);
+    const relativePaths = linkRelativePathsForSource(link, sourceId);
+    if (relativePaths !== null) {
+      for (const relativePath of relativePaths) installedRelatives.add(relativePath);
     } else {
       installedNames.add(link.skillName);
     }
@@ -90,6 +111,61 @@ export function setEquals(left: ReadonlySet<string>, right: ReadonlySet<string>)
 
 export function isSectionDirty(section: ManagedSourceSection): boolean {
   return section.loaded && !setEquals(section.initialChecked, section.checked);
+}
+
+// sourceMissing = 链接还在、技能已不在来源扫描结果里，属于「待清理」项；
+// 模块内的提交范围判定与弹窗的待清理列表共用这一条口径。
+export function sourceMissingLinks(
+  links: readonly SkillLinkAssociation[],
+  sourceId: string,
+  sourceOrder: readonly string[],
+): SkillLinkAssociation[] {
+  return linksForSource(links, sourceId, sourceOrder).filter(
+    (link) => link.state === SkillLinkState.LinkStateSourceMissed,
+  );
+}
+
+// 行状态徽标用：这个技能行背后对应哪条已装链接。
+export function installedLinkForSkill(
+  links: readonly SkillLinkAssociation[],
+  sourceId: string,
+  sourceOrder: readonly string[],
+  skill: SyncSkillOption,
+): SkillLinkAssociation | null {
+  return (
+    linksForSource(links, sourceId, sourceOrder).find((link) =>
+      linkCorrespondsToSkill(link, sourceId, skill),
+    ) ?? null
+  );
+}
+
+// 已排除的链接被重新勾选 = 「本次保留」。relatives 在手时直接看勾选集合；
+// 回退按名称时只在未匹配行里找——被排除的技能不再匹配 patterns、落在未匹
+// 配组，同名的已匹配行是别的技能实例，与这条链接无关。
+export function isLinkKept(section: ManagedSourceSection, link: SkillLinkAssociation): boolean {
+  const relativePaths = linkRelativePathsForSource(link, section.sourceId);
+  if (relativePaths !== null) {
+    return relativePaths.some((relativePath) => section.checked.has(relativePath));
+  }
+  const skill = section.skills.find(
+    (candidate) => !candidate.matched && candidate.name === link.skillName,
+  );
+  return Boolean(skill && section.checked.has(skill.relativePath));
+}
+
+// 区块是否进提交范围的唯一判定：dirty、有待清理项、或有未保留的已排除链接
+// （应用即移除）都算「有未应用改动」。提交范围、状态点与徽标共用。
+export function sectionNeedsApply(
+  section: ManagedSourceSection,
+  links: readonly SkillLinkAssociation[],
+  sourceOrder: readonly string[],
+): boolean {
+  if (!section.loaded) return false;
+  if (isSectionDirty(section)) return true;
+  if (sourceMissingLinks(links, section.sourceId, sourceOrder).length > 0) return true;
+  return linksForSource(links, section.sourceId, sourceOrder).some(
+    (link) => link.state === SkillLinkState.LinkStateExcluded && !isLinkKept(section, link),
+  );
 }
 
 // 路径侧分发计划的入参：每个来源带它在区块里勾选的相对路径（期望集合）。
