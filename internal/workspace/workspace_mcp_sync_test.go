@@ -249,6 +249,73 @@ func TestMcpSyncWarnsUnknownCells(t *testing.T) {
 	}
 }
 
+func TestResolveMcpCellAction(t *testing.T) {
+	cases := []struct {
+		checked bool
+		present bool
+		want    mcpCellAction
+	}{
+		{true, false, mcpCellCreate},
+		{true, true, mcpCellRefresh},
+		{false, true, mcpCellRemove},
+		{false, false, mcpCellNone},
+	}
+	for _, tc := range cases {
+		if got := resolveMcpCellAction(tc.checked, tc.present); got != tc.want {
+			t.Fatalf("checked=%v present=%v: got %v, want %v", tc.checked, tc.present, got, tc.want)
+		}
+	}
+}
+
+// TestMcpSyncPreviewAndExecuteShareCellActions：同一份格子，预演清单与执行
+// 回执逐格对应——收敛判定只此一份，两处消费不能漂移（预演只列 create /
+// remove；create + refresh 全落 Applied，remove 落 Removed）。
+func TestMcpSyncPreviewAndExecuteShareCellActions(t *testing.T) {
+	store, root := newTestStore(t, "mcp-sync-cell-actions")
+	claudeConfig, zcodeConfig := syncTestConfig(t, store, root)
+	// claude：alpha 已装且勾选（refresh，不进预演清单）；beta 未装未勾（不动）。
+	writeFileT(t, claudeConfig, `{"mcpServers": {"alpha": {"type": "stdio", "command": "old"}}}`)
+	// zcode：beta 已装未勾（remove）。
+	writeFileT(t, zcodeConfig, `{"mcp": {"servers": {"beta": {"type": "http", "url": "https://old.example.com/mcp"}}}}`)
+
+	input := McpSyncInput{Cells: []McpSyncCell{
+		{ServerName: "alpha", PathID: "claude"},
+		{ServerName: "alpha", PathID: "zcode"},
+	}}
+
+	preview, err := PreviewMcpSyncInner(store, input)
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	result, err := SyncMcpsToPathsInner(store, input)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+
+	creates := filterSyncPreviewItems(preview.Items, McpSyncActionCreate)
+	removes := filterSyncPreviewItems(preview.Items, McpSyncActionRemove)
+	if len(creates) != 1 || creates[0].ServerName != "alpha" || creates[0].PathID != "zcode" {
+		t.Fatalf("create 预演应为 alpha→zcode：%+v", creates)
+	}
+	if len(removes) != 1 || removes[0].ServerName != "beta" || removes[0].PathID != "zcode" {
+		t.Fatalf("remove 预演应为 beta→zcode：%+v", removes)
+	}
+
+	if len(result.Applied) != 2 {
+		t.Fatalf("create + refresh 应都落 Applied：%+v", result.Applied)
+	}
+	applied := map[string]bool{}
+	for _, item := range result.Applied {
+		applied[item.ServerName+"→"+item.PathID] = true
+	}
+	if !applied["alpha→claude"] || !applied["alpha→zcode"] {
+		t.Fatalf("Applied 应含 alpha→claude（refresh）与 alpha→zcode（create）：%+v", result.Applied)
+	}
+	if len(result.Removed) != 1 || result.Removed[0].ServerName != "beta" || result.Removed[0].PathID != "zcode" {
+		t.Fatalf("remove 应落 Removed：%+v", result.Removed)
+	}
+}
+
 func TestUpdateWorkspaceMCPInnerRenameRewritesInstalledPaths(t *testing.T) {
 	store, root := newTestStore(t, "mcp-rename-sync")
 	claudeConfig := filepath.Join(root, "claude.json")

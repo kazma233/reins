@@ -46,6 +46,35 @@ func planMcpSync(config *ResolvedManagerConfig, input McpSyncInput) *syncPlan {
 	return plan
 }
 
+// mcpCellAction：单个格子（server × 路径）的收敛动作。「勾选 × 在场 → 动作」
+// 的判定只此一份（resolveMcpCellAction），预演负责渲染、执行负责消费——
+// 对称性从约定变成类型。
+type mcpCellAction int
+
+const (
+	// mcpCellNone：未勾未装，不动。
+	mcpCellNone mcpCellAction = iota
+	// mcpCellCreate：勾选未装，新建。
+	mcpCellCreate
+	// mcpCellRefresh：勾选已装，重写为登记内容（预演确认清单不列纯刷新）。
+	mcpCellRefresh
+	// mcpCellRemove：未勾已装，移除。
+	mcpCellRemove
+)
+
+func resolveMcpCellAction(checked, present bool) mcpCellAction {
+	switch {
+	case checked && !present:
+		return mcpCellCreate
+	case checked && present:
+		return mcpCellRefresh
+	case !checked && present:
+		return mcpCellRemove
+	default:
+		return mcpCellNone
+	}
+}
+
 // sortedMcpServerNames：server 的迭代序（条目名字典序，与路径迭代口径一致）。
 func sortedMcpServerNames(config *ResolvedManagerConfig) []string {
 	names := make([]string, 0, len(config.Mcps))
@@ -88,9 +117,8 @@ func PreviewMcpSyncInner(store *WorkspaceConfigStore, input McpSyncInput) (*McpS
 		writer := mcpFormatWriterFor(path.MCPConfigType)
 		for _, serverName := range sortedMcpServerNames(config) {
 			_, isPresent := existing[writer.entryKeyFor(serverName)]
-			_, isChecked := checked[serverName]
-			switch {
-			case isChecked && !isPresent:
+			switch resolveMcpCellAction(checked[serverName], isPresent) {
+			case mcpCellCreate:
 				// 构造失败的创建项不进确认清单：确认可执行的与真实写入同一
 				// 构造路径，失败的格子只告知（前端剔除后不再执行）。
 				cellPreview, err := previewMCPCell(config, serverName, name)
@@ -112,7 +140,7 @@ func PreviewMcpSyncInner(store *WorkspaceConfigStore, input McpSyncInput) (*McpS
 					Content:    &cellPreview.Content,
 					Detail:     "条目不存在，将新建。",
 				})
-			case !isChecked && isPresent:
+			case mcpCellRemove:
 				preview.Items = append(preview.Items, McpSyncPreviewItem{
 					ServerName: serverName,
 					PathID:     name,
@@ -168,25 +196,24 @@ func syncMcpsToPaths(config *ResolvedManagerConfig, input McpSyncInput) *McpSync
 		checked := plan.checked[name]
 		writer := mcpFormatWriterFor(path.MCPConfigType)
 		for _, serverName := range sortedMcpServerNames(config) {
-			if checked[serverName] {
+			_, isPresent := existing[writer.entryKeyFor(serverName)]
+			switch resolveMcpCellAction(checked[serverName], isPresent) {
+			case mcpCellCreate, mcpCellRefresh:
 				mutation, err := applyMCPCell(config, serverName, name)
 				if err != nil {
 					result.Failed = append(result.Failed, McpSyncItem{ServerName: serverName, PathID: name, Detail: err.Error()})
 					continue
 				}
 				result.Applied = append(result.Applied, McpSyncItem{ServerName: serverName, PathID: name, Detail: mutation.Detail})
-				continue
-			}
-			if _, exists := existing[writer.entryKeyFor(serverName)]; !exists {
-				continue
-			}
-			mutation, err := removeMCPCell(config, serverName, name)
-			if err != nil {
-				result.Failed = append(result.Failed, McpSyncItem{ServerName: serverName, PathID: name, Detail: err.Error()})
-				continue
-			}
-			if mutation.UpdatedPath != nil {
-				result.Removed = append(result.Removed, McpSyncItem{ServerName: serverName, PathID: name, Detail: mutation.Detail})
+			case mcpCellRemove:
+				mutation, err := removeMCPCell(config, serverName, name)
+				if err != nil {
+					result.Failed = append(result.Failed, McpSyncItem{ServerName: serverName, PathID: name, Detail: err.Error()})
+					continue
+				}
+				if mutation.UpdatedPath != nil {
+					result.Removed = append(result.Removed, McpSyncItem{ServerName: serverName, PathID: name, Detail: mutation.Detail})
+				}
 			}
 		}
 	}
