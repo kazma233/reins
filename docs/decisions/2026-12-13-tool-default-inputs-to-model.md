@@ -13,6 +13,7 @@
 
 - `model.ts` 新增工具默认输入构造器，与既有三个构造器同区同测法：
   - `toolDefaultModelOptions(appState, providers)`：候选 = 各受管条目实际写入的模型（跳过无提供商归属或空模型的条目），label 取提供商与模型的展示名。
+  - `currentDefaultEntry(appState)`：有提供商归属且写了默认模型的条目（抽屉的档位禁用判定也消费它）。
   - `toolDefaultModelValue` / `toolDefaultReasoningValue`：当前默认模型选项值与档位值的读取。
   - `toolDefaultModelInput(appState, option)`：切默认模型的写入输入（重写该条目、档位保持当前值）。
   - `toolDefaultReasoningInput(appState, value)`：改档位的写入输入（写进当前默认条目）；无当前默认条目时返回 `null`，由调用方决定不动。
@@ -26,5 +27,5 @@
 
 ## 影响面
 
-- providers 域：`model.ts` 新增六个导出；`ToolConfigDrawer.vue` 删除同区私有函数改导入；`ProviderApplyDialog.vue` 的 watch 改用不变量；`model.test.ts` 新增直测（含不变量的三路行为）。
+- providers 域：`model.ts` 新增七个导出（含不变量 `defaultModelInSelection` 与 `currentDefaultEntry`）；`ToolConfigDrawer.vue` 删除同区私有函数改导入；`ProviderApplyDialog.vue` 的 watch 改用不变量；`model.test.ts` 新增直测（含不变量的三路行为）。
 - 纯前端结构收拢，无 Go、bindings 变化。
