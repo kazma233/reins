@@ -31,6 +31,12 @@ import {
   providerSyncApps,
   providerSyncInput,
   providerSyncResultText,
+  defaultModelInSelection,
+  toolDefaultModelInput,
+  toolDefaultModelOptions,
+  toolDefaultModelValue,
+  toolDefaultReasoningInput,
+  toolDefaultReasoningValue,
   providerSyncTargets,
   type ProviderSyncApp,
   reasoningEffortMappingText,
@@ -963,5 +969,116 @@ describe("formToInput", () => {
 
     expect(formToInput(state, ProviderWriteMode.WriteModeCreate).mode).toBe("create");
     expect(formToInput(state, ProviderWriteMode.WriteModeUpdate).mode).toBe("update");
+  });
+});
+
+describe("defaultModelInSelection", () => {
+  it("keeps the current default while it stays inside the selection", () => {
+    expect(defaultModelInSelection("model-a", ["model-a", "model-b"])).toBe("model-a");
+  });
+
+  it("falls back to the first selected model and clears on an empty selection", () => {
+    expect(defaultModelInSelection("model-gone", ["model-a", "model-b"])).toBe("model-a");
+    expect(defaultModelInSelection("model-a", [])).toBe("");
+  });
+});
+
+describe("tool default inputs", () => {
+  function entry(providerId: string, modelIds: string[], defaultModelId: string | null): ProviderAppEntry {
+    return {
+      key: `reins-${providerId}`,
+      status: ProviderAppEntryStatus.EntryStatusApplied,
+      providerId,
+      label: null,
+      baseUrl: null,
+      modelIds,
+      defaultModelId,
+      notes: [],
+    };
+  }
+
+  function model(id: string, label?: string): ProviderModelView {
+    return { id, label: label ?? id };
+  }
+
+  const providers: ProviderView[] = [
+    provider({ id: "openrouter", label: "OpenRouter", models: [model("model-a", "Model A"), model("model-b")] }),
+  ];
+
+  it("builds one option per written model and skips entries without provider or models", () => {
+    const app = appState({
+      entries: [
+        entry("openrouter", ["model-a", "model-b"], "model-a"),
+        entry("other-provider", ["model-x"], null),
+        entry("openrouter", [], null),
+      ],
+    });
+
+    // 条目的提供商不在目录里时照常出候选，label 回退为 providerId 与 modelId。
+    expect(toolDefaultModelOptions(app, providers)).toEqual([
+      {
+        value: JSON.stringify(["openrouter", "model-a"]),
+        label: "OpenRouter · Model A",
+        providerId: "openrouter",
+        modelId: "model-a",
+        modelIds: ["model-a", "model-b"],
+      },
+      {
+        value: JSON.stringify(["openrouter", "model-b"]),
+        label: "OpenRouter · model-b",
+        providerId: "openrouter",
+        modelId: "model-b",
+        modelIds: ["model-a", "model-b"],
+      },
+      {
+        value: JSON.stringify(["other-provider", "model-x"]),
+        label: "other-provider · model-x",
+        providerId: "other-provider",
+        modelId: "model-x",
+        modelIds: ["model-x"],
+      },
+    ]);
+  });
+
+  it("reads the current default as an option value and the level as a raw string", () => {
+    const app = appState({
+      entries: [entry("openrouter", ["model-a", "model-b"], "model-b")],
+      defaultReasoningLevel: ReasoningLevel.ReasoningLow,
+    });
+
+    expect(toolDefaultModelValue(app)).toBe(JSON.stringify(["openrouter", "model-b"]));
+    expect(toolDefaultModelValue(appState())).toBe("");
+    expect(toolDefaultReasoningValue(app)).toBe("low");
+  });
+
+  it("rewrites only the entry owning the chosen model, keeping the current level", () => {
+    const app = appState({ defaultReasoningLevel: ReasoningLevel.ReasoningMedium });
+    const option = toolDefaultModelOptions(
+      appState({ entries: [entry("openrouter", ["model-a", "model-b"], "model-a")] }),
+      providers,
+    )[1]!;
+
+    expect(toolDefaultModelInput(app, option)).toEqual({
+      providerId: "openrouter",
+      modelIds: ["model-a", "model-b"],
+      defaultModelId: "model-b",
+      defaultReasoningLevel: ReasoningLevel.ReasoningMedium,
+    });
+  });
+
+  it("writes the reasoning level into the current default entry, or refuses without one", () => {
+    const app = appState({
+      entries: [entry("openrouter", ["model-a"], "model-a")],
+    });
+
+    expect(toolDefaultReasoningInput(app, "high")).toEqual({
+      providerId: "openrouter",
+      modelIds: ["model-a"],
+      defaultModelId: "model-a",
+      defaultReasoningLevel: ReasoningLevel.ReasoningHigh,
+    });
+    // 空档位 = 清除写入。
+    expect(toolDefaultReasoningInput(app, "")?.defaultReasoningLevel).toBeNull();
+    expect(toolDefaultReasoningInput(appState(), "high")).toBeNull();
   });
 });

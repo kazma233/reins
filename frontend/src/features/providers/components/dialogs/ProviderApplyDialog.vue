@@ -16,6 +16,7 @@ import {
   appLabel,
   applyBlockers,
   CODEX_RESTART_HINT,
+  defaultModelInSelection,
   findAppState,
   initialApplySelection,
   providerApplyInput,
@@ -105,13 +106,7 @@ const modelSelectionItems = computed(() =>
 watch(
   selectedModelIds,
   (ids) => {
-    if (ids.length === 0) {
-      defaultModelId.value = "";
-      return;
-    }
-    if (!ids.includes(defaultModelId.value)) {
-      defaultModelId.value = ids[0];
-    }
+    defaultModelId.value = defaultModelInSelection(defaultModelId.value, ids);
   },
   { deep: true },
 );

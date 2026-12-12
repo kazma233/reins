@@ -343,6 +343,16 @@ export function toolLevelOptions(
   ];
 }
 
+// 默认模型不变量的唯一实现：默认模型必须在已选集合内，不在则顺延为第一
+// 项，集合为空则清空。应用弹窗的初始选择、同步输入与应用弹窗的勾选 watch
+// 三条路径共用。
+export function defaultModelInSelection(
+  defaultModelId: string,
+  modelIds: readonly string[]
+): string {
+  return modelIds.includes(defaultModelId) ? defaultModelId : (modelIds[0] ?? "");
+}
+
 // 应用弹窗的初始选择：优先沿用该平台已写入的模型，并以当前默认模型为
 // 默认项，避免重新应用时顺带换掉默认模型；没有可复用的写入记录（首次
 // 应用）时预选平台目录里的全部模型。默认思考等级取该工具配置里的当前
@@ -362,8 +372,7 @@ export function initialApplySelection(
     .filter((modelId) => providerModels.some((model) => model.id === modelId));
   const modelIds = known.length > 0 ? known : providerModels.map((model) => model.id);
   const currentDefault = applied.find((entry) => entry.defaultModelId)?.defaultModelId;
-  const defaultModelId =
-    currentDefault && modelIds.includes(currentDefault) ? currentDefault : (modelIds[0] ?? "");
+  const defaultModelId = defaultModelInSelection(currentDefault ?? "", modelIds);
   const currentLevel = appState?.defaultReasoningLevel ?? null;
   const defaultReasoningLevel =
     currentLevel && appState && (appState.supportedReasoningLevels ?? []).includes(currentLevel)
@@ -477,11 +486,101 @@ export function providerSyncInput(
     providerId: provider.id,
     app,
     modelIds,
-    defaultModelId:
-      current.defaultModelId && modelIds.includes(current.defaultModelId)
-        ? current.defaultModelId
-        : (modelIds[0] ?? ""),
+    defaultModelId: defaultModelInSelection(current.defaultModelId, modelIds),
     defaultReasoningLevel: current.defaultReasoningLevel,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 工具配置抽屉的默认模型 / 默认档位（切默认模型 = 重写该模型所属条目）
+// ---------------------------------------------------------------------------
+
+export type ToolDefaultModelOption = {
+  value: string;
+  label: string;
+  providerId: string;
+  modelId: string;
+  modelIds: string[];
+};
+
+function modelOptionValue(providerId: string, modelId: string): string {
+  return JSON.stringify([providerId, modelId]);
+}
+
+// 默认模型候选：当前工具里所有受管条目实际写入的模型；默认值只有一个，
+// 切换时按模型所属的提供商重写该条目，其他提供商条目不动。
+export function toolDefaultModelOptions(
+  appState: ProviderAppState,
+  providers: readonly ProviderView[]
+): ToolDefaultModelOption[] {
+  const options: ToolDefaultModelOption[] = [];
+  for (const entry of appState.entries ?? []) {
+    if (!entry.providerId || (entry.modelIds ?? []).length === 0) {
+      continue;
+    }
+    const provider = providers.find((candidate) => candidate.id === entry.providerId);
+    for (const modelId of entry.modelIds ?? []) {
+      const model = provider?.models?.find((candidate) => candidate.id === modelId);
+      options.push({
+        value: modelOptionValue(entry.providerId, modelId),
+        label: `${provider?.label ?? entry.providerId} · ${model?.label ?? modelId}`,
+        providerId: entry.providerId,
+        modelId,
+        modelIds: [...(entry.modelIds ?? [])],
+      });
+    }
+  }
+  return options;
+}
+
+// 有提供商归属且写了默认模型的条目；工具级默认档位就写在这条上。
+export function currentDefaultEntry(appState: ProviderAppState): ProviderAppEntry | null {
+  return (
+    (appState.entries ?? []).find(
+      (entry) => entry.providerId && entry.defaultModelId,
+    ) ?? null
+  );
+}
+
+export function toolDefaultModelValue(appState: ProviderAppState): string {
+  const entry = currentDefaultEntry(appState);
+  return entry?.providerId && entry.defaultModelId
+    ? modelOptionValue(entry.providerId, entry.defaultModelId)
+    : "";
+}
+
+export function toolDefaultReasoningValue(appState: ProviderAppState): string {
+  return appState.defaultReasoningLevel ?? "";
+}
+
+// 切默认模型的写入输入：重写该模型所属条目的模型集，档位保持当前工具默认。
+export function toolDefaultModelInput(
+  appState: ProviderAppState,
+  option: ToolDefaultModelOption
+): Omit<ApplyProviderInput, "app"> {
+  return {
+    providerId: option.providerId,
+    modelIds: option.modelIds,
+    defaultModelId: option.modelId,
+    defaultReasoningLevel: appState.defaultReasoningLevel ?? null,
+  };
+}
+
+// 改档位的写入输入：写进当前默认模型所属条目；没有当前默认条目时返回
+// null（无处可写，调用方不动）。
+export function toolDefaultReasoningInput(
+  appState: ProviderAppState,
+  value: string
+): Omit<ApplyProviderInput, "app"> | null {
+  const entry = currentDefaultEntry(appState);
+  if (!entry?.providerId || !entry.defaultModelId) {
+    return null;
+  }
+  return {
+    providerId: entry.providerId,
+    modelIds: entry.modelIds ?? [],
+    defaultModelId: entry.defaultModelId,
+    defaultReasoningLevel: value === "" ? null : (value as ReasoningLevel),
   };
 }
 

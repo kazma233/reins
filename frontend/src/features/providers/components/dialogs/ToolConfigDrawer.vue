@@ -20,10 +20,16 @@ import {
 } from "@bindings/reins/internal/providers/models";
 import {
   appLabel,
+  currentDefaultEntry,
   ENTRY_STATUS_LABELS,
   protocolLabel,
   reasoningEffortMappingText,
   reapplyProvider,
+  toolDefaultModelInput,
+  toolDefaultModelOptions,
+  toolDefaultModelValue,
+  toolDefaultReasoningInput,
+  toolDefaultReasoningValue,
   toolLevelOptions,
 } from "../../model";
 import { useProvidersAction, type RunProvidersActionOptions } from "../../composables/useProvidersAction";
@@ -214,65 +220,10 @@ function reapplyTarget(entry: ProviderAppEntry): ProviderView | null {
   return reapplyProvider(entry, state?.providers ?? []);
 }
 
-type ToolDefaultModelOption = {
-  value: string;
-  label: string;
-  providerId: string;
-  modelId: string;
-  modelIds: string[];
-};
-
 const defaultErrors = reactive<Partial<Record<ProviderApp, string>>>({});
 
-function modelOptionValue(providerId: string, modelId: string): string {
-  return JSON.stringify([providerId, modelId]);
-}
-
-// 默认模型候选：当前工具里所有受管条目实际写入的模型；默认值只有一个，
-// 切换时按模型所属的提供商重写该条目，其他提供商条目不动。
-function toolDefaultModelOptions(appState: ProviderAppState): ToolDefaultModelOption[] {
-  const providers = state?.providers ?? [];
-  const options: ToolDefaultModelOption[] = [];
-  for (const entry of appState.entries ?? []) {
-    if (!entry.providerId || (entry.modelIds ?? []).length === 0) {
-      continue;
-    }
-    const provider = providers.find((candidate) => candidate.id === entry.providerId);
-    for (const modelId of entry.modelIds ?? []) {
-      const model = provider?.models?.find((candidate) => candidate.id === modelId);
-      options.push({
-        value: modelOptionValue(entry.providerId, modelId),
-        label: `${provider?.label ?? entry.providerId} · ${model?.label ?? modelId}`,
-        providerId: entry.providerId,
-        modelId,
-        modelIds: [...(entry.modelIds ?? [])],
-      });
-    }
-  }
-  return options;
-}
-
-function currentDefaultEntry(appState: ProviderAppState): ProviderAppEntry | null {
-  return (
-    (appState.entries ?? []).find(
-      (entry) => entry.providerId && entry.defaultModelId,
-    ) ?? null
-  );
-}
-
-function toolDefaultModelValue(appState: ProviderAppState): string {
-  const entry = currentDefaultEntry(appState);
-  return entry?.providerId && entry.defaultModelId
-    ? modelOptionValue(entry.providerId, entry.defaultModelId)
-    : "";
-}
-
-function toolDefaultReasoningValue(appState: ProviderAppState): string {
-  return appState.defaultReasoningLevel ?? "";
-}
-
 // 默认模型 / 默认档位都是「重写指定条目并保留其余字段」：错误落点与
-// 刷新范围一致，集中在一处，两个 setter 只负责算输入。
+// 刷新范围一致，集中在一处；输入组装在 model.ts 的构造器里。
 function saveToolDefault(
   appState: ProviderAppState,
   input: Omit<ApplyProviderInput, "app">,
@@ -291,30 +242,21 @@ function saveToolDefault(
 }
 
 function setToolDefaultModel(appState: ProviderAppState, value: string) {
-  const option = toolDefaultModelOptions(appState).find((item) => item.value === value);
+  const option = toolDefaultModelOptions(appState, state?.providers ?? []).find(
+    (item) => item.value === value,
+  );
   if (!option) {
     return;
   }
-  saveToolDefault(appState, {
-    providerId: option.providerId,
-    modelIds: option.modelIds,
-    defaultModelId: option.modelId,
-    // 切默认模型时保留当前工具默认档位。
-    defaultReasoningLevel: appState.defaultReasoningLevel ?? null,
-  });
+  saveToolDefault(appState, toolDefaultModelInput(appState, option));
 }
 
 function setToolDefaultReasoning(appState: ProviderAppState, value: string) {
-  const entry = currentDefaultEntry(appState);
-  if (!entry?.providerId || !entry.defaultModelId) {
+  const input = toolDefaultReasoningInput(appState, value);
+  if (!input) {
     return;
   }
-  saveToolDefault(appState, {
-    providerId: entry.providerId,
-    modelIds: entry.modelIds ?? [],
-    defaultModelId: entry.defaultModelId,
-    defaultReasoningLevel: value === "" ? null : (value as ReasoningLevel),
-  });
+  saveToolDefault(appState, input);
 }
 
 // 行为说明弹窗：内容来自工具能力表 behaviorNotes（适配器实证注释同源）。
@@ -452,9 +394,9 @@ function confirmRemove() {
                 <span class="providers-app__level-label">默认模型</span>
                 <AppSelect
                   :model-value="toolDefaultModelValue(item.appState)"
-                  :options="toolDefaultModelOptions(item.appState)"
+                  :options="toolDefaultModelOptions(item.appState, state?.providers ?? [])"
                   placeholder="未设置"
-                  :disabled="runningAction || toolDefaultModelOptions(item.appState).length === 0"
+                  :disabled="runningAction || toolDefaultModelOptions(item.appState, state?.providers ?? []).length === 0"
                   size="sm"
                   tone="plain"
                   class-name="providers-app__level-select providers-tool-defaults__select"
