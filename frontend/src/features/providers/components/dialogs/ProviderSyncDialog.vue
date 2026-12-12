@@ -8,8 +8,7 @@ import type {
   ProviderView,
   ProvidersState,
 } from "@bindings/reins/internal/providers/models";
-import { extractErrorMessage } from "@shared/lib/errors";
-import { createRequestGuard } from "@shared/lib/request-guard";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import { previewProviderApply } from "../../api";
 import {
   appLabel,
@@ -47,24 +46,21 @@ const emit = defineEmits<{
 
 const selectedIds = ref<string[]>([]);
 const previews = ref<ProviderApplyPreview[]>([]);
-const previewLoading = ref(false);
-const previewError = ref<string | null>(null);
-// 请求编号：选择在请求返回前变化时，丢弃旧响应，避免旧 diff 回填。
-const previewGuard = createRequestGuard();
+const previewLoad = createLatestWins<ProviderApplyPreview[]>();
+const previewLoading = previewLoad.loading;
+const previewError = previewLoad.error;
 
 // 父组件在打开时才挂载本弹窗，open 与 provider 在同一次更新里置位；首次
 // 挂载时 open 已是 true 而 watch 不会触发，必须 immediate 做首次初始化。
 watch(
   () => props.open,
   (open) => {
-    previewGuard.invalidate();
-    previewLoading.value = false;
+    previewLoad.invalidate();
     if (!open) {
       return;
     }
     selectedIds.value = [...props.initialSelectedIds];
     previews.value = [];
-    previewError.value = null;
   },
   { immediate: true }
 );
@@ -135,39 +131,30 @@ async function runPreview() {
     props.targetApps.length === 0 ||
     selectedIds.value.length === 0
   ) {
-    previewGuard.invalidate();
-    previewLoading.value = false;
+    previewLoad.invalidate();
     previews.value = [];
-    previewError.value = null;
     return;
   }
-  const requestId = previewGuard.next();
+  // 选择在请求返回前变化时，丢弃旧响应，避免旧 diff 回填。
   const key = selectionKey.value;
-  previewLoading.value = true;
-  previewError.value = null;
-  try {
-    const results = await Promise.all(
-      props.targetApps.map((app) =>
-        previewProviderApply(
-          providerSyncInput(props.state!, props.provider, app, selectedIds.value),
+  await previewLoad.run({
+    fetch: () =>
+      Promise.all(
+        props.targetApps.map((app) =>
+          previewProviderApply(
+            providerSyncInput(props.state!, props.provider, app, selectedIds.value),
+          ),
         ),
       ),
-    );
-    if (!previewGuard.isLatest(requestId) || selectionKey.value !== key) {
-      return;
-    }
-    previews.value = results;
-  } catch (error) {
-    if (!previewGuard.isLatest(requestId) || selectionKey.value !== key) {
-      return;
-    }
-    previewError.value = extractErrorMessage(error, "生成预览失败。");
-    previews.value = [];
-  } finally {
-    if (previewGuard.isLatest(requestId)) {
-      previewLoading.value = false;
-    }
-  }
+    apply: (results) => {
+      previews.value = results;
+    },
+    failureText: "生成预览失败。",
+    isCurrent: () => selectionKey.value === key,
+    onFailed: () => {
+      previews.value = [];
+    },
+  });
 }
 
 function confirm() {

@@ -19,8 +19,7 @@ import {
   itemSearchText,
   type TimelineItem
 } from "../timeline-group";
-import { extractErrorMessage } from "@shared/lib/errors";
-import { createRequestGuard } from "@shared/lib/request-guard";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import { formatTimestamp, formatTokenCount } from "@shared/lib/format";
 import { formatSourceAppName } from "../source-app";
 import { formatSessionModels } from "../session-models";
@@ -168,16 +167,19 @@ const rootSessionId = computed(
 
 // 子代理过程弹窗：入口行与顶部 tab 共用同一实例。
 // 内容按需从后端取该 agent 的完整消息，不依赖时间线分页已加载范围。
-type SubagentDialogState = {
-  sessionId: string;
-  label: string;
-  loading: boolean;
-  error: string | null;
-  items: TimelineItem[];
-};
-
-const subagentDialog = ref<SubagentDialogState | null>(null);
-const subagentRequestGuard = createRequestGuard();
+// 面板信息与取数状态分持，模板消费的完整弹窗对象由 computed 合成。
+const subagentPanel = ref<{ sessionId: string; label: string } | null>(null);
+const subagentItems = ref<TimelineItem[]>([]);
+const subagentLoad = createLatestWins<TimelineItem[]>();
+const subagentDialog = computed(() => {
+  if (!subagentPanel.value) return null;
+  return {
+    ...subagentPanel.value,
+    loading: subagentLoad.loading.value,
+    error: subagentLoad.error.value,
+    items: subagentItems.value,
+  };
+});
 
 async function openSubagentDialog(sessionId: string, label: string) {
   const detail = activeDetail.value;
@@ -185,48 +187,31 @@ async function openSubagentDialog(sessionId: string, label: string) {
     return;
   }
 
-  const requestId = subagentRequestGuard.next();
-  subagentDialog.value = { sessionId, label, loading: true, error: null, items: [] };
-
-  try {
-    const agentMessages = await getSessionAgentMessages(
-      detail.summary.sourceApp,
-      detail.summary.sourceSessionId,
-      sessionId
-    );
-
-    if (!subagentRequestGuard.isLatest(requestId)) {
-      return;
-    }
-
-    // 子代理消息里带上标记消息,分组后只剩入口项;取其内部条目作为弹窗内容
-    const group = buildTimelineItems(agentMessages).find(
-      (item) => item.kind === "subagent-group"
-    );
-    subagentDialog.value = {
-      sessionId,
-      label,
-      loading: false,
-      error: null,
-      items: group && group.kind === "subagent-group" ? group.items : []
-    };
-  } catch (error) {
-    if (!subagentRequestGuard.isLatest(requestId)) {
-      return;
-    }
-    subagentDialog.value = {
-      sessionId,
-      label,
-      loading: false,
-      error: extractErrorMessage(error, "加载子代理内容失败。"),
-      items: []
-    };
-  }
+  subagentPanel.value = { sessionId, label };
+  subagentItems.value = [];
+  await subagentLoad.run({
+    fetch: async () => {
+      const agentMessages = await getSessionAgentMessages(
+        detail.summary.sourceApp,
+        detail.summary.sourceSessionId,
+        sessionId
+      );
+      // 子代理消息里带上标记消息,分组后只剩入口项;取其内部条目作为弹窗内容
+      const group = buildTimelineItems(agentMessages).find(
+        (item) => item.kind === "subagent-group"
+      );
+      return group && group.kind === "subagent-group" ? group.items : [];
+    },
+    apply: (items) => {
+      subagentItems.value = items;
+    },
+    failureText: "加载子代理内容失败。",
+  });
 }
 
 function closeSubagentDialog() {
-  subagentRequestGuard.invalidate();
-  subagentDialog.value = null;
+  subagentLoad.invalidate();
+  subagentPanel.value = null;
 }
 
 function handleAgentTabClick(agent: SessionAgent) {

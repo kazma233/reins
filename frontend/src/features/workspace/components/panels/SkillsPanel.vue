@@ -13,7 +13,7 @@ import AppCard from "@shared/ui/AppCard.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import AppTooltip from "@shared/ui/AppTooltip.vue";
 import ConfigProblemCard from "../ConfigProblemCard.vue";
-import { extractErrorMessage } from "@shared/lib/errors";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import { getSkillPathOverview } from "../../api";
 import { configProblemsOf, problemsInKind } from "../../configProblems";
 import { skillPathDirStateInfo, useSkillDirLinks } from "../../skillDirLink";
@@ -79,25 +79,26 @@ function pathDirDetail(pathName: string): string {
 // 路径卡片摘要：一次读取全部路径的计数；Skills tab 激活时加载，工作区状态
 // 刷新（写操作、来源编辑）后重新读取。读取失败只影响计数，不挡面板本身。
 const pathOverview = ref<SkillPathOverview[]>([]);
-const pathOverviewError = ref<string | null>(null);
-let overviewToken = 0;
+// 每次触发先作废上一轮读取；读取失败只影响计数，不挡面板本身。
+const overviewLoad = createLatestWins<SkillPathOverview[]>();
+const pathOverviewError = overviewLoad.error;
 async function loadPathOverview() {
-  const token = ++overviewToken;
   if (!configDocument.value) {
+    // 没有配置文档时不发起读取，仅作废上一轮并清空计数。
+    overviewLoad.invalidate();
     pathOverview.value = [];
-    pathOverviewError.value = null;
     return;
   }
-  try {
-    const next = await getSkillPathOverview();
-    if (token !== overviewToken) return;
-    pathOverview.value = next;
-    pathOverviewError.value = null;
-  } catch (error) {
-    if (token !== overviewToken) return;
-    pathOverview.value = [];
-    pathOverviewError.value = extractErrorMessage(error, "读取技能路径状态失败。");
-  }
+  await overviewLoad.run({
+    fetch: () => getSkillPathOverview(),
+    apply: (next) => {
+      pathOverview.value = next;
+    },
+    failureText: "读取技能路径状态失败。",
+    onFailed: () => {
+      pathOverview.value = [];
+    },
+  });
 }
 watch([configDocument, inspection], () => void loadPathOverview(), { immediate: true });
 type SkillPathCard = {

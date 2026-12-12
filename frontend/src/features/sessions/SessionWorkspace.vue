@@ -22,9 +22,9 @@ import {
   placeholderOverview,
   resolveSelectedSummary
 } from "./session-selection";
-import type { SessionPage, SessionSummary, SourceStatus } from "./types";
+import type { SessionOverview, SessionPage, SessionSummary, SourceStatus } from "./types";
 import { extractErrorMessage } from "@shared/lib/errors";
-import { createRequestGuard } from "@shared/lib/request-guard";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import AppPageHeader from "@shared/ui/AppPageHeader.vue";
 
@@ -57,7 +57,6 @@ const reverseSessions = ref(false);
 // 错误态常驻在各自出错区域，直到重试成功或下一次加载开始。
 const sourceError = ref<string | null>(null);
 const listError = ref<string | null>(null);
-const detailError = ref<string | null>(null);
 const loadMoreError = ref<string | null>(null);
 // Force-trigger the session list watcher once after source detection completes,
 // so the list actually loads when the initial selectedSource happens to equal
@@ -75,8 +74,11 @@ const contentPanelRef = ref<HTMLElement | null>(null);
 // forward the current value, not the reactive ref.
 provide("sessionScrollContainer", contentPanelRef);
 
-// 详情流的竞态守卫;列表流的竞态由 createPagedList 的请求 key 承担。
-const detailRequestGuard = createRequestGuard();
+// 详情流的竞态由 latest-wins 机器承担;列表流的竞态由 createPagedList 的请求 key 承担。
+const detailLoad = createLatestWins<SessionOverview>();
+const detailError = detailLoad.error;
+// 加载位住在工作区状态 store（详情视图的骨架与列表视图共用）：桥接机器的加载位。
+watch(detailLoad.loading, (value) => sessionStore.setLoadingDetail(value));
 // 请求 key 只能区分同一实例内的新旧请求，卸载后仍需阻止在途响应写回 store。
 let unmounted = false;
 onUnmounted(() => {
@@ -93,7 +95,7 @@ const selectedSummary = computed(() =>
 
 function clearSelectedSession(options?: { invalidateDetailRequest?: boolean }) {
   if (options?.invalidateDetailRequest) {
-    detailRequestGuard.invalidate();
+    detailLoad.invalidate();
   }
   sessionStore.setSelectedSessionKey(null);
   sessionStore.setSessionOverview(null);
@@ -205,54 +207,27 @@ watch(
     () => selectedSummary.value?.sourceSessionId
   ],
   (_new, _old, onCleanup) => {
-    let cancelled = false;
-    const requestId = detailRequestGuard.next();
-    detailError.value = null;
-
-    async function loadDetail() {
-      if (!selectedSessionKey.value) {
-        sessionStore.setSessionOverview(null);
-        sessionStore.setLoadingDetail(false);
-        return;
-      }
-
-      const summary = selectedSummary.value;
-      if (!canLoadDetail(summary, selectedSource.value)) {
-        sessionStore.setSessionOverview(null);
-        sessionStore.setLoadingDetail(false);
-        return;
-      }
-
-      sessionStore.setLoadingDetail(true);
-      sessionStore.setSessionOverview(placeholderOverview(summary));
-
-      try {
-        const nextDetail = await getSessionOverview(
-          summary.sourceApp,
-          summary.sourceSessionId
-        );
-
-        if (cancelled || !detailRequestGuard.isLatest(requestId)) {
-          return;
-        }
-
-        sessionStore.setSessionOverview(nextDetail);
-      } catch (error) {
-        if (cancelled || !detailRequestGuard.isLatest(requestId)) {
-          return;
-        }
-        detailError.value = extractErrorMessage(
-          error,
-          "加载会话详情失败。"
-        );
-      } finally {
-        if (!cancelled && detailRequestGuard.isLatest(requestId)) {
-          sessionStore.setLoadingDetail(false);
-        }
-      }
+    // 每次触发都作废上一轮：加载位与错误位随之复位，早退分支的复位经 store 桥生效。
+    detailLoad.invalidate();
+    const summary = selectedSummary.value;
+    if (!selectedSessionKey.value || !canLoadDetail(summary, selectedSource.value)) {
+      sessionStore.setSessionOverview(null);
+      sessionStore.setLoadingDetail(false);
+      return;
     }
 
-    void loadDetail();
+    let cancelled = false;
+    void detailLoad.run({
+      fetch: async () => {
+        sessionStore.setSessionOverview(placeholderOverview(summary));
+        return getSessionOverview(summary.sourceApp, summary.sourceSessionId);
+      },
+      apply: (nextDetail) => {
+        sessionStore.setSessionOverview(nextDetail);
+      },
+      failureText: "加载会话详情失败。",
+      isCurrent: () => !cancelled,
+    });
 
     onCleanup(() => {
       cancelled = true;
@@ -288,7 +263,7 @@ async function handleRefresh() {
   request.begin();
   listError.value = null;
   loadMoreError.value = null;
-  detailRequestGuard.invalidate();
+  detailLoad.invalidate();
   detailReloadToken.value += 1;
 
   try {

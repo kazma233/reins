@@ -6,6 +6,7 @@ import {
   refreshGitSkillSource,
 } from "../api";
 import { extractErrorMessage } from "@shared/lib/errors";
+import { createRequestGuard } from "@shared/lib/request-guard";
 import { SkillSourceCacheState } from "../types";
 import type {
   SkillSourceConfigView,
@@ -50,7 +51,9 @@ export function useSourceAssociatedPreview(
   const refreshError = ref<string | null>(null);
   // 拉取被取消或失败后留下的说明；非空即表示本次打开不再自动拉取。
   const pullDismissedNote = ref<string | null>(null);
-  let loadToken = 0;
+  // 一轮「读取 → 按需拉取 → 重读」共享一个请求号；管线里除令牌外的状态
+  // 都是领域语义，竞态只由这个守卫承担。
+  const loadGuard = createRequestGuard();
 
   // 更新预演带回的 git 缓存新鲜度；降级（更新预演没读成）时无从拉取。
   const cacheState = computed<SkillSourceCacheState | null>(() =>
@@ -89,7 +92,7 @@ export function useSourceAssociatedPreview(
         : previewSourceAssociatedUpdate(source.id),
       previewSourceAssociatedRemoval(source.id),
     ]);
-    if (token !== loadToken) return null;
+    if (!loadGuard.isLatest(token)) return null;
 
     const failures: string[] = [];
     if (updateSettled.status === "fulfilled") {
@@ -159,17 +162,17 @@ export function useSourceAssociatedPreview(
     forcePulling.value = pull === "force";
     try {
       const refreshed = await refreshGitSkillSource(source.id);
-      if (token !== loadToken) return;
+      if (!loadGuard.isLatest(token)) return;
       if (refreshed.cancelled) {
         settlePull("已取消", true);
         return;
       }
     } catch (pullError) {
-      if (token !== loadToken) return;
+      if (!loadGuard.isLatest(token)) return;
       settlePull(extractErrorMessage(pullError, "拉取来源失败。"), false);
       return;
     } finally {
-      if (token === loadToken) {
+      if (loadGuard.isLatest(token)) {
         pulling.value = false;
         forcePulling.value = false;
       }
@@ -186,7 +189,7 @@ export function useSourceAssociatedPreview(
     if (!source) return;
     const pull = options.pull ?? "auto";
     const background = options.background ?? false;
-    const token = ++loadToken;
+    const token = loadGuard.next();
     if (!background) {
       loading.value = true;
       error.value = null;
@@ -209,7 +212,7 @@ export function useSourceAssociatedPreview(
   }
 
   function reset() {
-    loadToken += 1;
+    loadGuard.invalidate();
     loading.value = false;
     pulling.value = false;
     forcePulling.value = false;

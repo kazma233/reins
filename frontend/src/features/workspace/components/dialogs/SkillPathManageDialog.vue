@@ -9,6 +9,7 @@ import {
   removeSkillPathEntry,
 } from "../../api";
 import { extractErrorMessage } from "@shared/lib/errors";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import AppInfoTip from "@shared/ui/AppInfoTip.vue";
 import AppTooltip from "@shared/ui/AppTooltip.vue";
 import ConfirmDialog from "@shared/ui/ConfirmDialog.vue";
@@ -74,8 +75,7 @@ const emit = defineEmits<{ close: [] }>();
 const content = ref<SkillPathContent | null>(null);
 // 每个已登记来源固定占一个可折叠区块；未加载的来源展开时才读取技能。
 const sections = ref<ManagedSourceSection[]>([]);
-const loading = ref(false);
-const loadError = ref<string | null>(null);
+// loading / loadError 由盘面内容读取的 latest-wins 机器持有（见 contentLoad）。
 const applyError = ref<string | null>(null);
 const applying = ref(false);
 const removing = ref(false);
@@ -277,27 +277,25 @@ function syncSectionsFromContent() {
   sections.value = next;
 }
 
-let loadToken = 0;
+const contentLoad = createLatestWins<SkillPathContent>();
+const loading = contentLoad.loading;
+const loadError = contentLoad.error;
 
 async function loadContent() {
   const pathName = props.pathName;
   if (!pathName) return;
-  const token = ++loadToken;
-  loading.value = true;
-  loadError.value = null;
-  try {
-    const next = await getSkillPathContent(pathName);
-    if (token !== loadToken) return;
-    content.value = next;
-    syncSectionsFromContent();
-  } catch (error) {
-    if (token !== loadToken) return;
-    content.value = null;
-    sections.value = [];
-    loadError.value = extractErrorMessage(error, "读取技能路径内容失败。");
-  } finally {
-    if (token === loadToken) loading.value = false;
-  }
+  await contentLoad.run({
+    fetch: () => getSkillPathContent(pathName),
+    apply: (next) => {
+      content.value = next;
+      syncSectionsFromContent();
+    },
+    failureText: "读取技能路径内容失败。",
+    onFailed: () => {
+      content.value = null;
+      sections.value = [];
+    },
+  });
 }
 
 function ensureSection(source: SkillSourceConfigView): ManagedSourceSection {
@@ -530,7 +528,7 @@ watch(
   () => [props.open, props.pathName],
   ([open]) => {
     if (!open || !props.pathName) {
-      loadToken += 1;
+      contentLoad.invalidate();
       content.value = null;
       sections.value = [];
       receipts.value = [];

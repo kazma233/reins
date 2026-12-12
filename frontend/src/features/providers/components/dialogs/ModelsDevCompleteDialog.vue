@@ -3,12 +3,13 @@ import { computed, ref, watch } from "vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import { vStickyShadow } from "@shared/ui/sticky-shadow";
-import { extractErrorMessage } from "@shared/lib/errors";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import { fetchModelsdevCatalog } from "../../api";
 import {
   ModelsDevMatchStatus,
   type ModelsDevCandidate,
   type ModelsDevMeta,
+  type ModelsDevMatchResult,
 } from "@bindings/reins/internal/providers/models";
 
 // 从 models.dev 补全弹窗：打开即发起查询，弹窗自己承载加载/失败中间态
@@ -28,17 +29,21 @@ const emit = defineEmits<{
 
 type DialogState = "loading" | "candidates" | "none";
 
-const state = ref<DialogState>("loading");
-const errorText = ref("");
 const candidates = ref<ModelsDevCandidate[]>([]);
 const selected = ref(0);
-// 关闭弹窗后到达的响应不再回填：请求编号在每次打开/关闭时自增。
-let requestToken = 0;
+// 关闭弹窗后到达的响应不再回填：打开/关闭都作废上一轮查询。
+const catalogLoad = createLatestWins<ModelsDevMatchResult>();
+const errorText = computed(() => catalogLoad.error.value ?? "");
+// 加载/候选/空态从机器的加载位与候选集合推导，不再手写状态迁移。
+const state = computed<DialogState>(() => {
+  if (catalogLoad.loading.value) return "loading";
+  return candidates.value.length > 0 ? "candidates" : "none";
+});
 
 watch(
   () => props.open,
   (open) => {
-    requestToken += 1;
+    catalogLoad.invalidate();
     if (open) {
       void runFetch();
     }
@@ -53,37 +58,25 @@ const dialogTitle = computed(() => {
 });
 
 async function runFetch() {
-  const token = (requestToken += 1);
-  state.value = "loading";
-  errorText.value = "";
   candidates.value = [];
   selected.value = 0;
-  try {
-    const result = await fetchModelsdevCatalog(props.providerId, props.modelId);
-    if (token !== requestToken) {
-      return;
-    }
-    // 唯一匹配直接回填并关闭，调用方负责提示。
-    if (result.status === ModelsDevMatchStatus.MatchExact && result.meta) {
-      emit("apply", result.meta);
-      return;
-    }
-    if (
-      result.status === ModelsDevMatchStatus.MatchCandidates &&
-      (result.candidates ?? []).length > 0
-    ) {
-      candidates.value = result.candidates ?? [];
-      state.value = "candidates";
-      return;
-    }
-    state.value = "none";
-  } catch (error) {
-    if (token !== requestToken) {
-      return;
-    }
-    errorText.value = extractErrorMessage(error, "models.dev 查询失败。");
-    state.value = "none";
-  }
+  await catalogLoad.run({
+    fetch: () => fetchModelsdevCatalog(props.providerId, props.modelId),
+    apply: (result) => {
+      // 唯一匹配直接回填并关闭，调用方负责提示。
+      if (result.status === ModelsDevMatchStatus.MatchExact && result.meta) {
+        emit("apply", result.meta);
+        return;
+      }
+      if (
+        result.status === ModelsDevMatchStatus.MatchCandidates &&
+        (result.candidates ?? []).length > 0
+      ) {
+        candidates.value = result.candidates ?? [];
+      }
+    },
+    failureText: "models.dev 查询失败。",
+  });
 }
 
 function confirm() {

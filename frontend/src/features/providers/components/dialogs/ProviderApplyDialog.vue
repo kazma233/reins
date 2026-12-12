@@ -2,8 +2,7 @@
 import { computed, ref, watch } from "vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import AppLoadError from "@shared/ui/AppLoadError.vue";
-import { extractErrorMessage } from "@shared/lib/errors";
-import { createRequestGuard } from "@shared/lib/request-guard";
+import { createLatestWins } from "@shared/lib/latest-wins";
 import { previewProviderApply } from "../../api";
 import { ProviderApp } from "@bindings/reins/internal/agents/models";
 import {
@@ -47,11 +46,11 @@ const selectedModelIds = ref<string[]>([]);
 const defaultModelId = ref("");
 const defaultReasoningLevel = ref<ReasoningLevel | null>(null);
 const preview = ref<ProviderApplyPreview | null>(null);
-const previewLoading = ref(false);
 // 预览失败的重试入口就在原位，错误文案不必随着下一次成功消失得无影无踪。
-const previewError = ref<string | null>(null);
-// 请求编号：输入在请求返回前变化时，丢弃旧响应，避免旧 diff 回填。
-const previewGuard = createRequestGuard();
+// 输入在请求返回前变化时丢弃旧响应，避免旧 diff 回填。
+const previewLoad = createLatestWins<ProviderApplyPreview>();
+const previewLoading = previewLoad.loading;
+const previewError = previewLoad.error;
 
 // 父组件在打开时才挂载本弹窗，且 open 与 app/providerId 在同一次更新里置位，
 // 首次挂载时 open 已是 true 而 watch 不会触发；必须 immediate 才能做首次初始化。
@@ -59,13 +58,11 @@ watch(
   () => props.open,
   (open) => {
     // 打开/关闭都作废上一轮预览请求，旧响应不能落到新一次的弹窗里。
-    previewGuard.invalidate();
-    previewLoading.value = false;
+    previewLoad.invalidate();
     if (!open) {
       return;
     }
     preview.value = null;
-    previewError.value = null;
     const selection = initialApplySelection(
       findAppState(props.state, props.app),
       props.provider
@@ -154,29 +151,20 @@ async function runPreview() {
   if (!props.open) {
     return;
   }
-  const requestId = previewGuard.next();
+  // 请求期间选择又变了：旧结果不能回填成「当前预览」。
   const inputKey = currentInputKey.value;
-  previewLoading.value = true;
-  previewError.value = null;
-  try {
-    const result = await previewProviderApply(currentInput());
-    // 请求期间选择又变了：旧结果不能回填成「当前预览」。
-    if (!previewGuard.isLatest(requestId) || currentInputKey.value !== inputKey) {
-      return;
-    }
-    preview.value = result;
-  } catch (error) {
-    if (!previewGuard.isLatest(requestId) || currentInputKey.value !== inputKey) {
-      return;
-    }
+  await previewLoad.run({
+    fetch: () => previewProviderApply(currentInput()),
+    apply: (result) => {
+      preview.value = result;
+    },
     // 后端错误经 extractErrorMessage 归一（Error 与字符串形态都能透出原因）。
-    previewError.value = extractErrorMessage(error, "生成预览失败。");
-    preview.value = null;
-  } finally {
-    if (previewGuard.isLatest(requestId)) {
-      previewLoading.value = false;
-    }
-  }
+    failureText: "生成预览失败。",
+    isCurrent: () => currentInputKey.value === inputKey,
+    onFailed: () => {
+      preview.value = null;
+    },
+  });
 }
 
 function confirm() {
