@@ -310,9 +310,9 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 		for _, key := range sortedStringKeys(providersTable) {
 			value, _ := tomlTable(providersTable[key])
 			_, hasBaseURL := nodeAsTOMLStr(tomlGet(value, "base_url"))
-			wire, hasWire := nodeAsTOMLStr(tomlGet(value, "wire_api"))
+			wire, _ := nodeAsTOMLStr(tomlGet(value, "wire_api"))
 			if strings.HasPrefix(key, ReinsPrefix) && key != registration &&
-				hasBaseURL && hasWire && wire == wireAPI() {
+				codexEntryRecognizable(hasBaseURL, wire) {
 				delete(providersTable, key)
 			}
 		}
@@ -382,6 +382,13 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 	}, nil
 }
 
+// codexEntryRecognizable：reins- 条目「内容仍可识别」的唯一口径——必须带
+// base_url 且 wire_api 是协议写入拼写；用户手工改过的漂移配置不自动删。
+// Apply 清旧条目与 Remove 硬门共同消费；wire 缺失时为空串恒不匹配。
+func codexEntryRecognizable(hasBaseURL bool, wire string) bool {
+	return hasBaseURL && wire == wireAPI()
+}
+
 func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
 	_ = provider
 	path, err := codexConfigPath(env)
@@ -402,11 +409,10 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 	if providersTable, ok := tomlTable(tomlGet(rootTable, "model_providers")); ok {
 		if entry, exists := providersTable[registration]; exists {
 			entryTable, _ := tomlTable(entry)
-			// 只删内容仍可识别的条目：必须带 base_url 且 wire_api 是
-			// responses；用户改过的漂移配置不自动删。
+			// 只删内容仍可识别的条目；用户改过的漂移配置不自动删。
 			_, hasBaseURL := nodeAsTOMLStr(tomlGet(entryTable, "base_url"))
-			wire, hasWire := nodeAsTOMLStr(tomlGet(entryTable, "wire_api"))
-			if !hasBaseURL || !hasWire || wire != wireAPI() {
+			wire, _ := nodeAsTOMLStr(tomlGet(entryTable, "wire_api"))
+			if !codexEntryRecognizable(hasBaseURL, wire) {
 				return nil, modifiedEntryError(registration)
 			}
 			recognizable = true
