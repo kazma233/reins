@@ -12,11 +12,9 @@ import DialogShell from "@shared/ui/DialogShell.vue";
 import { vStickyShadow } from "@shared/ui/sticky-shadow";
 import PathStatusRow, { type PathStatus } from "../PathStatusRow.vue";
 import {
-  distributionReceipt,
-  settleReceipt,
+  appliedDistribution,
+  distributionFailure,
   skillLinkStateInfo,
-  syncRemoveReceipt,
-  type SyncReceipt,
 } from "../../syncAssociations";
 import { useSourceAssociatedPreview } from "../../composables/useSourceAssociatedPreview";
 import { SkillPathEntryKind, SourceAssociatedSkipReason } from "../../types";
@@ -34,13 +32,17 @@ type SourceAssociatedDialogProps = {
   workspace: WorkspaceStateContext;
 };
 
-type ApplyReceipt = SyncReceipt & { pathId: string; seq: number };
-
 // 单视图无模式：行 = 已关联路径（双预演并集），动作分三层粒度。
 // - 开始更新：一次 update_source_associated，后端重算预演那份分发计划并落盘
 // - 行移除 / 全部移除：remove_source_sync（目标集来自移除预演的指向判定）
 // - 展开后单技能移除：remove_skill_path_entry（懒加载路径内容）
 // 口径差异见 docs/context/2026-09-06-skills-sync-logic.md §5，不在前端抹平。
+type RowOutcome = {
+  tone: "success" | "failure";
+  label: string;
+  text: string;
+};
+
 type PathRow = {
   pathId: string;
   dir: string;
@@ -49,6 +51,7 @@ type PathRow = {
   statusLabel: string;
   conflicts: SourceSyncConflict[];
   removeLinks: SkillSyncItem[];
+  outcome: RowOutcome | null;
 };
 
 // 行展开内容的懒加载缓存：首次展开请求，行内改动后整体失效重读。
@@ -69,7 +72,9 @@ const props = defineProps<SourceAssociatedDialogProps>();
 const emit = defineEmits<{ close: [] }>();
 
 const applying = ref(false);
-const receipts = ref<ApplyReceipt[]>([]);
+// 每条路径最近一次操作的结果（更新 / 移除）；结果只挂在自己的路径行上，
+// 底部不再设汇总提示栏。失败项保留原因文本在行内展开显示。
+const rowOutcomes = ref<Record<string, RowOutcome>>({});
 
 // 双预演的读取与 git 缓存的拉取编排：打开时用本地缓存瞬间显示，缓存过期再
 // 后台拉取、拉完重读；取消或拉取失败都保留本地内容。
@@ -91,9 +96,9 @@ const {
   cancelFetch,
   reset: resetPreviews,
 } = useSourceAssociatedPreview(() => props.source, props.workspace, {
-  // 新一轮前台读取：上一轮的回执不再对应屏幕上的内容。
+  // 新一轮前台读取：上一轮的结果不再对应屏幕上的内容。
   onForegroundLoad: () => {
-    receipts.value = [];
+    rowOutcomes.value = {};
   },
   // 拉取落地后预演被整体替换：展开中的行内容可能已过期。
   onContentReplaced: invalidateRowContent,
@@ -105,8 +110,6 @@ const rowContent = reactive<Record<string, RowContent>>({});
 const pendingRemoval = ref<PendingRemoval | null>(null);
 const removing = ref(false);
 const removalError = ref<string | null>(null);
-
-let receiptSeq = 0;
 
 const rows = computed<PathRow[]>(() => {
   const removeByPath = new Map(
@@ -124,6 +127,7 @@ const rows = computed<PathRow[]>(() => {
       statusLabel: skipLabel(path.skipReason),
       conflicts: path.conflicts ?? [],
       removeLinks: removeByPath.get(path.pathId)?.links ?? [],
+      outcome: rowOutcomes.value[path.pathId] ?? null,
     });
   }
   // 只在移除预演里出现的路径（指进来源但不匹配规则的链接）：也要可见，
@@ -138,6 +142,7 @@ const rows = computed<PathRow[]>(() => {
       statusLabel: "",
       conflicts: [],
       removeLinks: path.links ?? [],
+      outcome: rowOutcomes.value[path.pathId] ?? null,
     });
   }
   return merged;
@@ -184,6 +189,7 @@ function skipLabel(reason: SourceAssociatedSkipReason): string {
 }
 
 function rowMeta(row: PathRow): string {
+  if (row.outcome?.tone === "success") return row.outcome.text;
   if (row.counts) {
     return `新增 ${row.counts.add} · 净移除 ${row.counts.remove} · 刷新 ${row.counts.refresh}`;
   }
@@ -191,8 +197,18 @@ function rowMeta(row: PathRow): string {
 }
 
 function rowStatuses(row: PathRow): PathStatus[] {
-  if (!row.skipped) return [];
+  if (row.outcome || !row.skipped) return [];
   return [{ label: row.statusLabel, tone: "danger" }];
+}
+
+function rowOutcomeClass(outcome: RowOutcome): string {
+  return outcome.tone === "success"
+    ? "pill success-pill manager-path-row__outcome"
+    : "pill danger-pill manager-path-row__outcome";
+}
+
+function rowFailureText(row: PathRow): string | null {
+  return row.outcome?.tone === "failure" ? row.outcome.text : null;
 }
 
 function isExpanded(row: PathRow): boolean {
@@ -260,14 +276,28 @@ async function handleApply() {
 
   applying.value = true;
   error.value = null;
-  receipts.value = [];
-  // 只回执这次尝试更新的路径；本来就被跳过的路径已在行里标明原因。
+  rowOutcomes.value = {};
+  // 只回写这次尝试更新的路径；本来就被跳过的路径已在行里标明原因。
   const attempted = new Set(targets.map((row) => row.pathId));
   try {
     const units = await updateSourceAssociated(source.id);
-    receipts.value = (units ?? [])
-      .filter((unit) => attempted.has(unit.pathId))
-      .map((unit) => ({ pathId: unit.pathId, seq: ++receiptSeq, ...distributionReceipt(unit) }));
+    const nextOutcomes: Record<string, RowOutcome> = {};
+    for (const unit of units ?? []) {
+      if (!attempted.has(unit.pathId)) continue;
+      const applied = appliedDistribution(unit);
+      if (applied) {
+        nextOutcomes[unit.pathId] = {
+          tone: "success",
+          label: "已更新",
+          text: applied.summary,
+        };
+        continue;
+      }
+      const failure = distributionFailure(unit, { skipped: "已跳过", failed: "更新失败" });
+      if (!failure) continue;
+      nextOutcomes[unit.pathId] = { tone: "failure", ...failure };
+    }
+    rowOutcomes.value = nextOutcomes;
     await afterMutate();
   } catch (applyError) {
     error.value = extractErrorMessage(applyError, "更新失败。");
@@ -321,6 +351,23 @@ const removalDescription = computed(() => {
   return `将删除「${pending.link.destinationPath}」的目录链接。单路径移除不是永久排除，「开始更新」仍会按来源规则装回。`;
 });
 
+// 路径级移除失败只回写到该路径行；成功的路径随重演从列表消失，
+// 列表收敛本身就是成功反馈。
+async function removePathFromSource(pathId: string) {
+  const source = props.source;
+  if (!source) return;
+  try {
+    await removeSourceSync(source.id, [pathId]);
+    delete rowOutcomes.value[pathId];
+  } catch (removeError) {
+    rowOutcomes.value[pathId] = {
+      tone: "failure",
+      label: "移除失败",
+      text: extractErrorMessage(removeError, "移除失败。"),
+    };
+  }
+}
+
 async function confirmRemoval() {
   const pending = pendingRemoval.value;
   const source = props.source;
@@ -331,32 +378,21 @@ async function confirmRemoval() {
     if (pending.kind === "all") {
       for (const row of rows.value) {
         if (row.removeLinks.length === 0) continue;
-        const receipt = await settleReceipt(
-          () => removeSourceSync(source.id, [row.pathId]),
-          syncRemoveReceipt,
-          "移除失败。",
-        );
-        receipts.value.push({ pathId: row.pathId, seq: ++receiptSeq, ...receipt });
+        await removePathFromSource(row.pathId);
       }
     } else if (pending.kind === "path") {
-      const receipt = await settleReceipt(
-        () => removeSourceSync(source.id, [pending.pathId]),
-        syncRemoveReceipt,
-        "移除失败。",
-      );
-      receipts.value.push({ pathId: pending.pathId, seq: ++receiptSeq, ...receipt });
+      await removePathFromSource(pending.pathId);
     } else {
       const item = await removeSkillPathEntry(
         pending.pathId,
         pending.link.skillName,
         SkillPathEntryKind.SkillPathEntryLink,
       );
-      receipts.value.push({
-        pathId: pending.pathId,
-        seq: ++receiptSeq,
-        text: `移除链接 ${item.skillName}。`,
-        failed: false,
-      });
+      rowOutcomes.value[pending.pathId] = {
+        tone: "success",
+        label: "已移除",
+        text: `移除链接 ${item.skillName}`,
+      };
     }
     pendingRemoval.value = null;
     await afterMutate();
@@ -373,7 +409,7 @@ watch(
   ([open]) => {
     if (!open || !props.source) {
       resetPreviews();
-      receipts.value = [];
+      rowOutcomes.value = {};
       for (const key of Object.keys(expandedPaths)) delete expandedPaths[key];
       for (const key of Object.keys(rowContent)) delete rowContent[key];
       return;
@@ -501,6 +537,24 @@ watch(
                 <svg focusable="false" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6z" /></svg>
               </span>
             </template>
+            <template #status>
+              <span
+                v-if="row.outcome"
+                :aria-label="`${row.outcome.label}：${row.outcome.text}`"
+                :class="rowOutcomeClass(row.outcome)"
+                role="status"
+              >
+                <svg
+                  v-if="row.outcome.tone === 'success'"
+                  aria-hidden="true"
+                  focusable="false"
+                  viewBox="0 0 16 16"
+                >
+                  <path d="M3.5 8.3 6.6 11.2 12.5 4.8" />
+                </svg>
+                {{ row.outcome.label }}
+              </span>
+            </template>
             <template #actions>
               <button
                 class="danger-button manager-skill-path-link__remove"
@@ -511,6 +565,12 @@ watch(
                 移除
               </button>
             </template>
+            <span
+              v-if="rowFailureText(row)"
+              class="manager-path-row__error"
+            >
+              {{ rowFailureText(row) }}
+            </span>
           </PathStatusRow>
           <div
             v-if="isExpanded(row)"
@@ -565,15 +625,6 @@ watch(
       <div v-if="refreshError" class="manager-skill-path-pending">
         <span class="manager-skill-path-pending__label">提示</span>
         <p class="manager-skill-description">{{ refreshError }}</p>
-      </div>
-      <div v-if="receipts.length > 0" class="manager-skill-path-receipts" role="status">
-        <p
-          v-for="receipt in receipts"
-          :key="receipt.seq"
-          :class="`manager-sync-result${receipt.failed ? ' manager-sync-result--failed' : ''}`"
-        >
-          <strong>{{ receipt.pathId }}</strong>：{{ receipt.text }}
-        </p>
       </div>
     </template>
 

@@ -4,6 +4,8 @@ import type {
   McpPathStateInspection,
   McpPathView,
   McpSyncCell,
+  McpSyncItem,
+  McpSyncPreviewItem,
   WorkspaceInspection,
 } from "./types";
 
@@ -130,4 +132,43 @@ export function countCheckedCells(checked: McpCheckedCells): number {
   let count = 0;
   for (const paths of checked.values()) count += paths.size;
   return count;
+}
+
+export type McpCellOutcome = {
+  label: string;
+  detail: string;
+};
+
+export type McpCellOutcomeMap = Record<string, McpCellOutcome>;
+
+export type McpSyncOutcome = {
+  // 只承载无条目归属的整批警告 / 错误；逐格失败走 cellOutcomes。
+  text: string | null;
+  failed: boolean;
+  cellOutcomes: McpCellOutcomeMap;
+};
+
+export function mcpCellKey(serverName: string, pathId: string): string {
+  return `${serverName}\u0000${pathId}`;
+}
+
+// 把执行回执里的逐格失败与预演剔除的构造失败格转成矩阵格子结果。
+export function buildMcpFailureOutcomes(
+  failed: readonly McpSyncItem[] | null | undefined,
+  failedCreates: readonly McpSyncPreviewItem[] | null | undefined,
+): McpCellOutcomeMap {
+  const outcomes: McpCellOutcomeMap = {};
+  for (const item of failedCreates ?? []) {
+    outcomes[mcpCellKey(item.serverName, item.pathId)] = {
+      label: "无法写入",
+      detail: item.detail || "条目构造失败，未执行。",
+    };
+  }
+  for (const item of failed ?? []) {
+    outcomes[mcpCellKey(item.serverName, item.pathId)] = {
+      label: "同步失败",
+      detail: item.detail || "同步失败。",
+    };
+  }
+  return outcomes;
 }

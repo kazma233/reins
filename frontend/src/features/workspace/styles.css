@@ -1992,6 +1992,13 @@
   text-align: center;
 }
 
+.manager-mcp-sync-table__cell-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
 /* 格子按巡检状态轻着色：扫视矩阵时已装/异常一眼可辨 */
 .manager-mcp-sync-table__cell.is-present {
   background: var(--color-success-tint);
@@ -1999,6 +2006,20 @@
 
 .manager-mcp-sync-table__cell.is-error {
   background: var(--color-warning-tint);
+}
+
+.manager-mcp-sync-table__cell.is-sync-failed {
+  background: var(--color-danger-tint);
+  box-shadow: inset 0 0 0 1px var(--color-danger-line);
+}
+
+.manager-mcp-sync-table__cell-failure {
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: help;
 }
 
 .manager-mcp-sync-table__blocked {
@@ -2209,6 +2230,33 @@
   flex: 0 0 auto;
   align-items: flex-start;
   gap: 6px;
+}
+
+/* 路径行级别的结果标记与失败原因：来源区块行与已关联路径行共用。 */
+.manager-path-row__outcome {
+  gap: 4px;
+  font-weight: 600;
+}
+
+.manager-path-row__outcome svg {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.manager-path-row__error {
+  display: block;
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: pre-line;
 }
 
 /* 来源侧管理关联：一行路径 + 可展开的链接区。分隔线放组上而不是
@@ -2439,14 +2487,6 @@
   color: var(--color-danger);
   font-size: var(--font-size-sm);
   font-weight: 600;
-}
-
-.manager-skill-path-receipts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-hairline-soft);
 }
 
 .manager-skill-path-counts {

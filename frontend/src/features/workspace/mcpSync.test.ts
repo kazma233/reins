@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { McpPathState, McpTransport } from "./types";
-import type { McpConfigView, McpPathView, WorkspaceInspection } from "./types";
+import { McpPathState, McpSyncAction, McpTransport } from "./types";
+import type {
+  McpConfigView,
+  McpPathView,
+  McpSyncItem,
+  McpSyncPreviewItem,
+  WorkspaceInspection,
+} from "./types";
 import {
   buildMcpCellStates,
+  buildMcpFailureOutcomes,
   cellDisabledReason,
   collectCheckedCells,
   countCheckedCells,
@@ -10,6 +17,7 @@ import {
   excludeCells,
   isCellChecked,
   isCellSelectable,
+  mcpCellKey,
   setCellsChecked,
   toggleCell,
 } from "./mcpSync";
@@ -147,5 +155,35 @@ describe("excludeCells 剔除预演失败格", () => {
       { serverName: "alpha", pathId: "a" },
       { serverName: "zeta", pathId: "a" },
     ]);
+  });
+});
+
+describe("buildMcpFailureOutcomes 把逐格失败落到对应格子", () => {
+  const failed: McpSyncItem[] = [
+    { serverName: "alpha", pathId: "claude", detail: "磁盘已满" },
+    { serverName: "alpha", pathId: "zcode", detail: "" },
+  ];
+  const failedCreates: McpSyncPreviewItem[] = [
+    {
+      serverName: "pi-remote",
+      pathId: "claude",
+      action: McpSyncAction.McpSyncActionCreate,
+      configPath: "/tmp/claude.json",
+      format: null,
+      content: null,
+      detail: "无法序列化 HTTP 头",
+    },
+  ];
+
+  it("区分执行失败与预演构造失败，并保留原因", () => {
+    expect(buildMcpFailureOutcomes(failed, failedCreates)).toEqual({
+      [mcpCellKey("alpha", "claude")]: { label: "同步失败", detail: "磁盘已满" },
+      [mcpCellKey("alpha", "zcode")]: { label: "同步失败", detail: "同步失败。" },
+      [mcpCellKey("pi-remote", "claude")]: { label: "无法写入", detail: "无法序列化 HTTP 头" },
+    });
+  });
+
+  it("空结果不产生格子结果", () => {
+    expect(buildMcpFailureOutcomes(null, null)).toEqual({});
   });
 });

@@ -1,18 +1,18 @@
 import { reactive, ref } from "vue";
 import { previewMcpSync, syncMcpsToPaths } from "../api";
-import { excludeCells } from "../mcpSync";
+import { buildMcpFailureOutcomes, excludeCells, type McpSyncOutcome } from "../mcpSync";
 import type { McpSyncCell, McpSyncPreviewItem } from "../types";
 import { extractErrorMessage } from "@shared/lib/errors";
 import type { WorkspaceStateContext } from "./useWorkspaceState";
 
 // MCP 矩阵同步的编排：McpSyncDialog 自管理
-// 勾选矩阵，这里只管弹窗开关、聚合预演确认与执行；结果回写到弹窗底部
-// 按钮旁，面板列表由后台刷新自行更新（决策记录
-// 2026-11-28-mcp-matrix-sync.md 第 3 条）。
+// 勾选矩阵，这里只管弹窗开关、聚合预演确认与执行；逐格失败落回对应格子，
+// 矩阵状态刷新表达成功，无条目归属的整批警告 / 错误回写到按钮旁
+// （决策记录 2026-11-28-mcp-matrix-sync.md 第 3 条）。
 export function useMcpSync(workspace: WorkspaceStateContext) {
   const { reloadWorkspaceState } = workspace;
 
-  const mcpSyncDialogRef = ref<{ reportResult: (result: { text: string; failed: boolean }) => void } | null>(
+  const mcpSyncDialogRef = ref<{ reportResult: (result: McpSyncOutcome | null) => void } | null>(
     null,
   );
 
@@ -62,49 +62,18 @@ export function useMcpSync(workspace: WorkspaceStateContext) {
     mcpSyncPreviewDialog.pending = null;
   }
 
-  function reportResult(result: { text: string; failed: boolean }) {
+  function reportResult(result: McpSyncOutcome | null) {
     mcpSyncDialogRef.value?.reportResult(result);
-  }
-
-  function describeFailedCreates(items: McpSyncPreviewItem[]): string[] {
-    if (items.length === 0) return [];
-    return [
-      `无法写入 ${items.length} 项（已跳过）：${items
-        .map((item) => `${item.serverName} → ${item.pathId}`)
-        .join("、")}`,
-    ];
-  }
-
-  function describeSyncResult(
-    result: {
-      applied?: { serverName: string; pathId: string }[] | null;
-      removed?: { serverName: string; pathId: string }[] | null;
-      failed?: { serverName: string; pathId: string }[] | null;
-      warnings?: string[] | null;
-    },
-    extraLines: string[] = [],
-  ): { text: string; failed: boolean } {
-    const applied = result.applied ?? [];
-    const removed = result.removed ?? [];
-    const failed = result.failed ?? [];
-    const warnings = result.warnings ?? [];
-    const lines = [`同步完成：写入 ${applied.length} 项，移除 ${removed.length} 项。`];
-    if (failed.length > 0) {
-      lines.push(
-        `失败 ${failed.length} 项：${failed.map((item) => `${item.serverName} → ${item.pathId}`).join("、")}`,
-      );
-    }
-    lines.push(...warnings);
-    lines.push(...extraLines);
-    return {
-      text: lines.join("\n"),
-      failed: failed.length > 0 || warnings.length > 0 || extraLines.length > 0,
-    };
   }
 
   async function runMcpSync(cells: McpSyncCell[], skippedCreates: McpSyncPreviewItem[] = []) {
     const result = await syncMcpsToPaths({ cells });
-    reportResult(describeSyncResult(result, describeFailedCreates(skippedCreates)));
+    const warnings = result.warnings ?? [];
+    reportResult({
+      text: warnings.length > 0 ? warnings.join("\n") : null,
+      failed: warnings.length > 0,
+      cellOutcomes: buildMcpFailureOutcomes(result.failed, skippedCreates),
+    });
     // 确认弹窗只叠在同步弹窗之上，同步结束就该收起来；同步弹窗保持打开，
     // 勾选矩阵就地反映刷新后的状态。
     closeMcpSyncPreviewDialog();
@@ -133,7 +102,11 @@ export function useMcpSync(workspace: WorkspaceStateContext) {
       mcpSyncPreviewDialog.failedCreates = failedCreates;
       mcpSyncPreviewDialog.pending = executable;
     } catch (error) {
-      reportResult({ text: extractErrorMessage(error, "预演同步失败。"), failed: true });
+      reportResult({
+        text: extractErrorMessage(error, "预演同步失败。"),
+        failed: true,
+        cellOutcomes: {},
+      });
     } finally {
       // 弹窗不关，预演结束后必须解开按钮，不然用户接着操作会被锁住。
       mcpSyncDialog.loading = false;

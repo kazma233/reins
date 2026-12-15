@@ -19,9 +19,9 @@ import PathStatusRow from "../PathStatusRow.vue";
 import SelectAllCheckbox from "../SelectAllCheckbox.vue";
 import SkillOptionRow from "../SkillOptionRow.vue";
 import {
-  distributionReceipt,
+  distributionFailure,
   skillLinkStateInfo,
-  type SyncReceipt,
+  type DistributionFailure,
 } from "../../syncAssociations";
 import {
   buildSkillPathChangeInput,
@@ -67,8 +67,6 @@ type ConflictEntry = {
   conflict: SourceSyncConflict;
 };
 
-type ApplyReceipt = SyncReceipt & { sourceId: string; sourceLabel: string };
-
 const props = defineProps<SkillPathManageDialogProps>();
 const emit = defineEmits<{ close: [] }>();
 
@@ -79,8 +77,8 @@ const sections = ref<ManagedSourceSection[]>([]);
 const applyError = ref<string | null>(null);
 const applying = ref(false);
 const removing = ref(false);
-const removalMessage = ref<string | null>(null);
-const receipts = ref<ApplyReceipt[]>([]);
+// 应用失败的来源结果挂回对应来源区块行；成功由区块状态与计数刷新表达。
+const sectionFailures = ref<Record<string, DistributionFailure>>({});
 const skillSearch = ref("");
 // 单槽加载：后端只有一个拉取取消槽，多个 git 来源同时加载会互相取消。
 const loadingSourceId = ref<string | null>(null);
@@ -151,8 +149,7 @@ const dirtySections = computed(() =>
   sections.value.filter((section) => sectionNeedsApply(section, allLinks.value, sourceOrder.value)),
 );
 // 成功的来源其结果已由区块状态表达（状态点、已关联 N 项、未应用改动徽标），
-// 回执只保留失败项：没有错误就无需特意说明。
-const failedReceipts = computed(() => receipts.value.filter((receipt) => receipt.failed));
+// 失败的来源把红色状态与原因挂回自己的区块行。
 const sectionLoading = computed(() => sections.value.some((section) => section.loading));
 const busy = computed(
   () =>
@@ -178,6 +175,18 @@ function createSection(source: SkillSourceConfigView): ManagedSourceSection {
     initialChecked: new Set(),
     checked: new Set(),
   };
+}
+
+function sectionFailureLabel(section: ManagedSourceSection): string {
+  return sectionFailures.value[section.sourceId]?.label ?? "";
+}
+
+function sectionFailureText(section: ManagedSourceSection): string {
+  return sectionFailures.value[section.sourceId]?.text ?? "";
+}
+
+function clearSectionFailure(section: ManagedSourceSection) {
+  delete sectionFailures.value[section.sourceId];
 }
 
 function sectionLinks(section: ManagedSourceSection): SkillLinkAssociation[] {
@@ -358,14 +367,17 @@ async function cancelFetch() {
 }
 
 function handleToggle(section: ManagedSourceSection, relativePath: string) {
+  clearSectionFailure(section);
   section.checked = toggleChecked(section.checked, relativePath);
 }
 
 function handleToggleMatched(section: ManagedSourceSection) {
+  clearSectionFailure(section);
   section.checked = toggleGroupChecked(section.checked, visibleMatched(section));
 }
 
 function handleToggleUnmatched(section: ManagedSourceSection) {
+  clearSectionFailure(section);
   section.checked = toggleGroupChecked(section.checked, visibleUnmatched(section));
 }
 
@@ -406,14 +418,10 @@ async function confirmRemoval() {
   const pathName = props.pathName;
   if (!pathName || removing.value) return;
   removing.value = true;
-  removalMessage.value = null;
   removalConfirm.error = null;
   try {
-    const item = await removeSkillPathEntry(pathName, removalConfirm.entryName, removalConfirm.kind);
-    removalMessage.value =
-      removalConfirm.kind === SkillPathEntryKind.SkillPathEntryExternalSkill
-        ? `已删除外部技能 ${item.skillName}。`
-        : `已移除链接 ${item.skillName}。`;
+    await removeSkillPathEntry(pathName, removalConfirm.entryName, removalConfirm.kind);
+    sectionFailures.value = {};
     removalConfirm.open = false;
     removalConfirm.reconfirmed = false;
     await loadContent();
@@ -432,18 +440,20 @@ function sourceLabelOf(sourceId: string): string {
 async function executeApply(input: SkillPathChangeInput, overwriteSourceIds: string[]) {
   applying.value = true;
   applyError.value = null;
-  receipts.value = [];
+  sectionFailures.value = {};
   try {
     const units = await applySkillPathChanges(input, overwriteSourceIds);
     const applied = new Set<string>();
-    receipts.value = (units ?? []).map((unit) => {
-      if (unit.status === SkillDistributionStatus.SkillDistributionApplied) applied.add(unit.sourceId);
-      return {
-        sourceId: unit.sourceId,
-        sourceLabel: sourceLabelOf(unit.sourceId),
-        ...distributionReceipt(unit),
-      };
-    });
+    const failures: Record<string, DistributionFailure> = {};
+    for (const unit of units ?? []) {
+      if (unit.status === SkillDistributionStatus.SkillDistributionApplied) {
+        applied.add(unit.sourceId);
+        continue;
+      }
+      const failure = distributionFailure(unit, { skipped: "已跳过", failed: "应用失败" });
+      if (failure) failures[unit.sourceId] = failure;
+    }
+    sectionFailures.value = failures;
     // 失败的来源保持 dirty，用户可以单独重试。
     for (const section of sections.value) {
       if (applied.has(section.sourceId)) section.initialChecked = new Set(section.checked);
@@ -463,8 +473,7 @@ async function handleApply() {
   const input = buildSkillPathChangeInput(props.pathName, dirtySections.value);
   applying.value = true;
   applyError.value = null;
-  removalMessage.value = null;
-  receipts.value = [];
+  sectionFailures.value = {};
   try {
     const preview = await previewSkillPathChanges(input);
     const conflicts: ConflictEntry[] = [];
@@ -531,15 +540,13 @@ watch(
       contentLoad.invalidate();
       content.value = null;
       sections.value = [];
-      receipts.value = [];
+      sectionFailures.value = {};
       applyError.value = null;
-      removalMessage.value = null;
       conflictDialog.open = false;
       return;
     }
-    receipts.value = [];
+    sectionFailures.value = {};
     applyError.value = null;
-    removalMessage.value = null;
     skillSearch.value = "";
     void loadContent();
   },
@@ -628,7 +635,15 @@ watch(
               </span>
             </template>
             <template #status>
-              <AppTooltip :tip="sourceStatusTooltip(section)">
+              <span
+                v-if="sectionFailureLabel(section)"
+                :aria-label="`${sectionFailureLabel(section)}：${sectionFailureText(section)}`"
+                class="pill danger-pill manager-path-row__outcome"
+                role="status"
+              >
+                {{ sectionFailureLabel(section) }}
+              </span>
+              <AppTooltip v-else :tip="sourceStatusTooltip(section)">
                 <span
                   :aria-label="sourceStatusTooltip(section)"
                   :class="`manager-status-dot manager-status-dot--${sourceStatusTone(section)}`"
@@ -656,6 +671,12 @@ watch(
                 刷新技能
               </button>
             </template>
+            <span
+              v-if="sectionFailureText(section)"
+              class="manager-path-row__error"
+            >
+              {{ sectionFailureText(section) }}
+            </span>
           </PathStatusRow>
 
           <div
@@ -866,17 +887,6 @@ watch(
         >
           这个路径还是空的。
         </div>
-
-        <div v-if="failedReceipts.length > 0" class="manager-skill-path-receipts" role="status">
-          <p
-            v-for="receipt in failedReceipts"
-            :key="receipt.sourceId"
-            class="manager-sync-result manager-sync-result--failed"
-          >
-            <strong>{{ receipt.sourceLabel }}</strong>：{{ receipt.text }}
-          </p>
-        </div>
-        <p v-if="removalMessage" class="manager-skill-note">{{ removalMessage }}</p>
       </div>
     </template>
   </DialogShell>

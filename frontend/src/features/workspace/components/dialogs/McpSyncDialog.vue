@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AppTooltip from "@shared/ui/AppTooltip.vue";
 import DialogShell from "@shared/ui/DialogShell.vue";
 import { formatMcpTransport } from "../../model";
 import {
@@ -10,8 +11,12 @@ import {
   defaultCheckedCells,
   isCellChecked,
   isCellSelectable,
+  mcpCellKey,
   setCellsChecked,
   toggleCell,
+  type McpCellOutcome,
+  type McpCellOutcomeMap,
+  type McpSyncOutcome,
 } from "../../mcpSync";
 import type {
   McpConfigView,
@@ -45,10 +50,13 @@ const cellStates = computed(() => buildMcpCellStates(props.inspection));
 const checked = ref(new Map<string, Set<string>>());
 const confirming = ref(false);
 
-// 结果槽位：执行结果由父级经 defineExpose 回写；弹窗不关，列表就地更新。
+// 执行结果由父级经 defineExpose 回写：成功由刷新后的矩阵状态表达，逐格
+// 失败落回对应格子；这里只留无条目归属的整批警告 / 错误。
 const resultMessage = ref<{ text: string; failed: boolean } | null>(null);
-function reportResult(result: { text: string; failed: boolean } | null) {
-  resultMessage.value = result;
+const cellOutcomes = ref<McpCellOutcomeMap>({});
+function reportResult(result: McpSyncOutcome | null) {
+  resultMessage.value = result?.text ? { text: result.text, failed: result.failed } : null;
+  cellOutcomes.value = result?.cellOutcomes ?? {};
 }
 defineExpose({ reportResult });
 
@@ -58,6 +66,7 @@ watch(
     if (!open) return;
     checked.value = defaultCheckedCells(servers.value, paths.value, cellStates.value);
     resultMessage.value = null;
+    cellOutcomes.value = {};
   },
 );
 
@@ -65,6 +74,22 @@ const busy = computed(() => confirming.value || props.loading);
 
 function pathItemOf(serverName: string, pathId: string) {
   return cellStates.value.get(serverName)?.get(pathId) ?? null;
+}
+
+function cellOutcomeOf(serverName: string, pathId: string): McpCellOutcome | null {
+  return cellOutcomes.value[mcpCellKey(serverName, pathId)] ?? null;
+}
+
+function hasCellOutcome(serverName: string, pathId: string): boolean {
+  return cellOutcomeOf(serverName, pathId) !== null;
+}
+
+function cellOutcomeLabel(serverName: string, pathId: string): string {
+  return cellOutcomeOf(serverName, pathId)?.label ?? "";
+}
+
+function cellOutcomeDetail(serverName: string, pathId: string): string {
+  return cellOutcomeOf(serverName, pathId)?.detail ?? "";
 }
 
 const pathByName = computed(() => new Map(paths.value.map((path) => [path.name, path])));
@@ -137,6 +162,7 @@ const canConfirm = computed(
 function handleConfirm() {
   confirming.value = true;
   resultMessage.value = null;
+  cellOutcomes.value = {};
   const cells = collectCheckedCells(checked.value).filter((cell) => {
     const server = servers.value.find((item) => item.name === cell.serverName);
     const path = pathByName.value.get(cell.pathId);
@@ -229,27 +255,46 @@ function handleConfirm() {
               <td
                 v-for="path in paths"
                 :key="path.name"
-                :class="`manager-mcp-sync-table__cell is-${pathItemOf(server.name, path.name)?.state ?? 'missing'}`"
+                :class="[
+                  `manager-mcp-sync-table__cell is-${pathItemOf(server.name, path.name)?.state ?? 'missing'}`,
+                  { 'is-sync-failed': hasCellOutcome(server.name, path.name) },
+                ]"
               >
-                <label
-                  v-if="isSelectable(server, path)"
-                  class="manager-mcp-sync-table__check manager-mcp-sync-table__check--center"
-                  :title="pathItemOf(server.name, path.name)?.detail"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="isCellChecked(checked, server.name, path.name)"
-                    :disabled="busy"
-                    @change="checked = toggleCell(checked, server.name, path.name)"
-                  />
-                </label>
-                <span
-                  v-else
-                  class="manager-mcp-sync-table__blocked"
-                  :title="cellDisabledReason(server.transport, path.sseUnsupported, pathItemOf(server.name, path.name))"
-                >
-                  —
-                </span>
+                <div class="manager-mcp-sync-table__cell-content">
+                  <label
+                    v-if="isSelectable(server, path)"
+                    class="manager-mcp-sync-table__check manager-mcp-sync-table__check--center"
+                    :title="pathItemOf(server.name, path.name)?.detail"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="isCellChecked(checked, server.name, path.name)"
+                      :disabled="busy"
+                      @change="checked = toggleCell(checked, server.name, path.name)"
+                    />
+                  </label>
+                  <span
+                    v-else
+                    class="manager-mcp-sync-table__blocked"
+                    :title="cellDisabledReason(server.transport, path.sseUnsupported, pathItemOf(server.name, path.name))"
+                  >
+                    —
+                  </span>
+                  <AppTooltip
+                    v-if="hasCellOutcome(server.name, path.name)"
+                    :tip="cellOutcomeDetail(server.name, path.name)"
+                    placement="top"
+                  >
+                    <span
+                      :aria-label="`${cellOutcomeLabel(server.name, path.name)}：${cellOutcomeDetail(server.name, path.name)}`"
+                      class="manager-mcp-sync-table__cell-failure"
+                      role="status"
+                      tabindex="0"
+                    >
+                      {{ cellOutcomeLabel(server.name, path.name) }}
+                    </span>
+                  </AppTooltip>
+                </div>
               </td>
             </tr>
           </tbody>

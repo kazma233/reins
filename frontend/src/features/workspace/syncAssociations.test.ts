@@ -6,18 +6,13 @@ import {
   type SkillDistributionReceipt,
   type SkillSyncItem,
   type SourceSyncConflict,
-  type SourceSyncResult,
 } from "./types";
 import {
+  appliedDistribution,
+  distributionFailure,
   distributionReceipt,
-  settleReceipt,
   skillLinkStateInfo,
-  syncRemoveReceipt,
 } from "./syncAssociations";
-
-function makeResult(removed: SourceSyncResult["removed"] = null): SourceSyncResult {
-  return { removed };
-}
 
 describe("skill link association presentation", () => {
   it("labels every scanned link state", () => {
@@ -70,6 +65,69 @@ describe("distribution receipts", () => {
     });
   });
 
+  it("builds the row-level result summary for an applied unit, omitting zero counts", () => {
+    expect(appliedDistribution(makeUnit({ removed: [item, item], applied: [item] }))).toEqual({
+      removed: 2,
+      applied: 1,
+      summary: "移除 2 个旧链接 · 写入/刷新 1 个链接",
+    });
+    expect(appliedDistribution(makeUnit({ removed: [], applied: [item] }))).toEqual({
+      removed: 0,
+      applied: 1,
+      summary: "写入/刷新 1 个链接",
+    });
+    expect(appliedDistribution(makeUnit({ removed: [item], applied: [] }))).toEqual({
+      removed: 1,
+      applied: 0,
+      summary: "移除 1 个旧链接",
+    });
+    expect(appliedDistribution(makeUnit({ removed: null, applied: null }))).toEqual({
+      removed: 0,
+      applied: 0,
+      summary: "没有链接变化",
+    });
+  });
+
+  it("only reports applied units as row-level success", () => {
+    expect(
+      appliedDistribution(
+        makeUnit({ status: SkillDistributionStatus.SkillDistributionSkipped, reason: "落点已有其它内容，未更新。" }),
+      ),
+    ).toBeNull();
+    expect(
+      appliedDistribution(
+        makeUnit({ status: SkillDistributionStatus.SkillDistributionFailed, reason: "磁盘已满" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("returns row-level failure labels and text for non-applied units", () => {
+    expect(
+      distributionFailure(makeUnit({}), { skipped: "已跳过", failed: "应用失败" }),
+    ).toBeNull();
+    expect(
+      distributionFailure(
+        makeUnit({
+          status: SkillDistributionStatus.SkillDistributionSkipped,
+          reason: "落点已有其它内容，未更新。",
+        }),
+        { skipped: "已跳过", failed: "应用失败" },
+      ),
+    ).toEqual({
+      label: "已跳过",
+      text: "落点已有其它内容，未更新。",
+    });
+    expect(
+      distributionFailure(
+        makeUnit({ status: SkillDistributionStatus.SkillDistributionFailed, reason: "磁盘已满" }),
+        { skipped: "已跳过", failed: "应用失败" },
+      ),
+    ).toEqual({
+      label: "应用失败",
+      text: "磁盘已满",
+    });
+  });
+
   it("reports skipped and failed units as not applied, with the backend reason", () => {
     const gamma: SourceSyncConflict = {
       skillName: "gamma",
@@ -94,25 +152,5 @@ describe("distribution receipts", () => {
         makeUnit({ status: SkillDistributionStatus.SkillDistributionFailed, reason: "磁盘已满" }),
       ),
     ).toEqual({ text: "磁盘已满", failed: true });
-  });
-
-  it("summarizes removal by link count", () => {
-    expect(syncRemoveReceipt(makeResult([item, item]))).toEqual({ text: "移除 2 个链接。", failed: false });
-  });
-
-  it("turns a rejected command into a failed receipt instead of throwing", async () => {
-    await expect(settleReceipt(async () => makeResult([item]), syncRemoveReceipt, "移除失败。")).resolves.toEqual({
-      text: "移除 1 个链接。",
-      failed: false,
-    });
-    await expect(
-      settleReceipt(async () => {
-        throw new Error("盘上没有这条链接");
-      }, syncRemoveReceipt, "移除失败。"),
-    ).resolves.toEqual({ text: "盘上没有这条链接", failed: true });
-    // 拒绝原因里没有任何信息时才用兜底文案。
-    await expect(
-      settleReceipt(() => Promise.reject(), syncRemoveReceipt, "移除失败。"),
-    ).resolves.toEqual({ text: "移除失败。", failed: true });
   });
 });
