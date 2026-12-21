@@ -169,7 +169,14 @@
   line-height: 1.3;
 }
 
-/* 动作挂点:三个面板 Teleport 进来的按钮在这一行右侧排开 */
+/* 动作挂点:面板 Teleport 进来的按钮与常驻刷新在这一行右侧排开 */
+.manager-content__side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .manager-content__panel-actions {
   display: flex;
   align-items: center;
