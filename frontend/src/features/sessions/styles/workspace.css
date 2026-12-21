@@ -113,17 +113,12 @@
 }
 
 /* 刷新入口:钉在顶栏最右,与筛选之间由 margin-left auto 撑开。
-   固定最小宽度:文案在「刷新/刷新中」之间切换时按钮几何不动。 */
+   固定最小宽度:刷新中只禁用不变文案,按钮几何不动。 */
 .sessions-refresh-button {
   flex: 0 0 auto;
   min-width: 88px;
   margin-left: auto;
   padding: 0 12px;
-}
-
-/* 刷新进行中:文字变主色,加载态由按钮自身表达 */
-.sessions-refresh-button.is-refreshing {
-  color: var(--color-primary);
 }
 
 /* 来源检测期间的加载动画:细进度条放在正文中心,顶栏那个位置离内容太远,

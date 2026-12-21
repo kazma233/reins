@@ -393,14 +393,8 @@ function backToList() {
             </button>
           </div>
           <button
-            :aria-label="refreshing ? '刷新中' : '刷新会话来源'"
-            :class="
-              joinClasses(
-                'secondary-button',
-                'sessions-refresh-button',
-                refreshing && 'is-refreshing'
-              )
-            "
+            aria-label="刷新会话来源"
+            class="secondary-button sessions-refresh-button"
             :disabled="
               refreshing ||
               loadingSources ||
@@ -410,7 +404,7 @@ function backToList() {
             type="button"
             @click="handleRefresh"
           >
-            {{ refreshing ? "刷新中" : "刷新" }}
+            刷新
           </button>
         </AppPageHeader>
         <AppLoadError
