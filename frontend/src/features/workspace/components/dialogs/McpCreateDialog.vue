@@ -64,7 +64,7 @@ const confirmLabel = computed(() => (props.form.originalName ? "保存" : "添�
         <span>
           名称
           <span class="manager-required-mark"> *</span>
-          <AppInfoTip tip="唯一标识。会作为配置里的 mcp 名称。" />
+          <AppInfoTip tip="唯一标识。会作为配置里的 mcp 名称，只能包含字母、数字、- 和 _。" />
           <AppFieldError
             class="manager-field__error"
             id="mcp-name-error"

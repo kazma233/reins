@@ -1,6 +1,8 @@
 // workspace_mcp_sync_test.go：MCP 矩阵同步的行为分区——聚合预演只列变化、
 // 收敛语义按列走（勾选写入/已装未勾移除/手工条目不碰）、失败逐格收集、
-// 坏路径整条跳过、改名收敛在登记写入前完成。
+// 坏路径整条跳过、改名收敛在登记写入前完成；登记名只在新建与改名的新名上
+// 收字符集门，存量名寻址、原地编辑与删除照常（决策记录
+// 2026-12-21-mcp-name-charset.md）。
 package workspace
 
 import (
@@ -454,6 +456,126 @@ mcps:
 	})
 	if err == nil || !strings.Contains(err.Error(), "已存在") {
 		t.Fatalf("改名撞名应拒绝：%v", err)
+	}
+}
+
+func TestCreateWorkspaceMCPInnerRejectsNonIdentifierName(t *testing.T) {
+	store, _ := newTestStore(t, "mcp-create-bad-charset")
+	writeFileT(t, store.ConfigPath(), "mcps:\n")
+
+	_, err := CreateWorkspaceMCPInner(store, RawMcpConfig{
+		Name:      "my server",
+		Transport: TransportStdio,
+		Command:   strPtr("node"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "只能包含") {
+		t.Fatalf("非法字符名应被拒绝：%v", err)
+	}
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(readFileT(t, store.ConfigPath()), &raw); err != nil {
+		t.Fatalf("parse raw: %v", err)
+	}
+	if len(raw.Mcps) != 0 {
+		t.Fatalf("拒绝时不该落盘：%+v", raw.Mcps)
+	}
+}
+
+func TestUpdateWorkspaceMCPInnerRenameRejectsNonIdentifierNewName(t *testing.T) {
+	store, root := newTestStore(t, "mcp-rename-bad-charset")
+	claudeConfig := filepath.Join(root, "claude.json")
+	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
+  claude:
+    config_path: %s
+    config_prefix: mcpServers
+    config_type: common
+mcps:
+- name: old-name
+  transport: stdio
+  command: node
+`, claudeConfig))
+	claudeContent := `{"mcpServers": {"old-name": {"type": "stdio", "command": "node"}}}`
+	writeFileT(t, claudeConfig, claudeContent)
+
+	// 空格、点号、非 ASCII 各取一例：字符集门在路径手术之前，盘面不动。
+	for _, bad := range []string{"new name", "new.name", "新名字"} {
+		_, err := UpdateWorkspaceMCPInner(store, "old-name", RawMcpConfig{
+			Name:      bad,
+			Transport: TransportStdio,
+			Command:   strPtr("node"),
+		})
+		if err == nil || !strings.Contains(err.Error(), "只能包含") {
+			t.Fatalf("新名 %q 应被字符集门拒绝：%v", bad, err)
+		}
+	}
+	if content := readFileT(t, claudeConfig); content != claudeContent {
+		t.Fatalf("拒绝改名不该动盘面：%s", content)
+	}
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(readFileT(t, store.ConfigPath()), &raw); err != nil {
+		t.Fatalf("parse raw: %v", err)
+	}
+	if len(raw.Mcps) != 1 || raw.Mcps[0].Name != "old-name" {
+		t.Fatalf("登记应保持旧名：%+v", raw.Mcps)
+	}
+}
+
+func TestUpdateWorkspaceMCPInnerLegacyNameEditableWithoutRename(t *testing.T) {
+	store, root := newTestStore(t, "mcp-legacy-edit")
+	claudeConfig := filepath.Join(root, "claude.json")
+	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
+  claude:
+    config_path: %s
+    config_prefix: mcpServers
+    config_type: common
+mcps:
+- name: my server
+  transport: stdio
+  command: node
+`, claudeConfig))
+	writeFileT(t, claudeConfig, `{"mcpServers": {"my server": {"type": "stdio", "command": "node"}}}`)
+
+	// 历史数据不管：存量名不改就编辑其余字段，宽口径放行、不触发路径手术。
+	result, err := UpdateWorkspaceMCPInner(store, "my server", RawMcpConfig{
+		Name:      "my server",
+		Transport: TransportStdio,
+		Command:   strPtr("node2"),
+	})
+	if err != nil {
+		t.Fatalf("存量名原地编辑应放行：%v", err)
+	}
+	if result.ServerName != "my server" {
+		t.Fatalf("server_name：%s", result.ServerName)
+	}
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(readFileT(t, store.ConfigPath()), &raw); err != nil {
+		t.Fatalf("parse raw: %v", err)
+	}
+	if len(raw.Mcps) != 1 || raw.Mcps[0].Name != "my server" || *raw.Mcps[0].Command != "node2" {
+		t.Fatalf("登记应更新内容并保留旧名：%+v", raw.Mcps)
+	}
+}
+
+func TestDeleteWorkspaceMCPInnerAcceptsLegacyName(t *testing.T) {
+	store, root := newTestStore(t, "mcp-legacy-delete")
+	claudeConfig := filepath.Join(root, "claude.json")
+	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
+  claude:
+    config_path: %s
+    config_prefix: mcpServers
+    config_type: common
+mcps:
+- name: my server
+  transport: stdio
+  command: node
+`, claudeConfig))
+	writeFileT(t, claudeConfig, `{"mcpServers": {"my server": {"type": "stdio", "command": "node"}}}`)
+
+	if _, err := DeleteWorkspaceMCPInner(store, "my server"); err != nil {
+		t.Fatalf("存量名的删除应照常工作：%v", err)
+	}
+	claude := parseJSONT(t, readFileT(t, claudeConfig))["mcpServers"].(map[string]any)
+	if len(claude) != 0 {
+		t.Fatalf("盘上条目应一并清理：%+v", claude)
 	}
 }
 

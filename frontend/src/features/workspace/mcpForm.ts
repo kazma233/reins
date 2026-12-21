@@ -126,11 +126,19 @@ export function parseTimeoutText(value: string): number | null {
   return Number(trimmed);
 }
 
+// 登记名只收标识符字符集，后端 validateMCPNameCharset 同口径；存量名未变时
+// 豁免——历史数据不管，改名才是存量名的收敛路径（决策记录
+// 2026-12-21-mcp-name-charset.md）。
+const mcpNamePattern = /^[A-Za-z0-9_-]+$/;
+
 export function buildMcpErrors(form: McpFormState): FieldErrors {
   const errors: FieldErrors = {};
 
-  if (!form.name.trim()) {
+  const name = form.name.trim();
+  if (!name) {
     errors.name = "请填写 mcp 名称。";
+  } else if (name !== form.originalName && !mcpNamePattern.test(name)) {
+    errors.name = "mcp 名称只能包含字母、数字、- 和 _。";
   }
   if (form.transport === McpTransport.TransportStdio && !form.command.trim()) {
     errors.command = "stdio 模式需要填写 command。";

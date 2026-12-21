@@ -691,6 +691,9 @@ func CreateWorkspaceMCPInner(store *WorkspaceConfigStore, rawMcp RawMcpConfig) (
 		if err != nil {
 			return err
 		}
+		if err := validateMCPNameCharset(serverName); err != nil {
+			return err
+		}
 		nextMcp, err := normalizeRawMcp(rawMcp, serverName)
 		if err != nil {
 			return err
@@ -744,8 +747,14 @@ func UpdateWorkspaceMCPInner(store *WorkspaceConfigStore, serverName string, raw
 			return err
 		}
 
-		if nextServerName != serverName && findRawMcpIndex(rawConfig, nextServerName) >= 0 {
-			return fmt.Errorf("mcp name 已存在：%s", nextServerName)
+		if nextServerName != serverName {
+			// 新名收字符集门；存量名未变（历史数据）不回查，原地编辑照常。
+			if err := validateMCPNameCharset(nextServerName); err != nil {
+				return err
+			}
+			if findRawMcpIndex(rawConfig, nextServerName) >= 0 {
+				return fmt.Errorf("mcp name 已存在：%s", nextServerName)
+			}
 		}
 
 		rawMcp.CreatedAt = createdAt
@@ -875,13 +884,27 @@ func unmarshalRawManagerConfig(rawContent string, config *RawManagerConfig) erro
 	return nil
 }
 
-// normalizeMCPName：trim 后非空。
+// normalizeMCPName：trim 后非空。这是寻址口径（update 定位、delete 寻址），
+// 必须容纳存量名字；字符集只在新建与改名时由 validateMCPNameCharset 收口
+// （决策记录 2026-12-21-mcp-name-charset.md）。
 func normalizeMCPName(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "", errors.New("mcp name 不能为空。")
 	}
 	return trimmed, nil
+}
+
+// validateMCPNameCharset：登记名只收字母、数字、- 与 _（名字会原样作为条目
+// 键写进各工具配置文件）。只在新建与改名的新名上收口，存量条目不回查。
+func validateMCPNameCharset(name string) error {
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return fmt.Errorf("mcp name 只能包含字母、数字、- 和 _：%s", name)
+	}
+	return nil
 }
 
 // normalizeRawMcp：MCP 入参的归一与成对校验（trim、滤空、transport 校验）。

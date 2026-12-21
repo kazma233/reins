@@ -79,6 +79,23 @@ describe("mcp form validation", () => {
     expect(buildMcpErrors(form({ transport: McpTransport.TransportHTTP, command: "" })).url).toBeDefined();
   });
 
+  it("restricts names to identifier characters when setting one", () => {
+    // 字母数字与 - _ 之外一律拒绝：空格、点号、非 ASCII 各取一例。
+    expect(buildMcpErrors(form({ name: "my server" })).name).toBeDefined();
+    expect(buildMcpErrors(form({ name: "a.b" })).name).toBeDefined();
+    expect(buildMcpErrors(form({ name: "服务器" })).name).toBeDefined();
+    expect(buildMcpErrors(form({ name: "A-z_9" })).name).toBeUndefined();
+  });
+
+  it("exempts an unchanged legacy name from the charset check", () => {
+    // 历史数据不管：存量名不改就编辑其余字段照常提交；改名必须合法。
+    const legacy = form({ originalName: "my server", name: "my server" });
+    expect(buildMcpErrors(legacy).name).toBeUndefined();
+    expect(buildMcpPayload(legacy)?.name).toBe("my server");
+    expect(buildMcpErrors(form({ originalName: "my server", name: "renamed" })).name).toBeUndefined();
+    expect(buildMcpErrors(form({ originalName: "old", name: "my server" })).name).toBeDefined();
+  });
+
   it("rejects only non-numeric or negative timeouts", () => {
     expect(buildMcpErrors(form({ timeout: "2" })).timeout).toBeUndefined();
     expect(buildMcpErrors(form({ timeout: "0" })).timeout).toBeUndefined();
