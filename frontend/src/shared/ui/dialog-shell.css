@@ -6,7 +6,9 @@ body.dialog-open {
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--z-dialog);
+  /* 每个打开中的弹窗由 DialogShell 下发打开序号；层号只用于同屏叠放，
+     不依赖 Teleport 锚点顺序。 */
+  z-index: calc(var(--z-dialog) + var(--dialog-layer, 0));
   display: flex;
   align-items: center;
   justify-content: center;

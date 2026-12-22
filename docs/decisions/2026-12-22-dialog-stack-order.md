@@ -14,13 +14,16 @@
 
 ## 结论
 
-- `DialogShell` 在 `open` 变为 true 的 post-flush watcher 中，把自身 backdrop 移到父容器（`body`）末尾，再推入 `dialogStack`。
-- DOM 顺序因此始终与弹窗打开顺序一致；同 z-index 下最新打开的弹窗自然在最上层，不用为每个调用点手调 z-index，也不引入内联样式。
+- `DialogShell` 维护一个全局递增的打开层号：`open` 与模板 ref 在 post-flush 同时就绪时，把层号写入弹窗根节点的 `--dialog-layer` CSS 变量并推入 `dialogStack`。
+- `.dialog-backdrop` 的 `z-index` 改为 `calc(var(--z-dialog) + var(--dialog-layer, 0))`；样式表仍持有叠放公式，JS 只下发运行时状态。
+- 不能靠移动 Teleport 根节点来调整 DOM 顺序：Teleport 锚点受组件挂载与 KeepAlive/卸载生命周期支配，移动 Vue 管理的节点会留下不可点击的陈旧层或干扰模式切换。首版尝试已撤销。
+- 同时把 `open` 的 immediate watcher 改为同时观察 `open` 与模板 ref：父组件用 `v-if` 挂载时常见 `open=true` 但首次 immediate 回调里 ref 仍为 null，此时原先不会登记滚动锁、焦点陷阱与 dialogStack；现在等首次 post-flush 拿到真实 DOM 后再登记。
 - 现有 `dialogStack` 继续负责 Esc 只关栈顶、焦点陷阱；`body.dialog-open` 引用计数滚动锁不变。
 - 各工具提示统一 `--z-tooltip: 1000`，仍盖过弹窗；弹窗内部 select / 下拉局部 z-index 不受影响。
-- 如实记录：[dialog 归属下沉](2026-08-18-dialog-ownership-in-panels.md) 中「Teleport 后不受层级影响」仅指不受父级 overflow/stacking context 影响，弹窗之间的叠放现由 DialogShell 的打开顺序保证。
+- 如实记录：[dialog 归属下沉](2026-08-18-dialog-ownership-in-panels.md) 中「Teleport 后不受层级影响」仅指不受父级 overflow/stacking context 影响，弹窗之间的叠放现由 DialogShell 的打开层号保证。
 
 ## 影响面
 
-- `frontend/src/shared/ui/DialogShell.vue`：打开时把 backdrop 移动到父容器末尾。
+- `frontend/src/shared/ui/DialogShell.vue`：运行时层号通过 CSS 变量下发；watcher 同时观察 `open` 与模板 ref。
+- `frontend/src/shared/ui/dialog-shell.css`：z-index 公式接入 `--dialog-layer`。
 - 全部使用 DialogShell 的弹窗（providers / workspace / sessions / ConfirmDialog）统一受益，无接口与调用点变更。

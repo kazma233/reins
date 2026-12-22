@@ -3,6 +3,9 @@
 // 放在 <script setup> 里每个实例各持一份，isTopDialog 对每个实例都为真，
 // 按 Esc 会把所有层级的弹窗一次性全部关闭。
 let openDialogCount = 0;
+// 叠放层号只增不减，避免下层关闭后新弹窗复用旧层号与仍打开的弹窗撞层；
+// 所有弹窗关闭后归零，重新从 1 开始。
+let nextDialogLayer = 1;
 const dialogStack: HTMLElement[] = [];
 </script>
 
@@ -65,33 +68,29 @@ const props = withDefaults(defineProps<DialogShellProps>(), {
 const emit = defineEmits<{ close: [] }>();
 
 const dialogRef = ref<HTMLElement | null>(null);
+// 运行时叠放层号：作为 CSS 变量交给样式表计算 z-index，视觉顺序只由打开
+// 顺序决定，不再依赖 Teleport 锚点/DOM 顺序（锚点顺序是组件挂载顺序，不是
+// 弹窗打开顺序；移动 Teleport 节点会干扰 KeepAlive/卸载生命周期）。
+const dialogLayer = ref<number | null>(null);
 
-// flush: 'post' ensures DOM is mounted before we read dialogRef.
-// Capture the dialog element so cleanup still works after v-if unmounts it.
+// 同时观察 open 与模板 ref：父层可能在本弹窗已 open=true 时才挂载组件
+// （v-if + open 同一次更新），此时 immediate 回调里 ref 还是 null，必须等
+// 首次 post-flush 拿到真实 DOM 后再登记栈、焦点陷阱与滚动锁。
 watch(
-  () => props.open,
-  (open, _oldOpen, onCleanup) => {
-    if (!open) return;
+  [() => props.open, dialogRef],
+  ([open, mountedDialog], _oldValue, onCleanup) => {
+    if (!open || !mountedDialog) return;
 
-    const mountedDialog = dialogRef.value;
     const previousFocus = isHTMLElement(document.activeElement) ? document.activeElement : null;
 
     if (openDialogCount === 0) {
       document.body.classList.add("dialog-open");
+      nextDialogLayer = 1;
     }
     openDialogCount += 1;
-
-    if (mountedDialog) {
-      // 同一 body 下多个 Teleport 的锚点顺序取决于组件挂载先后，不随弹窗
-      // 打开顺序变化（先挂载的弹窗可能一直留在后面，后挂载的反而压在它上面）。
-      // 打开时把根节点移到父容器末尾，让 DOM 顺序与 dialogStack 的打开顺序
-      // 一致；所有弹窗共用同一 z-index 时，最新打开的一层始终在最上面。
-      const backdrop = mountedDialog.parentElement;
-      if (backdrop?.parentElement) {
-        backdrop.parentElement.appendChild(backdrop);
-      }
-      dialogStack.push(mountedDialog);
-    }
+    dialogLayer.value = nextDialogLayer;
+    nextDialogLayer += 1;
+    dialogStack.push(mountedDialog);
 
     function handleFocusIn(event: FocusEvent) {
       const dialog = dialogRef.value;
@@ -123,7 +122,9 @@ watch(
       openDialogCount = Math.max(0, openDialogCount - 1);
       if (openDialogCount === 0) {
         document.body.classList.remove("dialog-open");
+        nextDialogLayer = 1;
       }
+      dialogLayer.value = null;
       previousFocus?.focus({ preventScroll: true });
     });
   },
@@ -201,6 +202,7 @@ function handleKeyDown(event: KeyboardEvent) {
     <div
       v-if="open"
       class="dialog-backdrop"
+      :style="dialogLayer === null ? undefined : { '--dialog-layer': dialogLayer }"
       role="presentation"
       @pointerdown="handleBackdropPointerDown"
       @pointerup="handleBackdropPointerUp"
