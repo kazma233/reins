@@ -99,20 +99,32 @@ function cellClass(cell: DiffCell): string {
         >
           <summary class="providers-diff__file-header">{{ file.path }}</summary>
           <div class="providers-diff__side">
-            <div class="providers-diff__side-head">
-              <span>当前</span>
-              <span>应用后</span>
-            </div>
-            <div
-              v-for="(row, index) in sideBySideRows(file.diff)"
-              :key="index"
-              class="providers-diff__side-row"
-            >
-              <div :class="cellClass(row.left)">
-                <span v-if="row.left">{{ row.left.text }}</span>
+            <div class="providers-diff__column">
+              <div class="providers-diff__side-head">
+                <span>当前</span>
               </div>
-              <div :class="cellClass(row.right)">
-                <span v-if="row.right">{{ row.right.text }}</span>
+              <div
+                v-for="(row, index) in sideBySideRows(file.diff)"
+                :key="index"
+                class="providers-diff__side-row"
+              >
+                <div :class="cellClass(row.left)" :title="row.left?.text">
+                  {{ row.left?.text }}
+                </div>
+              </div>
+            </div>
+            <div class="providers-diff__column">
+              <div class="providers-diff__side-head">
+                <span>应用后</span>
+              </div>
+              <div
+                v-for="(row, index) in sideBySideRows(file.diff)"
+                :key="index"
+                class="providers-diff__side-row"
+              >
+                <div :class="cellClass(row.right)" :title="row.right?.text">
+                  {{ row.right?.text }}
+                </div>
               </div>
             </div>
           </div>
