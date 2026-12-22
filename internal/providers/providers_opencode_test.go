@@ -213,6 +213,13 @@ func TestOpencodeApplyWritesReasoningEffortOrThinkingBudget(t *testing.T) {
 		t.Fatalf("openai 系应写 reasoningEffort：%v",
 			jopt(applied, "providers", "reins-oai", "models", "model-a", "settings"))
 	}
+	// max 是 OpenAI ReasoningEffort 的独立档，openai 系必须原样直写。
+	home.apply(t, "oai", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	applied = mustJSON(t, mustRead(t, path))
+	if jstr(t, applied, "providers", "reins-oai", "models", "model-a", "settings", "reasoningEffort") != "max" {
+		t.Fatalf("max 应直写 reasoningEffort：%v",
+			jopt(applied, "providers", "reins-oai", "models", "model-a", "settings"))
+	}
 
 	home.seedProviderWithModels(t, "ant", ProtocolAnthropicMessages, "https://ant.test/anthropic", []string{"model-a"})
 	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
@@ -220,6 +227,13 @@ func TestOpencodeApplyWritesReasoningEffortOrThinkingBudget(t *testing.T) {
 	thinking := jpath(t, applied, "providers", "reins-ant", "models", "model-a", "settings", "thinking").(map[string]any)
 	if jstr(t, thinking, "type") != "enabled" || jnum(t, thinking, "budgetTokens") != 16_384 {
 		t.Fatalf("anthropic 包应写 thinking 预算：%v", thinking)
+	}
+	// anthropic 侧没有独立 max 预算档，max 与 xhigh 共用最高预算。
+	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	applied = mustJSON(t, mustRead(t, path))
+	thinking = jpath(t, applied, "providers", "reins-ant", "models", "model-a", "settings", "thinking").(map[string]any)
+	if jstr(t, thinking, "type") != "enabled" || jnum(t, thinking, "budgetTokens") != 32_768 {
+		t.Fatalf("anthropic max 应落到最高预算：%v", thinking)
 	}
 
 	// 「无」档写入 disabled，不臆造预算。
@@ -231,6 +245,96 @@ func TestOpencodeApplyWritesReasoningEffortOrThinkingBudget(t *testing.T) {
 	}
 	if jopt(thinking, "budgetTokens") != nil {
 		t.Fatalf("disabled 不应带预算：%v", thinking)
+	}
+}
+
+// 模型声明的思考等级/能力写入 capabilities.reasoning：OpenCode 据此生成
+// 思考变体（含 max；off 走 effort 的 "none"，openai 系包不消费 toggle）。
+// 仅 reasoning=true 无档位时省略，避免清空上游包默认变体；显式 false 写
+// supported=false。
+func TestOpencodeApplyWritesModelReasoningCapabilities(t *testing.T) {
+	home := newIsolated(t)
+	path := seedOpencodeFile(t, home, 0, `{}`)
+	input := providerInput("p1", ProtocolOpenaiResponses, "https://p1.test/v1")
+	images := true
+	reasoning := true
+	nonReasoning := false
+	input.Models = []ProviderModelInput{
+		{
+			ID:              "model-max",
+			Label:           "Model Max",
+			SupportsImages:  &images,
+			Reasoning:       &reasoning,
+			ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningHigh, ReasoningMax},
+		},
+		{
+			ID:              "model-off",
+			Label:           "Model Off",
+			Reasoning:       &reasoning,
+			ReasoningLevels: []ReasoningLevel{ReasoningOff, ReasoningLow, ReasoningHigh, ReasoningMax},
+		},
+		{
+			ID:              "model-non-reasoning",
+			Label:           "Model Non Reasoning",
+			Reasoning:       &nonReasoning,
+			ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningHigh},
+		},
+		{
+			ID:        "model-reasoning-only",
+			Label:     "Model Reasoning Only",
+			Reasoning: &reasoning,
+		},
+		{ID: "model-plain", Label: "Model Plain"},
+	}
+	if _, err := home.store.Upsert(input); err != nil {
+		t.Fatal(err)
+	}
+
+	modelIDs := []string{"model-max", "model-off", "model-non-reasoning", "model-reasoning-only", "model-plain"}
+	home.apply(t, "p1", agentsOpencode, modelIDs, "model-max", nil)
+	applied := mustJSON(t, mustRead(t, path))
+	base := []string{"providers", "reins-p1", "models"}
+
+	modelMax := jpath(t, applied, append(base, "model-max")...).(map[string]any)
+	if jbool(t, modelMax, "capabilities", "tools") != true {
+		t.Fatalf("model-max 应同时保留工具能力：%v", modelMax["capabilities"])
+	}
+	reasoningMax := jpath(t, modelMax, "capabilities", "reasoning").(map[string]any)
+	if jbool(t, reasoningMax, "supported") != true {
+		t.Fatalf("model-max reasoning.supported：%v", reasoningMax)
+	}
+	assertJSONStringArray(t, jpath(t, reasoningMax, "effort"), "low", "high", "max")
+
+	modelOff := jpath(t, applied, append(base, "model-off")...).(map[string]any)
+	offCaps := jpath(t, modelOff, "capabilities").(map[string]any)
+	if jopt(offCaps, "tools") != nil {
+		t.Fatalf("未填图像元数据时不应补写工具/模态字段：%v", offCaps)
+	}
+	reasoningOff := jpath(t, offCaps, "reasoning").(map[string]any)
+	if jbool(t, reasoningOff, "supported") != true {
+		t.Fatalf("model-off reasoning.supported：%v", reasoningOff)
+	}
+	assertJSONStringArray(t, jpath(t, reasoningOff, "effort"), "none", "low", "high", "max")
+	if jopt(reasoningOff, "toggle") != nil {
+		t.Fatalf("off 走 effort 的 none，不写 toggle：%v", reasoningOff)
+	}
+
+	modelNon := jpath(t, applied, append(base, "model-non-reasoning")...).(map[string]any)
+	reasoningNon := jpath(t, modelNon, "capabilities", "reasoning").(map[string]any)
+	if jbool(t, reasoningNon, "supported") != false {
+		t.Fatalf("显式非推理应写 supported=false：%v", reasoningNon)
+	}
+	if jopt(reasoningNon, "effort") != nil {
+		t.Fatalf("supported=false 不应带 effort：%v", reasoningNon)
+	}
+
+	modelReasoningOnly := jpath(t, applied, append(base, "model-reasoning-only")...).(map[string]any)
+	if jopt(modelReasoningOnly, "capabilities") != nil {
+		t.Fatalf("仅 reasoning=true 无档位时应省略 capabilities，保留包默认变体：%v", modelReasoningOnly["capabilities"])
+	}
+	modelPlain := jpath(t, applied, append(base, "model-plain")...).(map[string]any)
+	if jopt(modelPlain, "capabilities") != nil {
+		t.Fatalf("无能力元数据时不应写 capabilities：%v", modelPlain["capabilities"])
 	}
 }
 

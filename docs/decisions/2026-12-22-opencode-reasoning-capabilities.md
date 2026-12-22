@@ -1,0 +1,28 @@
+# OpenCode 模型思考等级映射到 capabilities.reasoning
+
+- 日期：2026-12-22
+- 状态：生效中
+- 来源：用户反馈模型声明了 max 思考等级（如 openkodo 的 `reasoning_levels` 含 `max`），但 OpenCode 模型条目只有 `limit` 与 `capabilities{tools,input,output}`，思考档位（含 max）没有映射
+
+## 背景与依据
+
+- OpenCode v2 模型字段 `capabilities.reasoning`（models.dev v2 形状）支持 `supported` / `toggle` / `effort` / `budget`，OpenCode 按它生成模型思考变体（variant），接受 `max` 作为 effort 值。
+- 本机 OpenCode v2.6.6 隔离项目配置实测（`@opencode/ai/providers/openai/responses`、`openai-compatible`、`anthropic` 三个 Reins 使用的包）：`capabilities.reasoning = {supported:true, effort:["none","low","high","max"]}` 时 `#none/#low/#high/#max` 变体都能解析；`#off` 不可用。`toggle:true` 在 openai 系包不会单独生成 `none` 变体，off 必须作为 `"none"` 放进 `effort` 列表；anthropic 包对 effort 的 `"none"` 也会映射成 disabled。
+- OpenCode 对 `{supported:true}` 无控件会清空包默认变体，因此只有 `reasoning=true`、没有 `reasoning_levels` 时省略 `capabilities.reasoning`，保留上游包按模型生成的默认档位。
+
+## 结论
+
+1. `OpencodeAdapter.Apply` 逐模型写入 `capabilities.reasoning`：
+   - `reasoning=false` → `{supported:false}`；
+   - `reasoning_levels` 非空 → `{supported:true, effort:[...]}`，档位按恒等方言拼写（`off` → `none`，其余同名，含 `max`）；
+   - `reasoning=true` 且无档位 / 无任何能力元数据 → 不写 `capabilities.reasoning`。
+2. `capabilities` 段同时承载旧的 `tools/input/output`（来自 `supports_images`）与 `reasoning`，任一维度有元数据才创建。
+3. 默认思考等级写入口径不变：openai 系写 `settings.reasoningEffort`（`max` 直写），anthropic 包写 `settings.thinking` 预算（`max` 与 `xhigh` 同用最高预算 32768）。
+4. `UnwrittenModelFields` 保持为空（思考能力已有落点）；运维说明删去「变体不含 max」的旧结论。
+5. `providers.yaml` 里旧的 `app_settings.defaultReasoningLevel` 仍按 [工具默认模型与思考等级](2026-12-09-provider-tool-defaults.md) 不参与写入，工具默认档以工具配置反读值为准。
+
+## 影响面
+
+- `internal/providers/app_opencode.go`：新增 `opencodeReasoningCapability` / `opencodeCapabilities`，Apply 接入，更新 BehaviorNotes。
+- 测试：`TestOpencodeApplyWritesModelReasoningCapabilities`、`TestOpencodeApplyWritesReasoningEffortOrThinkingBudget`（补 max 档断言）。
+- 文档：更新 [提供商模型管理计划](2026-09-24-provider-model-management-plan.md) 与 [契约核对记录](../context/2026-09-25-providers-contract-verification.md) 中「OpenCode 不放行 max」的过时描述。

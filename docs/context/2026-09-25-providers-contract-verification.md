@@ -59,7 +59,7 @@
 | 全局配置路径 `~/.config/opencode/opencode.json` | ✅ 一致 | v2 config 文档 |
 | v1 遗留 schema（`provider`/`npm`/`options`） | ✅ 只读展示、可删除，不写入 | migrate-v1：v2 运行时继续兼容 v1（内存归一化、不改源文件） |
 | `openai_responses` 不放行 | ❌→✅ 已恢复放行（2026-09-27 复测） | v2.0.18 复测 `openai/responses` 端到端可用；`openai-compatible/responses` 仍异常，见 2026-09-27 补充节 |
-| 思考等级 | ❌ 不一致 | 能力表声明 7 档全集、弹窗可选，但 `apply` 不消费 `default_reasoning_level`；v2 文档亦未确认思考等级写法 |
+| 思考等级 | ✅ 已接入（2026-12-22） | 模型 `reasoning` / `reasoning_levels` 写 `capabilities.reasoning`（含 `max`，off→`none`），默认档按协议写 `settings.reasoningEffort` / `settings.thinking`；见 2026-12-22 补充节 |
 | Windows 路径 | ✅ 已对齐 | 本机实测 OpenCode v2.0.15+ 不认 `XDG_CONFIG_HOME`（读 `%USERPROFILE%\.config\opencode`）；Reins 已去掉 XDG 优先级，统一按 `HOME/.config` 解析 |
 
 ### Pi（`$PI_CODING_AGENT_DIR/models.json` + `settings.json`，三协议全支持）
@@ -201,7 +201,7 @@
   - Codex：写默认模型的 `model_context_window`；元数据缺失时仅在替换 Reins 自身配置的路径上清除，移除时按「值仍等于该模型元数据」归属清理。
   - Claude Code：写 `env.CLAUDE_CODE_MAX_CONTEXT_TOKENS` 与 `env.CLAUDE_CODE_MAX_OUTPUT_TOKENS`（十进制字符串，官方同类变量示例为纯整数）；移除时随 `env` 块一并清掉。
   - OpenCode：逐模型写 `limit{context,output}`（两项齐全才写，官方 schema 里二者成对必填）、`capabilities{tools,input,output}`（`supports_images` 决定输入模态）、`settings` 思考设置。
-  - OpenCode 能力表放行思考等级 none/minimal/low/medium/high/xhigh（`max` 不放行：openai 系无该档）；anthropic 包的档位→预算取固定阶梯 minimal 1024 / low 2048 / medium 8192 / high 16384 / xhigh 与 max 32768，`off` 写 `disabled`。该阶梯官方与 OpenCode 都未定义，属 Reins 的产品取值，换档位即换思考预算；**待定**：这组数值待确认（见后续动作第 6 条）。
+  - OpenCode 能力表放行思考等级 none/minimal/low/medium/high/xhigh（`max` 不放行：openai 系无该档）；anthropic 包的档位→预算取固定阶梯 minimal 1024 / low 2048 / medium 8192 / high 16384 / xhigh 与 max 32768，`off` 写 `disabled`。该阶梯官方与 OpenCode 都未定义，属 Reins 的产品取值，换档位即换思考预算；**待定**：这组数值待确认（见后续动作第 6 条）。（2026-12-22 修订：`max` 已按模型档位写入 `capabilities.reasoning.effort`，默认档也可直写 `settings.reasoningEffort: "max"`，见后文 2026-12-22 补充节。）
   - 能力表 `unwritten_model_fields` 同步收窄：Codex 变「最大输出、图像输入、推理能力」，Claude 变「图像输入、推理能力」，OpenCode 与 Pi 为空，Grok 不变。
 
 证据层级：OpenCode 为请求级实测（用 Reins 实际产出的 `opencode.json`，仅替换 baseURL 指向本地监听器）；Codex 为源码/schema 级（本机 `doctor` 不做未知键校验，未取得运行时证据）；Claude 为官方文档级（未做真实网关验证）。
@@ -296,11 +296,19 @@
 - 处置：✅ 新增 `apps/zcode.rs` 适配器（inspect/apply/remove/remove_external + 方言表 `ZCODE_PROTOCOL`、`ZCODE_REASONING`），`ProviderAppId` 加 `Zcode`（6→7），agents 清单 `provider_app: Some(Zcode)`；思考档位随模型元数据写入（values 排序去重、off 拼 `disabled`），`unwritten_model_fields` 清空；新增测试 `zcode_apply_writes_entry_and_reads_back`、`zcode_reapply_replaces_models_and_keeps_user_entries`、`zcode_apply_sorts_reasoning_values_and_spells_off_as_disabled`、`zcode_apply_derives_reasoning_values_from_boolean_flag`、`zcode_apply_skips_manual_models_and_preserves_user_leaves`、`zcode_remove_clears_entry_and_keeps_external`、`zcode_remove_rejects_modified_entry`、`zcode_remove_external_deletes_user_entry`、`zcode_off_level_spells_disabled`。
 - `unverified`：写入形状按仓库 schema 与官方内置规则对齐，但未跑过 ZCode 自身加载校验（未在真实 ZCode 里应用过 reins 生成的 provider_config.json）。
 
+## 2026-12-22 补充：OpenCode 思考等级映射到 capabilities.reasoning
+
+起因：模型声明了 `reasoning_levels`（含 `max`），应用后 OpenCode 模型条目只有 `limit` 与 `capabilities{tools,input,output}`，没有任何思考能力/档位，选择器里看不到 max。
+
+- OpenCode v2 的模型字段 `capabilities.reasoning`（models.dev v2 形状）支持 `supported` / `toggle` / `effort` / `budget`，由它生成模型思考变体；`effort` 接受 `max`。
+- 本机 OpenCode v2.6.6 隔离项目配置实测（三个 Reins 使用的包 `@opencode/ai/providers/openai/responses`、`openai-compatible`、`anthropic`）：`{supported:true, effort:["none","low","high","max"]}` 时 `#none/#low/#high/#max` 均可解析、`#off` 不可用；仅 `toggle:true` 在 openai 系包不会生成 none 变体，off 必须作为 `"none"` 放进 `effort`；anthropic 包把 effort 的 `"none"` 映射为 disabled。`{supported:true}` 无控件会清空包默认变体，故仅 `reasoning=true` 且无档位时省略该字段。
+- 处置：OpenCode Apply 逐模型写 `capabilities.reasoning`：`reasoning=false` → `{supported:false}`；有 `reasoning_levels` → `{supported:true, effort:[恒等方言拼写]}`（off→`none`、max→`max`）；仅 `reasoning=true` 无档位或全无元数据不写。默认思考等级仍写 `settings.reasoningEffort`（openai 系，max 直写）/ `settings.thinking` 预算（anthropic，max 与 xhigh 同为 32768）。新增测试 `TestOpencodeApplyWritesModelReasoningCapabilities`，并在 `TestOpencodeApplyWritesReasoningEffortOrThinkingBudget` 补 max 断言。详见 [OpenCode 思考等级映射决策](../decisions/2026-12-22-opencode-reasoning-capabilities.md)。
+
 ## 处置结果
 
 1. ✅ Pi `off` 档：单独映射为 `"off"`（pi.rs `thinking_level`），新增测试 `pi_off_level_writes_off`。
 2. ✅ Claude 能力表收窄为官方值域 low/medium/high/xhigh/max，`off/minimal` 不再放行。
-3. ✅ OpenCode 能力表思考等级清空（apply 本就不消费、文档未确认写法），弹窗不再出现该选项。
+3. ✅ OpenCode 能力表思考等级清空（apply 本就不消费、文档未确认写法），弹窗不再出现该选项。（历史处置；2026-12-22 重新接入 `capabilities.reasoning`，见 2026-12-22 补充节。）
 4. ✅ Codex 能力表收掉 off 档（写入 "none" 无文档依据；minimal 保留，用户决策 A），新增测试 `codex_off_reasoning_level_is_rejected`。
 5. ✅ Grok `Max` 档映射写出 `"xhigh"`（2026-09-27：Grok UI 无 max 档、messages 后端请求层 max 与 xhigh 等价），新增测试 `grok_max_reasoning_writes_xhigh`；`messages` 后端 base_url 写入补 `/v1`，新增测试 `grok_anthropic_base_url_gets_v1_suffix_and_inspect_stays_applied`。（2026-11-26 起：模型声明 max 时改为按 `reasoning_efforts` 写 `"max"`，只有无等级元数据的旧式兜底仍折算 xhigh，见上节。）
 6. ✅ OpenCode `openai_responses` 恢复放行（2026-09-27 v2.0.18 复测 `openai/responses` 端到端可用；`openai-compatible/responses` 仍有包解析缺陷，不采用），apply 写 `openai/responses`，新增测试 `opencode_apply_responses_uses_openai_responses_package`。
@@ -309,7 +317,7 @@
 9. ✅ Codex 写 `model_context_window`（默认模型元数据；替换时无元数据则清、移除时按元数据归属清），新增测试 `codex_apply_writes_and_clears_model_context_window`、`codex_remove_clears_model_context_window`。
 10. ✅ Claude Code 写 `env.CLAUDE_CODE_MAX_CONTEXT_TOKENS` / `env.CLAUDE_CODE_MAX_OUTPUT_TOKENS`，移除时随 `env` 清掉，新增测试 `claude_apply_writes_context_and_output_env_and_remove_clears_them`。
 11. ✅ OpenCode 逐模型写 `limit{context,output}` 与 `capabilities{tools,input,output}`（limit 两项齐全才写、模态跟随 `supports_images`），新增测试 `opencode_apply_writes_model_limit_and_capabilities`、`opencode_apply_omits_incomplete_limit_and_narrows_modalities`。
-12. ✅ OpenCode 思考等级落地：能力表放行 none/minimal/low/medium/high/xhigh，openai 系写 `settings.reasoningEffort`、anthropic 包写 `settings.thinking`（档位→预算固定阶梯，`off` 写 disabled），新增测试 `opencode_apply_writes_reasoning_effort_or_thinking_budget`；能力表清单同步收窄（依据见 2026-09-28 补充（二））。
+12. ✅ OpenCode 思考等级落地：能力表放行 none/minimal/low/medium/high/xhigh，openai 系写 `settings.reasoningEffort`、anthropic 包写 `settings.thinking`（档位→预算固定阶梯，`off` 写 disabled），新增测试 `opencode_apply_writes_reasoning_effort_or_thinking_budget`；能力表清单同步收窄（依据见 2026-09-28 补充（二））。（2026-12-22 起能力表含 max，模型档位另写 `capabilities.reasoning`，见 2026-12-22 补充节。）
 13. ✅ Codex 写 `model_catalog_json` + `$CODEX_HOME/reins-models.json`（条目字段对齐 0.145.0 兜底元数据、visibility=list、base_instructions 用内置兜底提示词），移除时键随条目清、用户自有指向不动，新增测试 `codex_apply_writes_model_catalog_and_remove_clears_pointer`、`codex_remove_keeps_user_model_catalog_json`（2026-09-28，依据见补充（三）；2026-09-29 条目字段口径迁移至 0.158.0，见补充（五））。
 14. ✅ Claude Code 认证键改写 `ANTHROPIC_AUTH_TOKEN`，apply 清理旧版 `ANTHROPIC_API_KEY`，反读对遗留键给提示，新增测试 `claude_apply_cleans_legacy_api_key_and_notes_it`（2026-09-28，用户决策方案 c）。
 15. ✅ Claude Code 支持 `CLAUDE_CONFIG_DIR` 重定位（`ToolEnv` 统一模式），新增测试 `claude_honors_claude_config_dir`（2026-09-28）。

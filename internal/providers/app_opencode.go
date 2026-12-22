@@ -127,6 +127,51 @@ func thinkingBudgetTokens(level ReasoningLevel) int64 {
 	}
 }
 
+// opencodeReasoningCapability：模型元数据 → OpenCode v2 的
+// capabilities.reasoning（models.dev v2 形状），由 OpenCode 据此生成思考
+// 变体。OpenCode 2.6.6 的 openai 系包只认 effort 列表里的 "none"（toggle
+// 在该包不生成 none 变体），anthropic 包也把 effort 的 "none" 映射为
+// disabled，因此 off 统一经恒等方言落成 "none" 进入 effort。仅声明
+// reasoning=true 且没有档位时不写：OpenCode 对 {supported:true} 无控件会
+// 清空包默认变体，缺省保留上游包按模型生成的默认档位。
+func opencodeReasoningCapability(model *ProviderModelRecord) (map[string]any, bool) {
+	if model.Reasoning != nil && !*model.Reasoning {
+		return map[string]any{"supported": false}, true
+	}
+	if len(model.ReasoningLevels) == 0 {
+		return nil, false
+	}
+	efforts := make([]any, 0, len(model.ReasoningLevels))
+	for _, level := range model.ReasoningLevels {
+		efforts = append(efforts, identityReasoning.Spell(level))
+	}
+	return map[string]any{"supported": true, "effort": efforts}, true
+}
+
+// opencodeCapabilities：模型能力段：limit 之外的四类元数据里，
+// capabilities 同时承载工具/输入输出模态（supports_images）与思考等级。
+// 任一维度有元数据才写 capabilities 段；都没有时保持 OpenCode 对目录外
+// 模型的默认假设。
+func opencodeCapabilities(model *ProviderModelRecord) map[string]any {
+	capabilities := map[string]any{}
+	if model.SupportsImages != nil {
+		input := []any{"text"}
+		if *model.SupportsImages {
+			input = append(input, "image")
+		}
+		capabilities["tools"] = true
+		capabilities["input"] = input
+		capabilities["output"] = []any{"text"}
+	}
+	if reasoning, ok := opencodeReasoningCapability(model); ok {
+		capabilities["reasoning"] = reasoning
+	}
+	if len(capabilities) == 0 {
+		return nil
+	}
+	return capabilities
+}
+
 // reasoningSettings：模型条目里的思考设置；openai 系与 anthropic 包写法
 // 不同（见上）。dialect 从 apply 传入：reasoningEffort 的拼写正（这里）反
 // （currentReasoningLevel）同源，都走方言表。
@@ -309,7 +354,7 @@ func (a *OpencodeAdapter) Capability() AppCapability {
 		SupportedReasoningLevels: opencodeSupportedLevels,
 		BehaviorNotes: []string{
 			"OpenCode 里手动选过的思考档位（变体）会覆盖这里写入的默认档并长期生效；要让默认档生效，请在 OpenCode 的 Select variant 里选回 Default。",
-			"档位变体列表由 OpenCode 按内置枚举生成（none 至 xhigh），不含 max：max 作为模型默认档写入后照常生效，只是选择器里看不到。",
+			"模型声明的思考等级会写入 capabilities.reasoning 的 effort 列表（含 max，off 写成 none），由 OpenCode 生成对应变体。",
 			"OpenCode 同时加载 opencode.json 与 opencode.jsonc（后者整键优先）；Reins 写入两者中已存在的最高优先级文件。",
 		},
 	}
@@ -479,18 +524,10 @@ func (a *OpencodeAdapter) Apply(env *support.Environment, provider *ResolvedProv
 						"output":  *model.MaxOutputTokens,
 					}
 				}
-				// capabilities 同时表达工具支持与输入模态；官方对目录外模型
-				// 默认假设 text+image 输入，有元数据就显式声明。
-				if model.SupportsImages != nil {
-					input := []any{"text"}
-					if *model.SupportsImages {
-						input = append(input, "image")
-					}
-					modelEntry["capabilities"] = map[string]any{
-						"tools":  true,
-						"input":  input,
-						"output": []any{"text"},
-					}
+				// capabilities 同时表达工具支持、输入模态与思考能力；官方对
+				// 目录外模型默认假设 text+image 输入，有元数据就显式声明。
+				if capabilities := opencodeCapabilities(model); capabilities != nil {
+					modelEntry["capabilities"] = capabilities
 				}
 				if plan.DefaultReasoningLevel != nil {
 					modelEntry["settings"] = reasoningSettings(provider.Protocol, *plan.DefaultReasoningLevel, identityReasoning)
