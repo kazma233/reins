@@ -24,7 +24,7 @@
 ## 生效约束
 
 - 新增 mutation / dialog 时放进对应面板域，不再上提到 `Workspace.vue`。
-- `DialogShell` 通过 Teleport 挂到 body，dialog 放在任意组件内都不受父级 `overflow` / 层级影响，位置自由。
+- `DialogShell` 通过 Teleport 挂到 body，dialog 放在任意组件内都不受父级 `overflow` / 层级影响，位置自由；同级弹窗之间的叠放顺序由 DialogShell 按打开顺序维护（2026-12-22 补充，见 [弹窗叠放顺序](2026-12-22-dialog-stack-order.md)）。
 - store / notice 是单例（Pinia store + 模块级 ref），composable 可被多个面板安全调用，不会产生多份状态。
   - 注：notice 单例已在 [2026-10-08 反馈就地化](./2026-10-08-inline-feedback-over-toast.md) 中移除，store 仍是单例。
 

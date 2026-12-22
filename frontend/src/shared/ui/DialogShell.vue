@@ -82,6 +82,14 @@ watch(
     openDialogCount += 1;
 
     if (mountedDialog) {
+      // 同一 body 下多个 Teleport 的锚点顺序取决于组件挂载先后，不随弹窗
+      // 打开顺序变化（先挂载的弹窗可能一直留在后面，后挂载的反而压在它上面）。
+      // 打开时把根节点移到父容器末尾，让 DOM 顺序与 dialogStack 的打开顺序
+      // 一致；所有弹窗共用同一 z-index 时，最新打开的一层始终在最上面。
+      const backdrop = mountedDialog.parentElement;
+      if (backdrop?.parentElement) {
+        backdrop.parentElement.appendChild(backdrop);
+      }
       dialogStack.push(mountedDialog);
     }
 
