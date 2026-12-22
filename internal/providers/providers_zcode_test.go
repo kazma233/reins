@@ -302,12 +302,19 @@ func TestZcodeApplyDerivesReasoningValuesFromBooleanFlag(t *testing.T) {
 	input.Models = []ProviderModelInput{
 		makeModel("model-on", &reasoningOn),
 		makeModel("model-off", &reasoningOff),
+		{
+			ID:              "model-off-with-levels",
+			Label:           "Label model-off-with-levels",
+			Reasoning:       &reasoningOff,
+			ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningHigh, ReasoningMax},
+		},
 		makeModel("model-unknown", nil),
 	}
 	if _, err := home.store.Upsert(input); err != nil {
 		t.Fatal(err)
 	}
-	home.apply(t, "p1", agentsZcode, []string{"model-on", "model-off", "model-unknown"}, "model-on", nil)
+	home.apply(t, "p1", agentsZcode,
+		[]string{"model-on", "model-off", "model-off-with-levels", "model-unknown"}, "model-on", nil)
 
 	applied := mustJSON(t, mustRead(t, path))
 	ruleOfModel := func(modelID string) map[string]any {
@@ -329,6 +336,12 @@ func TestZcodeApplyDerivesReasoningValuesFromBooleanFlag(t *testing.T) {
 		t.Fatal("reasoning=false 应写关闭档")
 	}
 	assertJSONStringArray(t, jpath(t, offRule, "config", "optionSpecs", "reasoningLevel", "values"),
+		"disabled")
+	offWithLevelsRule := ruleOfModel("model-off-with-levels")
+	if offWithLevelsRule == nil {
+		t.Fatal("reasoning=false 且带残留等级集时应写关闭档")
+	}
+	assertJSONStringArray(t, jpath(t, offWithLevelsRule, "config", "optionSpecs", "reasoningLevel", "values"),
 		"disabled")
 	// 无元数据且无既有叶子：不产生空规则，全部继承内置兜底。
 	if ruleOfModel("model-unknown") != nil {

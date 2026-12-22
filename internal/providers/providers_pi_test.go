@@ -83,15 +83,22 @@ func TestPiApplyWritesThinkingLevelMapFromModelLevels(t *testing.T) {
 			Label:     "Model Unconstrained",
 			Reasoning: ptrBool(true),
 		},
+		{
+			ID:              "model-non-reasoning",
+			Label:           "Model Non Reasoning",
+			Reasoning:       ptrBool(false),
+			ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningHigh, ReasoningMax},
+		},
 	}
 	if _, err := home.store.Upsert(input); err != nil {
 		t.Fatal(err)
 	}
 
-	home.apply(t, "p1", agentsPi, []string{"model-levels", "model-unconstrained"}, "model-levels", nil)
+	home.apply(t, "p1", agentsPi,
+		[]string{"model-levels", "model-unconstrained", "model-non-reasoning"}, "model-levels", nil)
 	models := mustJSON(t, mustRead(t, mustPiModelsPath(t, home.env)))
 	entries := jpath(t, models, "providers", "reins-p1", "models").([]any)
-	var levelsEntry, unconstrained map[string]any
+	var levelsEntry, unconstrained, nonReasoning map[string]any
 	for _, item := range entries {
 		entry := item.(map[string]any)
 		switch entry["id"] {
@@ -99,9 +106,11 @@ func TestPiApplyWritesThinkingLevelMapFromModelLevels(t *testing.T) {
 			levelsEntry = entry
 		case "model-unconstrained":
 			unconstrained = entry
+		case "model-non-reasoning":
+			nonReasoning = entry
 		}
 	}
-	if levelsEntry == nil || unconstrained == nil {
+	if levelsEntry == nil || unconstrained == nil || nonReasoning == nil {
 		t.Fatalf("模型条目缺失：%v", entries)
 	}
 	// 键是 Pi 档位名，值是该档发往 API 的 effort（off 档为 none）；
@@ -136,5 +145,8 @@ func TestPiApplyWritesThinkingLevelMapFromModelLevels(t *testing.T) {
 	}
 	if jopt(unconstrained, "thinkingLevelMap") != nil {
 		t.Fatalf("未填等级的模型不应写 map：%v", unconstrained["thinkingLevelMap"])
+	}
+	if jbool(t, nonReasoning, "reasoning") != false || jopt(nonReasoning, "thinkingLevelMap") != nil {
+		t.Fatalf("显式非推理不应写档位 map：%v", nonReasoning)
 	}
 }

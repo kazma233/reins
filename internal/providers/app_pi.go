@@ -202,12 +202,14 @@ func (a *PiAdapter) Apply(env *support.Environment, provider *ResolvedProvider, 
 			"id":   model.ID,
 			"name": model.Label,
 		}
+		nonReasoning := model.Reasoning != nil && !*model.Reasoning
 		if model.Reasoning != nil {
 			modelEntry["reasoning"] = *model.Reasoning
 		}
 		// 未填等级时不写 map：Pi 对无 map 的模型默认开放 off～high，
-		// 与空档位集的语义一致；写全 null 反而连 off 档都会消失。
-		if len(model.ReasoningLevels) > 0 {
+		// 与空档位集的语义一致；写全 null 反而连 off 档都会消失。显式
+		// 非推理优先于残留的等级集（与其它适配器同口径）。
+		if !nonReasoning && len(model.ReasoningLevels) > 0 {
 			modelEntry["thinkingLevelMap"] = thinkingLevelMap(model.ReasoningLevels)
 		}
 		if model.ContextWindow != nil {

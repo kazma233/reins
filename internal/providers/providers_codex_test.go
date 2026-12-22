@@ -295,6 +295,29 @@ func TestCodexCatalogAppendsSelectedEffortBeyondMetadata(t *testing.T) {
 	assertCatalogLevels(t, entry, "low", "medium", "max")
 }
 
+// 显式非推理优先于残留的等级集：模型元数据同时带 reasoning=false 与
+// reasoning_levels 时，目录条目的 supported_reasoning_levels 为空。
+func TestCodexCatalogRespectsExplicitNonReasoningOverLevels(t *testing.T) {
+	home := newIsolated(t)
+	input := providerInput("p1", ProtocolOpenaiResponses, "https://p1.test/v1")
+	input.Models = []ProviderModelInput{{
+		ID:              "model-a",
+		Label:           "Label model-a",
+		Reasoning:       ptrBool(false),
+		ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningMax},
+	}}
+	if _, err := home.store.Upsert(input); err != nil {
+		t.Fatal(err)
+	}
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
+	catalogPath := filepath.Join(mustCodexHome(t, home.env), catalogFileName)
+	entry := firstCatalogModel(t, mustRead(t, catalogPath))
+	levels := jpath(t, entry, "supported_reasoning_levels").([]any)
+	if len(levels) != 0 {
+		t.Fatalf("显式非推理不应产出档位：%v", levels)
+	}
+}
+
 func assertCatalogLevels(t *testing.T, entry map[string]any, expected ...string) {
 	t.Helper()
 	levels := jpath(t, entry, "supported_reasoning_levels").([]any)

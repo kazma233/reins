@@ -43,6 +43,11 @@ const catalogFileName = "reins-models.json"
 // reasoning_levels；只声明 reasoning=true 时给保守三档；其余给空集（Codex
 // 接受空数组）。
 func catalogEfforts(reasoning *bool, reasoningLevels []ReasoningLevel) []ReasoningLevel {
+	// 显式非推理优先于等级集（与 Grok/DSH/OpenCode 同口径）：手工数据里
+	// false 与 levels 并存时不能让模型仍出现在推理档位菜单里。
+	if reasoning != nil && !*reasoning {
+		return []ReasoningLevel{}
+	}
 	if len(reasoningLevels) > 0 {
 		return reasoningLevels
 	}
@@ -194,9 +199,10 @@ func (a *CodexAdapter) Capability() AppCapability {
 		SupportedProtocols:  []ProviderProtocol{ProtocolOpenaiResponses},
 		Additive:            false,
 		RequiredModelFields: nil,
-		// 窗口已写 model_context_window；最大输出与图像输入在 codex 配置里
-		// 没有模型级字段，推理能力也只有全局默认档、没有 per-model 开关。
-		UnwrittenModelFields:     []ModelField{FieldMaxOutputTokens, FieldSupportsImages, FieldReasoning},
+		// 窗口写 model_context_window；目录条目另写 input_modalities
+		// （supports_images）与 supported_reasoning_levels（reasoning/levels）。
+		// 只有最大输出在 Codex 配置里没有模型级字段。
+		UnwrittenModelFields:     []ModelField{FieldMaxOutputTokens},
 		SupportedReasoningLevels: codexSupportedLevels,
 		BehaviorNotes: []string{
 			"单活动提供商：应用会替换 Codex 当前配置中的供应商设置。",

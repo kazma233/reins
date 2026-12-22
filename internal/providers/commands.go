@@ -86,6 +86,12 @@ func inspectApp(
 	if setting, has := appSettings[app]; has && setting.DefaultReasoningLevel != nil {
 		level := *setting.DefaultReasoningLevel
 		state.AppReasoningLevel = &level
+		// 旧版 providers.yaml 的 app_settings 只作回退初值：工具配置反读不
+		// 到默认档时沿用旧值，重新应用后由工具配置文件接管；配置里已有档位
+		// 时以配置为准，旧设置不得覆盖。
+		if state.DefaultReasoningLevel == nil {
+			state.DefaultReasoningLevel = &level
+		}
 	}
 	return state
 }

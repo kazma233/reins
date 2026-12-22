@@ -19,7 +19,7 @@
 2. `capabilities` 段同时承载旧的 `tools/input/output`（来自 `supports_images`）与 `reasoning`，任一维度有元数据才创建。
 3. 默认思考等级写入口径不变：openai 系写 `settings.reasoningEffort`（`max` 直写），anthropic 包写 `settings.thinking` 预算（`max` 与 `xhigh` 同用最高预算 32768）。
 4. `UnwrittenModelFields` 保持为空（思考能力已有落点）；运维说明删去「变体不含 max」的旧结论。
-5. `providers.yaml` 里旧的 `app_settings.defaultReasoningLevel` 仍按 [工具默认模型与思考等级](2026-12-09-provider-tool-defaults.md) 不参与写入，工具默认档以工具配置反读值为准。
+5. `providers.yaml` 里旧的 `app_settings.defaultReasoningLevel` 仅作为工具配置反读不到默认档时的回退初值（2026-12-22 修正，见 [推理元数据一致性修复](2026-12-22-provider-reasoning-consistency.md)），配置里已有档位时以工具配置为准。
 
 ## 影响面
 

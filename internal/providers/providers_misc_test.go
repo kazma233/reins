@@ -10,7 +10,8 @@ import (
 
 // 应用弹窗的「不写入的模型元数据」清单来自能力表：各工具都写窗口，Claude
 // 另写最大输出，OpenCode 与 Pi 与 ZCode 四类全覆盖，Grok 缺最大输出与图像
-// 输入，dsh 缺"推理能力"布尔（只能经思考等级字典或显式 false 间接表达）。
+// 输入，Codex 缺最大输出，dsh 缺"推理能力"布尔（只能经思考等级字典或显式
+// false 间接表达）。
 func TestAppStatesDeclareUnwrittenModelFields(t *testing.T) {
 	home := newIsolated(t)
 	state := home.state(t)
@@ -19,7 +20,7 @@ func TestAppStatesDeclareUnwrittenModelFields(t *testing.T) {
 	}
 
 	assertStringSlice(t, fields(agentsGrokbuild), "最大输出", "图像输入")
-	assertStringSlice(t, fields(agentsCodex), "最大输出", "图像输入", "推理能力")
+	assertStringSlice(t, fields(agentsCodex), "最大输出")
 	assertStringSlice(t, fields(agentsClaude), "图像输入", "推理能力")
 	if len(fields(agentsOpencode)) != 0 {
 		t.Fatalf("opencode：%v", fields(agentsOpencode))
@@ -59,6 +60,35 @@ func TestAppliedReasoningLevelIsReadBackForEachApp(t *testing.T) {
 		if appState.DefaultReasoningLevel == nil || *appState.DefaultReasoningLevel != ReasoningHigh {
 			t.Fatalf("%s 反读等级：%v", testCase.app, appState.DefaultReasoningLevel)
 		}
+	}
+}
+
+// 旧版 providers.yaml 的 app_settings 默认档在工具配置反读不到时作为回退
+// 初值；配置里已有档位时以配置为准，不允许旧设置覆盖。
+func TestLegacyAppReasoningLevelSeedsMissingConfigReadback(t *testing.T) {
+	home := newIsolated(t)
+	seedOpencodeFile(t, home, 0, `{}`)
+	home.seedProvider(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1")
+	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", nil)
+	if err := home.store.SetAppReasoningLevel(agentsOpencode, levelPtr(ReasoningMax)); err != nil {
+		t.Fatal(err)
+	}
+
+	state := home.state(t)
+	opencode := findAppState(t, state, agentsOpencode)
+	if opencode.DefaultReasoningLevel == nil || *opencode.DefaultReasoningLevel != ReasoningMax {
+		t.Fatalf("配置无反读档位时应回退到旧设置 max：%v", opencode.DefaultReasoningLevel)
+	}
+	if opencode.AppReasoningLevel == nil || *opencode.AppReasoningLevel != ReasoningMax {
+		t.Fatalf("appReasoningLevel 应保留旧设置：%v", opencode.AppReasoningLevel)
+	}
+
+	// 配置里写入 high 后，旧设置 max 不得覆盖反读结果。
+	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	state = home.state(t)
+	opencode = findAppState(t, state, agentsOpencode)
+	if opencode.DefaultReasoningLevel == nil || *opencode.DefaultReasoningLevel != ReasoningHigh {
+		t.Fatalf("配置已有档位时应以配置为准：%v", opencode.DefaultReasoningLevel)
 	}
 }
 

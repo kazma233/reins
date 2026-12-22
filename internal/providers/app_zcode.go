@@ -162,15 +162,16 @@ var zcodeOwnedLeaves = [][]string{
 // false 只有关闭档；无任何信息时不写该叶子（继承内置兜底）。ZCode 的
 // values 要求按语义强度低到高、非空且不重复，故按归一化枚举顺序排序去重。
 func zcodeReasoningValues(model *ProviderModelRecord) []ReasoningLevel {
+	// 显式非推理优先于等级集（与 Grok/DSH/OpenCode 同口径）：手工数据里
+	// false 与 levels 并存时只写关闭档。
+	if model.Reasoning != nil && !*model.Reasoning {
+		return []ReasoningLevel{ReasoningOff}
+	}
 	var levels []ReasoningLevel
 	if len(model.ReasoningLevels) > 0 {
 		levels = model.ReasoningLevels
-	} else if model.Reasoning != nil {
-		if *model.Reasoning {
-			levels = []ReasoningLevel{ReasoningLow, ReasoningMedium, ReasoningHigh}
-		} else {
-			levels = []ReasoningLevel{ReasoningOff}
-		}
+	} else if model.Reasoning != nil && *model.Reasoning {
+		levels = []ReasoningLevel{ReasoningLow, ReasoningMedium, ReasoningHigh}
 	} else {
 		return nil
 	}
