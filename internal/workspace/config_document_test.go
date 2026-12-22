@@ -31,6 +31,9 @@ skill_sources:
     root_path: %s
 `, filepath.Join(root, "good", "skills"), filepath.Join(root, "source")))
 	writeTestSkill(t, filepath.Join(root, "source"), "alpha")
+	if err := os.MkdirAll(filepath.Join(root, "good", "skills"), 0o777); err != nil {
+		t.Fatalf("mkdir good skills: %v", err)
+	}
 	mustSymlink(t, filepath.Join(root, "source", "alpha"), filepath.Join(root, "good", "skills", "alpha"))
 	return store, root
 }

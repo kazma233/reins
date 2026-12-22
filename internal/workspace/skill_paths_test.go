@@ -274,6 +274,9 @@ func TestRemoveSkillPathEntryRejectsAliasPath(t *testing.T) {
 	pathDir := filepath.Join(root, "target", "skills")
 	aliasDir := filepath.Join(root, "alias", "skills")
 	writeTestSkill(t, sourceRoot, "alpha")
+	if err := os.MkdirAll(pathDir, 0o777); err != nil {
+		t.Fatalf("mkdir path dir: %v", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(aliasDir), 0o777); err != nil {
 		t.Fatalf("mkdir alias parent: %v", err)
 	}
