@@ -1,0 +1,361 @@
+// Package app is the Reins application shell: mode rail, page switching,
+// long-lived session state and the about page. It is the only UI package
+// allowed to know all feature packages.
+package app
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"reins/internal/agents"
+	"reins/internal/providers"
+	"reins/internal/session"
+	providersui "reins/internal/ui/providers"
+	"reins/internal/ui/sessions"
+	"reins/internal/ui/shared"
+	"reins/internal/ui/usage"
+	"reins/internal/ui/workspace"
+	domainws "reins/internal/workspace"
+)
+
+// Deps carries the process domain services injected into the root view.
+type Deps struct {
+	Sessions  *session.SessionService
+	Workspace *domainws.WorkspaceService
+	Providers *providers.ProvidersService
+	// ClearCaches overrides ClearSessionCaches in tests; production leaves nil.
+	ClearCaches func() error
+}
+
+// DefaultDeps builds production services rooted at the app's scope. The
+// workspace picker needs the NSGo scope for native dialogs.
+func DefaultDeps(cx *core.Scope) *Deps {
+	return &Deps{
+		Sessions: session.NewSessionService(session.NewSessionIndexState()),
+		Workspace: domainws.NewWorkspaceService(
+			domainws.NewWorkspaceConfigStore(),
+			&domainws.SkillDiscoveryState{},
+			&domainws.SkillSourceFetchCancelState{},
+			NewDialogPort(cx),
+		),
+		Providers: providers.NewProvidersService(providers.NewProviderConfigStore()),
+	}
+}
+
+type Mode string
+
+const (
+	ModeSkills    Mode = "skills"
+	ModeMCP       Mode = "mcp"
+	ModeProviders Mode = "providers"
+	ModeSessions  Mode = "sessions"
+	ModeUsage     Mode = "usage"
+	ModeAbout     Mode = "about"
+)
+
+const railWidth core.Points = 184
+
+type appState struct {
+	deps       *Deps
+	mode       *core.Signal[Mode]
+	sessions   *sessions.State
+	usagePrefs *usage.Prefs
+}
+
+// Root renders the whole app into a 1200x800 desktop window. Tests pass
+// isolated domain services in deps; production uses nil and gets defaults.
+func Root(cx *core.Scope, deps *Deps) core.Node {
+	if deps == nil {
+		deps = DefaultDeps(cx)
+	}
+	st := &appState{
+		deps:       deps,
+		mode:       core.NewSignal(cx, ModeSkills),
+		sessions:   sessions.NewState(cx, deps.Sessions),
+		usagePrefs: usage.NewPrefs(),
+	}
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID: "app-root",
+		Style: core.Style{
+			Width: core.Pct(100), Height: core.Pct(100),
+			Direction: core.Row, AlignItems: core.AlignStretch,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Background(), Color: colors.Text()}
+		},
+		Children: []core.Node{rail(cx, st), mainPane(cx, st)},
+	}
+}
+
+func railButton(st *appState, mode Mode, text, testID string, icon func() *core.SVG) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		selected := func() bool { return st.mode.Get() == mode }
+		return core.View{
+			TestID:   testID,
+			Role:     core.RoleButton,
+			Label:    text,
+			Selected: selected,
+			OnPress:  func(core.PressEvent) { st.setMode(mode) },
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+				MinHeight: core.Pt(32), Padding: core.Symmetric(0, 10),
+				CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous,
+				BorderWidth: 1, MinWidth: core.Pt(0), Cursor: core.CursorDefault,
+			},
+			StyleFunc: func() core.Style {
+				c := ui.ColorsOf(cx)
+				if selected() {
+					tint := ui.TintsOf(cx).Accent()
+					return core.Style{
+						Background: tint, BorderColor: c.Accent(),
+						Hover:        &core.Style{Background: tint, BorderColor: c.Accent()},
+						Active:       &core.Style{Background: tint, BorderColor: c.Accent()},
+						FocusVisible: ui.FocusRing(cx, -2),
+					}
+				}
+				return core.Style{
+					Background:   core.Transparent,
+					BorderColor:  core.Transparent,
+					Hover:        &core.Style{Background: c.Hover()},
+					Active:       &core.Style{Background: c.Pressed()},
+					FocusVisible: ui.FocusRing(cx, -2),
+				}
+			},
+			Children: []core.Node{
+				ui.IconOf(icon, 16, func() core.Color {
+					if selected() {
+						return ui.ColorsOf(cx).Accent()
+					}
+					return ui.ColorsOf(cx).Muted()
+				}),
+				core.Text{
+					Content: text, MaxLines: 1,
+					Style: ui.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					StyleFunc: func() core.Style {
+						if selected() {
+							return core.Style{Color: ui.ColorsOf(cx).Accent()}
+						}
+						return core.Style{Color: ui.ColorsOf(cx).Text()}
+					},
+				},
+			},
+		}
+	})
+}
+
+func rail(cx *core.Scope, st *appState) core.Node {
+	colors := ui.ColorsOf(cx)
+	list := core.View{
+		TestID: "mode-rail-list",
+		Style:  core.Style{Direction: core.Column, Gap: 4, Padding: core.Edges{Top: 4, Right: 8, Bottom: 8, Left: 8}, FlexGrow: 1, MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			railButton(st, ModeSkills, "Skills", "rail-skills", lucide.Sparkles),
+			railButton(st, ModeMCP, "MCP", "rail-mcp", lucide.Plug),
+			railButton(st, ModeProviders, "模型配置", "rail-providers", lucide.Cpu),
+			railButton(st, ModeSessions, "历史会话", "rail-sessions", lucide.MessageSquare),
+			railButton(st, ModeUsage, "会话统计", "rail-usage", lucide.TrendingUp),
+		},
+	}
+	about := railButton(st, ModeAbout, "关于", "rail-about", lucide.Info)
+	brand := core.View{
+		Style: core.Style{Padding: core.Edges{Top: 14, Bottom: 6, Left: 18, Right: 10}},
+		Children: []core.Node{
+			core.Text{Content: "Reins", Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+		},
+	}
+	footer := core.View{
+		Style: core.Style{
+			Padding: core.Edges{Top: 8, Right: 10, Bottom: 12, Left: 10},
+			Borders: core.Edges{Top: 1}, Gap: 4,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
+		},
+		Children: []core.Node{about},
+	}
+	return core.View{
+		TestID: "mode-rail",
+		Style:  core.Style{Width: core.Pt(railWidth), FlexShrink: core.NoShrink, Direction: core.Column},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Background:   colors.Inset(),
+				Color:        colors.Text(),
+				Borders:      core.Edges{Right: 1},
+				BorderColors: core.EdgeColors{Right: colors.Line()},
+			}
+		},
+		Children: []core.Node{brand, list, footer},
+	}
+}
+
+func (st *appState) setMode(next Mode) {
+	if next == st.mode.GetUntracked() {
+		return
+	}
+	st.mode.Set(next)
+}
+
+func mainPane(cx *core.Scope, st *appState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID:    "main-pane",
+		Style:     ui.FillRest.Merge(core.Style{Direction: core.Column}),
+		StyleFunc: ui.Filled(colors.Background),
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				switch st.mode.Get() {
+				case ModeMCP:
+					return workspace.McpView(cx, st.deps.Workspace)
+				case ModeProviders:
+					return providersui.View(cx, st.deps.Providers)
+				case ModeSessions:
+					return sessions.View(cx, st.sessions)
+				case ModeUsage:
+					return usage.View(cx, st.deps.Sessions, st.usagePrefs)
+				case ModeAbout:
+					clearCaches := st.deps.ClearCaches
+					if clearCaches == nil && st.deps.Sessions != nil {
+						clearCaches = st.deps.Sessions.ClearSessionCaches
+					}
+					return aboutView(cx, clearCaches)
+				default:
+					return workspace.SkillsView(cx, st.deps.Workspace)
+				}
+			}),
+		},
+	}
+}
+
+func aboutView(cx *core.Scope, clearCaches func() error) core.Node {
+	version := core.App().Version
+	if version == "" {
+		version = "未知"
+	}
+	open := core.NewSignal(cx, false)
+	clearing := core.NewSignal(cx, false)
+	clearErr := core.NewSignal(cx, "")
+	cleared := core.NewSignal(cx, false)
+	names := ""
+	for i, spec := range agents.AgentSpecs {
+		if i > 0 {
+			names += " / "
+		}
+		names += spec.Label
+	}
+	colors := ui.ColorsOf(cx)
+	const clearSuccessMessage = "缓存已清空，下次加载会话时将全量重建。"
+	infoSection := core.View{
+		TestID: "about-info-card",
+		Style:  core.Style{Gap: 12, MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10, MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					core.Text{Content: "应用信息", Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+					core.Text{TestID: "about-version", Content: "版本 " + version, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+				},
+			},
+			core.Text{
+				Content:   "本地桌面工具：浏览各 AI 编码工具的历史会话、把 Skills 与 MCP 配置分发到各个工具、集中管理聚合提供商的模型配置并一键应用。",
+				Style:     ui.TypeBody,
+				StyleFunc: ui.Colored(colors.Muted),
+			},
+			core.View{
+				TestID: "about-tools",
+				Style:  core.Style{Gap: 4, MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					core.Text{
+						Content:   "支持的工具",
+						Style:     ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
+						StyleFunc: ui.Colored(colors.Muted),
+					},
+					core.Text{Content: names, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Text)},
+				},
+			},
+		},
+	}
+	cacheSection := core.View{
+		TestID: "about-cache-card",
+		Style:  core.Style{Gap: 12, MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.Text{Content: "本地缓存", Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{
+				Content:   "会话列表与会话统计依赖本地缓存加速。怀疑缓存结果不对时可以强制清空：下次加载会全量重建，转录多的话需要等待一段时间。",
+				Style:     ui.TypeBody,
+				StyleFunc: ui.Colored(colors.Muted),
+			},
+			core.Show{When: func() bool { return cleared.Get() }, Then: func(*core.Scope) core.Node {
+				return core.Text{
+					TestID: "about-clear-success", Role: core.RoleStatus, Label: clearSuccessMessage,
+					Content: "✓ " + clearSuccessMessage, Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Up),
+				}
+			}},
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+				Children: []core.Node{ui.Button{Text: "强制清空缓存", Variant: ui.ButtonOutline, TestID: "about-clear-caches", OnPress: func() {
+					clearErr.Set("")
+					open.Set(true)
+				}}},
+			},
+		},
+	}
+	content := core.View{
+		TestID: "about-content",
+		Style: core.Style{
+			Width: core.Pct(100), AlignSelf: core.AlignStretch,
+			Direction: core.Column, Gap: 32, MinWidth: core.Pt(0),
+		},
+		Children: []core.Node{cacheSection, infoSection},
+	}
+	return core.View{
+		TestID: "about-page",
+		Style:  ui.FillRest.Merge(core.Style{Direction: core.Column}),
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Background(), Color: colors.Text()}
+		},
+		Children: []core.Node{
+			shared.PageHeader("关于 Reins", "版本与本地缓存维护"),
+			shared.PageBody(content),
+			shared.ConfirmDialog(shared.ConfirmProps{
+				Open: func() bool { return open.Get() },
+				OnOpenChange: func(v bool) {
+					if !v {
+						clearErr.Set("")
+					}
+					open.Set(v)
+				},
+				Eyebrow:      "缓存清空",
+				Title:        "强制清空会话缓存？",
+				Description:  "会清空各来源的目录、摘要与用量缓存，原始会话文件不受影响；下次加载将全量重建，耗时随会话总量增长。",
+				ConfirmLabel: "确认清空",
+				Loading:      clearing.Get,
+				Error:        func() string { return clearErr.Get() },
+				Danger:       true,
+				TestID:       "about-clear-cache-dialog",
+				OnConfirm: func() {
+					if clearing.GetUntracked() {
+						return
+					}
+					clearing.Set(true)
+					clearErr.Set("")
+					shared.RunWorker(cx, func() error {
+						if clearCaches == nil {
+							return nil
+						}
+						return clearCaches()
+					}, func(err error) {
+						clearing.Set(false)
+						if err != nil {
+							clearErr.Set(shared.ExtractErrorMessage(err, "清空缓存失败"))
+							return
+						}
+						open.Set(false)
+						cleared.Set(true)
+					})
+				},
+			}),
+		},
+	}
+}

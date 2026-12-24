@@ -1,7 +1,7 @@
-// service_test.go：session 域 Wails 薄壳的测试适配器（决策记录
-// 2026-12-13-service-shell-test-surface.md）。壳内真东西是 source_app 的
-// wire 串解析（ParseSourceApp，文案与 Rust SourceApp::from_str 逐字一致）：
-// 合法串委托命令层，未知串在壳内拒绝。
+// service_test.go：session 域入口的测试适配器（决策记录
+// 2026-12-13-service-shell-test-surface.md）。入口真正做的是 source_app 的
+// wire 串解析（ParseSourceApp，文案与既有契约逐字一致）：合法串委托命令层，
+// 未知串在入口层拒绝。
 package session
 
 import "testing"

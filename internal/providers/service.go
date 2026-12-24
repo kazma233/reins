@@ -1,8 +1,7 @@
-// service.go：providers 域的 Wails service 薄壳（对齐 Rust 版 providers/
-// commands.rs 的 11 个命令）。Rust 命令层由 serde 完成 enum 反序列化校验，
-// Go 侧入参是 wire 串，parse* 助手承担同一职责；诊断日志与 Rust 逐字对齐
-// （Debug 拼写经 debugProviderApp/debugReasoningLevel）。错误经 error 返回
-// （Wails 转 Promise reject），文案由 inner 保证与 Rust 逐字一致。
+// service.go：providers 域的进程内入口（命令面覆盖 providers/commands 的 11 个
+// 命令）。入参是 wire 串，parse* 助手承担枚举反序列化校验；诊断日志与原契约
+// 逐字对齐（Debug 拼写经 debugProviderApp/debugReasoningLevel）。错误经 error
+// 返回，文案由 inner 保证与既有契约逐字一致。
 package providers
 
 import (
@@ -14,7 +13,7 @@ import (
 	"reins/internal/support"
 )
 
-// ProvidersService：聚合平台模型配置域的 Wails service。ProviderConfigStore
+// ProvidersService：聚合平台模型配置域的进程内入口。ProviderConfigStore
 // 由应用层（main）构造注入。
 type ProvidersService struct {
 	store *ProviderConfigStore
@@ -25,7 +24,7 @@ func NewProvidersService(store *ProviderConfigStore) *ProvidersService {
 	return &ProvidersService{store: store}
 }
 
-// env 对齐 Rust 命令层每次 Environment::from_env() 的口径：环境视图不缓存。
+// env 对齐命令层每次 Environment::from_env() 的口径：环境视图不缓存。
 func (s *ProvidersService) env() *support.Environment {
 	return support.FromEnv(agents.Redirects())
 }

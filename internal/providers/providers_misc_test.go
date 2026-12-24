@@ -4,6 +4,7 @@ package providers
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,11 @@ func TestAppStatesDeclareUnwrittenModelFields(t *testing.T) {
 
 	assertStringSlice(t, fields(agentsGrokbuild), "最大输出", "图像输入")
 	assertStringSlice(t, fields(agentsCodex), "最大输出")
+	codexState := findAppState(t, state, agentsCodex)
+	assertStringSlice(t, codexState.ApplyNotes, CodexRestartHint)
+	if !slices.Contains(codexState.BehaviorNotes, CodexRestartHint) {
+		t.Fatalf("Codex ApplyNotes 应并入 BehaviorNotes：%v", codexState.BehaviorNotes)
+	}
 	assertStringSlice(t, fields(agentsClaude), "图像输入", "推理能力")
 	if len(fields(agentsOpencode)) != 0 {
 		t.Fatalf("opencode：%v", fields(agentsOpencode))

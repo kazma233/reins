@@ -79,7 +79,7 @@ func TestUsageDayAccumulateEventShapes(t *testing.T) {
 // 缓存行读写两端的 models 形状契约：Go 侧空桶写 null（nil map 的默认行
 // 为），读回 null 按 nil map 处理等价空表；Rust 时代写入的旧行恒为对象，
 // 同样可读。两端都容忍是迁移后契约——不设 MarshalJSON 的原因见
-// UsageHourBucket 注释（自定义序列化器会让 wails bindings 渲染成 any）。
+// UsageHourBucket 的序列化形状（自定义序列化器会改变 JSON 形状）。
 func TestUsageDayBucketModelsShapeContract(t *testing.T) {
 	empty, err := json.Marshal(UsageHourBucket{})
 	if err != nil {

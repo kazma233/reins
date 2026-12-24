@@ -1,0 +1,146 @@
+# Skills 与 MCP 顶层页（workspace 域公共约束 / 配置文档与问题条目）
+
+- 功能域：Skills 与 MCP 两个顶层页的公共约定、配置文档状态、配置问题条目、整页加载与动作编排、刷新
+- 历史参考（旧 Wails/Vue 前端已于 2026-12-24 删除，仅作背景）：`frontend/src/features/workspace/Workspace.vue`、`composables/useWorkspaceState.ts`、`useWorkspaceAction.ts`、`configProblems.ts`、`components/ConfigProblemCard.vue`、`model.ts`（公共部分）、`styles.css`、`docs/decisions/2026-12-12-config-entry-problems.md`、`2026-12-12-delete-cleans-disk-before-registration.md`、`2026-12-05-workspace-panel-entry-and-display.md`、`docs/context/2026-09-09-storage-and-dev-constraints.md`
+- 子功能说明：[workspace-skills](workspace-skills.md)、[workspace-mcp](workspace-mcp.md)
+- BDD：[bdd-workspace](../context/bdd-workspace.md)、[bdd-workspace-skills](../context/bdd-workspace-skills.md)、[bdd-workspace-mcp](../context/bdd-workspace-mcp.md)
+
+## 1. 目标与边界
+
+workspace 业务域的管理界面包含两个**平级顶层页面**，直接进入左侧模式栏（与「模型配置」「历史会话」「会话统计」同层级），不再有「配置与分发」包装壳层或页内 skills/mcp tab：
+
+- **Skills**（模式 id `skills`，导航 `rail-skills`）：管理技能源、技能路径，并把 skill 以目录链接装进各技能路径；来源与落点互不绑定。页头标题「Skills」，说明「把 skill 以目录链接装进各个技能路径；来源与落点互不绑定」。
+- **MCP**（模式 id `mcp`，导航 `rail-mcp`）：集中管理 MCP 服务登记、MCP 路径，同步弹窗把勾选的服务收敛进各条 MCP 路径的配置文件。页头标题「MCP」，说明「集中管理 MCP 服务，同步弹窗把勾选的服务收敛进各条 MCP 路径的配置文件」。
+
+本文件写两页共用的信息架构、配置文档与公共约束；Skills/MCP 各自细节见子文档。
+
+### 1.1 信息架构（页头动作区 / 展示区）
+
+每个顶层页由上到下分为两段，避免出现上下两道顶栏：
+
+1. **单一页头**：`shared.PageHeader`（标题 + 说明在左，右侧集中本页动作区 `skills-panel-actions` / `mcp-panel-actions` 与常驻刷新 `skills-refresh` / `mcp-refresh`，同处在一条页头栏内，不再另设第二条带 hairline 的动作栏）。动作区内：Skills 为来源搜索、新增来源、新增技能路径、导出 JSON；MCP 为同步、新增 MCP 服务、新增 MCP 路径。动作入口必须保留且归属其功能域，不跨页混用。
+2. **展示区**：页头底线下方填充剩余高度，依次放整页错误条、忙碌提示、加载提示、文档级问题卡片、双列列表。双列各自独立滚动，列标题（「技能来源 · N 项」「技能路径 · N 项」「MCP 服务 · N 项」「MCP 路径 · N 项」）直接放在页面背景上，**不再用外层 `Panel` 大卡片包住整列**。
+
+### 1.2 条目小卡片
+
+- 展示区内每个可管理条目（技能来源、技能路径、MCP 服务、MCP 路径）都是**独立的小卡片**：卡片表面（Surface + Border + RadiusCard）与紧凑内边距，卡片之间以间距分隔（不再用大 Panel 内的扁平行 + hairline）。
+- 卡片内部分为展示区与动作区：
+  - **Skills 卡片**：行头显示标题/摘要/状态徽标，本条目业务动作（来源「管理关联」、技能路径「管理技能」/「查看技能」）在行头右侧，与标题同行；详情（路径、分支/拉取时间、匹配规则、别名落点等）在分隔线下方占满整行宽度。行头与详情点击打开对应编辑弹窗，动作按钮独立可点不触发编辑。
+  - **MCP 卡片**：行头显示名称/元信息，详情区显示摘要、主页、巡检路径 pill 或配置路径/前缀；卡片头部与详情区点击打开编辑弹窗。
+- 问题条目卡片与条目小卡片并列显示在对应列的卡片列表中，排在最前；文档级问题卡片在展示区顶部独立成卡。
+- 卡片按钮/可点击区保持 `Label`、`Role`、`TestID` 与键盘焦点环；禁用/悬停/按压态沿用共享 pressable 样式。
+
+### 1.3 边界（不做）
+
+不做：workspace 容器/副本目录、项目注册表、项目级分发、target 概念与启停开关（历史已废弃，见 GLOSSARY）；不做 raw YAML 编辑器（问题条目只能删除后重建或手工改文件）；不做跨 skills/MCP 泛型同步引擎；不保留「配置与分发」聚合页与页内 tab。
+
+## 2. 页面状态与加载
+
+### 2.1 工作区状态组成
+
+`GetWorkspaceState` 返回（等价新域入口）：
+
+- **配置文档**：解析成功的 `config` 视图（技能来源、技能路径、MCP 服务、MCP 路径等）以及 `validation.problems` 问题条目清单；
+- **巡检 `inspection`**：技能路径目录状态（七态）、MCP 路径/服务在场巡检（哪些条目已写入 / 存在）等，均由后端探测。
+
+状态所有权：**Skills 页与 MCP 页各自持有自己的页面状态**（配置文档/巡检、加载/刷新/动作锁、面板局部状态与弹窗），挂在各自顶层页的 scope 上。两页不共享页面状态或 tab：进入任一页时由该页发起一次工作区加载；切到另一顶层页会卸载旧页并挂载新页，新页重新加载；离开再进入同样重新加载。写入操作完成后通过本页状态上下文静默重读工作区状态，保证界面拿到最新配置/巡检。
+
+### 2.2 首次加载与加载态
+
+- 进入 Skills 或 MCP 顶层页时，该页只发起一次工作区加载（Skills 面板另按需加载 `getSkillPathOverview`；MCP 无需额外）；请求在途页面显示加载状态（`skills-loading` / `mcp-loading` 文案「正在读取配置...」）。
+- 加载成功：应用配置文档与巡检，清除 `loadError`。
+- 加载失败：记录并常驻整页读取错误文案（默认「读取配置失败。」，来自错误 message 优先），错误条由页面就地渲染并提供「重试」（`workspace-load-error` / `workspace-load-error-retry`）；重试在加载中时忽略，不重复发请求；下次成功读取（重试或写操作后的后台重读）清除错误。有旧数据时失败保留旧数据并显示错误条，不清空为空白。
+- 页面无配置文档时（尚未加载/失败）不显示具体条目卡片；有文档但无条目时显示各列空态（见子文档）；只有 `validation.problems` 的文档（YAML 不可读）按 §4 展示。
+
+### 2.3 动作编排（runWorkspaceAction / scoped action）
+
+所有写操作经统一动作控制器语义（旧 `useWorkspaceAction`）：
+
+| 参数/行为 | 要求 |
+|---|---|
+| action | 调用对应域入口；在 worker goroutine 执行 |
+| pageLock（默认 true） | 当前页写操作置 `runningAction=true`，期间当前页的页头刷新、动作区按钮（新增/同步/导出等）与卡片级按钮按各组件约束禁用，完成后复位；卡片级操作可显式 `pageLock=false`，不锁整页，由调用方维护自身 loading（如弹窗按钮，或卡片局部进行中状态） |
+| error 兜底 | 失败时用 `extractErrorMessage(error, fallback)` 取错误文本，默认 fallback「操作失败。」 |
+| onError | 错误落点由操作方声明：表单字段错误、弹窗内错误、卡片内错误、或页面级结果区；不提供 onError 时调用方自行捕获处理（例如已消费失败的结果对象） |
+| reload（写操作默认） | 成功后在 `onSuccess` 之前静默调用 `reloadWorkspaceState({background:true})`；**先刷新数据再让回调看到新状态**；后台刷新不切整页 loading（避免已有内容闪烁/位移），失败时仍写 `loadError`；只有 action 成功才 reload，失败不 reload |
+| onSuccess(result) | reload 成功后执行（关闭弹窗、推进流程、重置状态等）；失败跳过 |
+| 页面忙碌时 | 本页动作按钮禁用；弹窗关闭按钮在 loading 期间禁用（旧规则）；同一动作不并发重复触发（按钮禁用 + 入口幂等保护） |
+| 请求/刷新竞态 | 写操作后的后台重读应与新的操作按代数/顺序处理，旧响应不得覆盖新状态（采用操作串行或请求序号；具体实现自定但行为必须正确） |
+
+- 只读的弹窗/卡片动作（来源扫描预览、文件/目录选择、应用预演、MCP 预演/同步等）不占用整页 `runningAction`，进度写在对应弹窗/区块自身 loading 上；关闭当前弹窗或进行中禁用按各自文档。
+- 成功由目标对象自身状态表达（列表/卡片/矩阵/条目变化）；不引入全局 toast。需要用户复核的部分成功/跳过/整批错误结果回写到对应对象或弹窗操作区（见 shared-ui 与各子文档）。
+- 错误文案要求：写明发生了什么 + 当前可做什么（域层错误文案逐字保持）；表单校验一次算出全部字段错误并展示。
+
+### 2.4 刷新
+
+- 每个顶层页页头常驻「刷新」按钮（Skills `skills-refresh`、MCP `mcp-refresh`）：点击执行当前页重载：
+  1. 若正在刷新、整页 loading 或 `runningAction=true` 则忽略（按钮禁用）；
+  2. 重置当前页面板的局部状态（搜索词、输入、弹窗、MCP 同步矩阵勾选等随面板重新挂载丢失）；
+  3. 调用 `reloadWorkspaceState()` 整页显式加载（显示 loading 语义，与后台静默重读区分）；
+  4. 刷新过程按钮禁用，结束后恢复。
+- 刷新不中断/取消已有写操作；写操作进行中刷新被禁用。另一顶层页有自己的状态与刷新，互不影响；切换过去时该页自行首次加载。
+- 打开页面时加载并随写操作后台重读，不依赖轮询自动刷新。
+
+## 3. 页头动作区与展示区
+
+- **Skills 页**：默认从模式栏进入；页头右侧动作区包含来源搜索与「新增来源」「新增技能路径」「导出 JSON」及刷新；展示区为「技能来源」「技能路径」两列卡片列表，各自独立滚动。具体入口与行为见 [workspace-skills](workspace-skills.md)。
+- **MCP 页**：从模式栏进入；页头右侧动作区包含「同步」「新增 MCP 服务」「新增 MCP 路径」及刷新；展示区为「MCP 服务」「MCP 路径」两列卡片列表，各自独立滚动。具体入口与行为见 [workspace-mcp](workspace-mcp.md)。
+- 两页互不挂载对方的内容与弹窗；动作入口不得跨域混用。两页的列标题/计数、条目顺序、空态与问题条目归属保持各子文档契约；唯一布局变化是外部去掉 `Panel` 大卡片、列标题直接放在页面背景，每个条目标题区/详情区与动作收进独立小卡片。
+- 切换顶层页卸载旧页面与旧面板局部状态（例如切到 MCP 再回到 Skills，Skills 的搜索词/弹窗/滚动和已加载数据不保留，重新加载）。
+
+## 4. 配置文档与问题条目
+
+后端语义（`internal/workspace`，保留）：`config.yaml` 按条目解析，每条不成立的登记成为一条问题条目（类别 kind、名字 id、原因 message），不进入解析后的 config；其他条目照常解析。YAML 整份读不出来（语法错误、字段类型错误）或来源 `type` / MCP 路径 `config_type` 取未知值时整份读不出来，只记一条 `kind=$zero`、无名字的问题（带文件/原因信息）；严格入口（分发、同步、改名等盘面操作）遇问题条目整份报错并点名；按条目入口供配置视图、巡检与删除使用。删除是否成立、删哪条只看 raw 登记，不看解析（细节见各子文档）。
+
+UI 展示规则：
+
+- 问题条目作为错误卡片排在所属那一列的卡片列表最前面：
+  - 技能来源列对应 kind `skillSource`；技能路径列对应 kind `skillPath`；MCP 服务列对应 kind `mcp`；MCP 路径列对应 kind `mcpPath`；
+  - 没有类别（`$zero`）或 YAML 读不出来的问题不属于任何列：Skills 页与 MCP 页各自顶部显示一张说明原因的卡片（带引导 hint，提示修复方式/改文件），对应页没有可显示的列条目；
+  - 空条目名/空来源 id/空 MCP 名等无名字的问题只显示原因，不给删除。
+- 问题卡片显示：有 id 时显示 id 头；原因文本；提示（如需要）；带名字的提供删除按钮，删除时**不提供编辑**，走该类条目现有删除确认流程（文案按问题类型如实说明，见子文档），且当前页 runningAction 时按钮禁用。
+- `canDeleteConfigProblem` 规则：`kind != $zero` 且 `id.trim() != ""`；否则不可删。
+- 问题条目没有巡检数据，不显示巡检状态；删除后通过 workspace 状态重读/局部刷新反映；盘面清理只对解析得了的条目进行（删来源不清理解析不了的路径；删 MCP 只清理解析得了的路径；删 MCP 路径自身解析不了则跳过清理，只删登记，命令面带清理而解析不了会报错）。
+- 问题条目不影响配置视图中其余可解析条目渲染（不再整页空白）；若整份 YAML 读不出来则两页仅显示说明卡片与可用的新增入口/导入入口（新增/导入写操作可能因配置 strict 校验失败并显示错误，按域行为）。
+
+## 5. 后端调用与持久化影响
+
+| 动作 | 旧入口 | NSGo 目标 | 持久化/影响 |
+|---|---|---|---|
+| 读取工作区状态 | `WorkspaceService.GetWorkspaceState()` | workspace 域入口（`GetWorkspaceState` 等价） | 只读 config.yaml 与各路径/来源目录巡检；可触发目录读取（不写） |
+| 刷新 | 同上（显式加载） | 同上 | 只读 |
+| 写操作 | 各子功能域入口 | 各子功能域入口 | 见 skills/mcp 子文档；统一按「盘面清理在前，登记提交在后」及原子写规则 |
+| 问题条目删除 | 复用各条目删除命令 | 同 | 只删登记并清理解析得了的落点，详见各子文档 |
+
+环境重定向（`CODEX_HOME`/`CLAUDE_CONFIG_DIR`/`GROK_HOME`/`PI_CODING_AGENT_DIR`/`DSH_HOME`/`HERMES_HOME` 等）：每次域调用按当前进程环境读取（不缓存），UI 不自行拼路径；预设/巡检结果由后端解析后的真实路径回显。
+
+## 6. 错误、空态与边界
+
+- 整页读取错误：展示区顶部错误条常驻，带重试；重试中禁用按钮并显示重试中语义；成功后清除。
+- 无配置数据：两个顶层页仍可进入，各自展示空态/新增入口。
+- 配置有问题条目：见 §4；严格操作在页面/弹窗中显示域错误并保持原状态可重试。
+- 写操作失败：回写目标对象/表单/弹窗内，不关闭弹窗、不 toast、不清空已填内容；重试幂等（删除/写盘按域语义）。
+- 写操作成功：背景重读 workspace state；面板数据/卡片/矩阵/对象行变化即反馈，不追加全局成功提示。
+- 刷新与动作并发：runningAction 时刷新禁用；刷新期间不发起其他整页动作；活动面板重挂后旧面板的请求回调/计时器必须失效（scope/代数丢弃）。
+- 离开当前顶层页：页面卸载/scope 销毁，在途请求与动作回调结果丢弃；再次进入重新加载初始状态（见 app-shell）。
+
+## 7. 无障碍与键盘
+
+- 页面动作按钮有可访问名称，禁用时有原因说明（tooltip 或标签）；刷新按钮禁用时传达原因（进行中/有操作在跑）。
+- 条目小卡片：可点击的行头/详情区有 `RoleButton` + 可访问 `Label`（如「编辑来源：<标题>」「编辑技能路径：<name>」「编辑 MCP 服务：<name>」「编辑 MCP 路径：<name>」），键盘可聚焦并触发；行头业务动作按钮（管理关联/管理技能/查看技能）保留可访问名称且不被卡片点击吞掉。
+- 问题条目卡片的删除按钮可聚焦并有清晰名称（如「删除问题条目：<名字>」或等价）；错误卡片原因文本读屏可达；整页错误条重试按钮有名称。
+- 弹窗/确认框遵循 shared-ui 焦点/ Esc/遮罩/返回焦点契约。
+- 仅图标按钮必须有 `Label`；不依赖颜色单独表达状态（状态徽标同时有文字，如错误/成功/已取消等）。
+
+## 8. 测试与验收
+
+- 旧测试对应：`useWorkspaceState.test.ts`、`useWorkspaceAction.test.ts`、`configProblems.test.ts`、`useProjectPathPresets.test.ts`（部分）等；逐项登记在覆盖矩阵。
+- BDD：[bdd-workspace](../context/bdd-workspace.md) 场景 WS-01…WS-09（顶层页首载/独立加载、刷新重置、动作锁/失败落点、问题条目展示/删除、离开页面丢弃、环境路径）。Skills/MCP 场景用子文档 BDD。
+- 域测试保留：`internal/workspace/config_document_test.go`、`workspace_test.go` 等关于按条目解析、严格入口、问题条目删除、删除先后顺序的断言。
+- UI 测试断言：Skills/MCP 顶层页根 `skills-page` / `mcp-page`，不存在 `workspace-page` / `workspace-tabs`；页头右侧动作区 `skills-panel-actions` / `mcp-panel-actions`（含刷新）位于 `page-header` 内部且仅一条页头底线，无第二条动作栏；展示区双列；列容器无大卡片表面而条目 `source-card-*` / `skill-path-card-*` / `mcp-card-*` / `mcp-path-card-*` 为独立小卡片（BorderWidth/圆角/间距可观察）。
+
+## 9. 重设计自由与已知旧缺陷
+
+- 页头/动作区/展示区的具体间距、按钮排列、卡片阴影与 hover 细节可按 `ui-design-language.md` 调整；但两页顶层化、无配置与分发包装层与 tab、无外层大卡片、每条目独立小卡片与动作区分展示区是固定信息架构。
+- 旧实现 `Workspace.vue` 通过 Teleport 把面板动作挂到页头下方；NSGo 直接将动作区集成进单一页头右侧（动作与刷新同一行，不再有色带/第二道顶栏），动作仍在对应顶层页可见且不越权混域。
+- 旧 `Workspace.vue` 的 tab 本地状态“离开再回来保持上次选择”的注释与实际卸载重建存在偏差；新顶层页模型下该问题消失：每次进入顶层页重新挂载并加载。

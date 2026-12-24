@@ -1,0 +1,213 @@
+# BDD：模型配置（providers）
+
+- 对应功能说明：[features/providers.md](../features/providers.md)
+- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；`nsgotest` headless 为主，复杂逻辑优先用 Go 单测/控制器测试，再由下列场景覆盖界面集成。测试中的异步动作可用 fake/域入口替换，且等待 `app.WaitFor`/`WaitForGone` 或测试时钟；不要用 `time.Sleep`。
+
+## PROV-01 页面加载、错误与搜索过滤
+
+**Given** `GetProvidersState` 入口可返回固定状态（多个提供商、含 app 搜索词、configPath）/第一次失败/重试成功；整页 loading 状态。  
+**When** 进入模型配置页。  
+**Then** 首次调用一次读取，loading 显示「读取中…」底噪（可重设计文案），成功后按 provider.id 字典序渲染卡片；失败时面板原位显示 `AppLoadError`（fallback `读取模型配置失败。`）带重试，重试先清旧错误再读；成功清错误。  
+**When** 在搜索框输入名称/ID/BaseURL/协议中文关键字（大小写不敏感、trim）。  
+**Then** 只显示匹配卡片；无匹配显示「没有匹配的提供商。」；清空恢复全部；刷新/写后重读保留搜索词；无任何提供商显示空态新增引导。  
+**And** 每张卡片显示名称、模型数、已设/未设 Key 徽章、ID、协议中文、Base URL、应用状态 chips（已应用含 drifted，外部不算）或「尚未应用到任何工具」；「同步模型」按钮只在 appliedApps 非空时出现；「应用到工具」与同步按钮在 runningAction 时禁用。
+
+## PROV-02 卡片编辑入口与删除确认
+
+**Given** 有提供商卡片与 provider 详情。  
+**When** 点击卡片主体或标题按钮（aria-label 编辑提供商：名称）/键盘 Enter。  
+**Then** 打开编辑弹窗并回填该提供商（ID/label/protocol/baseUrl/apiKey/models/keyPresent）；动作 button（应用/同步）阻止冒泡不触发编辑；无 Key 时 Key 徽章与表单提示正确；runningAction 时卡片不能打开编辑。  
+**And** 编辑弹窗左下「删除提供商」打开 ConfirmDialog：标题「删除提供商」，描述说明删除元数据与明文 Key、已写入工具配置不自动清理、Claude 引用会拒绝；取消不删除；确认调用 `DeleteProvider(id)`，loading 时按钮禁用，失败错误留确认弹窗可重试，成功关闭并后台整页 **先重读后** 回调；删除按钮创建态不显示。  
+**And** 删除被 Claude 引用时后端错误文案透传，平台保留。
+
+## PROV-03 新增两步流程
+
+**Given** 空/已有 provider id 列表，`UpsertProvider` fake。  
+**When** 点击「新增提供商」打开编辑弹窗（创建态 step1）。  
+**Then** 标题「新增提供商」；不显示删除按钮；只显示元数据区，不显示模型目录；按钮「下一步」；校验必填 ID/名称/Base URL（一次算全字段错误、输入清对应错误），step1 不要求模型，新增重名 ID（经归一化后比较）报 `该提供商 ID 已存在，请换一个。`，`reins-` 前缀/非法字符由后端报错留在顶部 form 错误。  
+**When** 填合法元数据点「下一步」，fake 返回归一化 ID。  
+**Then** 调用一次 `UpsertProvider(mode=create)`；成功后不关弹窗，`originalProviderId` 记录归一化 ID，切 step2 标题「新增提供商 · 模型目录」并显示 `提供商 {id} 已保存，请继续设置模型目录。`；元数据区隐藏，模型目录显示；按钮「完成」；此时关闭/取消不回滚已落库提供商（再次进入列表可见）。  
+**When** 在 step2 不添加模型直接点「完成」。  
+**Then** 字段级错误「至少添加一个模型。」阻止提交，不调用后端。  
+**When** 添加模型后完成且后端成功。  
+**Then** 调用 `UpsertProvider(mode=update)` 并包含 model 列表；先整页重读后关闭弹窗；失败错误显示在顶部、弹窗保留、表单不丢。
+
+## PROV-04 元数据字段与 Key 行为
+
+**Given** 编辑弹窗打开，已知 keyPresent true/false，secret 输入。  
+**When** 查看 API Key 控件。  
+**Then** 默认遮蔽；眼睛按钮 aria-label 在显示密钥/隐藏密钥间切换且 aria-pressed 变化、不改变值；disabled 时不可切换；关闭重开恢复遮蔽；InfoTip 文案随新建/已设/未设变化（明文保存、清空删除）。  
+**When** 输入 ID `GLM_OAI` 或带空格/非法字符。  
+**Then** 输入归一化为小写、`_`→`-` 去非法字符（不自动删 `reins-`）；编辑态 ID 输入禁用；名称/协议/Base URL 字段错误按字段显示并随输入清除，协议下拉顺序固定默认 Chat Completions；Base URL 仅前端非空，非法 scheme 错误以后端 form 错误显示。  
+**When** 清空已存 Key 保存。  
+**Then** 提交 payload apiKey 为空串（后端删除已存 Key）；模型/提供商保存成功后 Key 状态刷新为未设；日志/错误/预览/diff 任何位置不得出现明文（界面测试断言渲染文本/错误中无原始 Key 值）。
+
+## PROV-05 模型目录编辑、三态与折叠摘要
+
+**Given** 编辑弹窗打开，模型列表有若干模型（含不同能力/元数据）。  
+**Then** 每行默认收起；折叠行标题为模型 ID 或「未命名模型」，摘要 chip 按规则显示（上下文、输出、图像/不支持图像、思考等级/推理/无推理；null 不显示；token 格式化 K 规则）；行展开按钮支持点击/Enter/Space 且 aria-expanded 切换，展开显示 ID/显示名/数字字段/三态图像/三态推理/思考等级；展开编辑器与同行的模型 ID 标题文字左缘对齐（不贴齐行或 chevron 左缘），右侧留同胞内边距；关闭重开全部收起、展开集合清空；行稳定 key 不随改 ID 重建（可通过输入焦点/展开态验证）。  
+**When** 编辑同一模型行把推理能力从「未设置」切到「支持」。  
+**Then** 若 reasoningLevels 为空/null 填默认 `[low, medium, high]`，思考等级控件变为可用；切回「未设置」保留已有等级；切到「不支持」reasoning=false 并清空 reasoningLevels；为空数组 `[]` 切「支持」时不覆盖（保留为空数组，按现有规则；重写若修正为 null/空都填需记录并测试）。  
+**When** 点「移除」某行（其 models.dev 弹窗若开则同时关闭）。  
+**Then** 行立即从列表移除无确认；模型数大于 0 时清 models 错误；空列表显示内联 `还没有模型。可以从提供商拉取，或手工新增。`；数字输入空串保持空并在保存时写 null（不写 0）；非整数文本保留原文并在字段下方报 `请输入有效的整数。`，修正前不能保存。
+
+## PROV-06 拉取模型：成功、去重、空列表与失败逐跳
+
+**Given** 编辑弹窗的模型目录；`FetchProviderModelsDirect` fake 可控制返回/错误，传入表单当前 protocol/baseUrl/apiKey（未保存值，trim 后）。  
+**When** 点击「从提供商拉取」打开拉取弹窗。  
+**Then** 打开即调一次拉取（不用手动点击），使用表单当前值而非已存 providers.yaml；loading「拉取中…」；成功后显示 `拉取地址：<url>` 与 ModelSelectionList（已有目录 ID 勾选禁用并标注「已在模型目录」；可搜索/全选可见/清空全部/计数分母全部可选/归一按目录顺序）。  
+**When** 勾选新模型（不含已有）点 `加入已选（N）`。  
+**Then** emit 仅新勾选项（FetchedModel 含 name，按拉取顺序）；父层合并 `mergeFetchedModels`：新 model 以新 row 加入并保留字段，列表已有或本批重复（trim、大小写敏感）跳过；若有跳过弹 Confirm「部分模型未加入」列出 ID，只确认「知道了」；关闭拉取弹窗，模型目录出现新行。  
+**When** 拉取返回空列表。  
+**Then** 显示「提供商返回了空的模型列表。」+ 重试；确认按钮不可用。  
+**When** 拉取返回 `error` 且 attempts 有多次（含 status=0 传输失败、HTTP 404/401 等）。  
+**Then** 显示 AppLoadError 错误文案并保留 `实际请求（N 次）` 列表：每项 GET URL + `HTTP <status> <statusText> · <detail>` 或 `detail || 未收到响应`；重试按钮重新拉取并清空旧 attempts；失败列表在弹窗滚动区滚动；错误/摘要中不出现明文 API Key（后端已脱敏，前端原样显示）。  
+**When** 表单 Key 或 URL 为空，后端 reject error。  
+**Then** 仅 AppLoadError（无 attempts），弹窗不崩、可修正后重试。
+
+## PROV-07 手工新增模型与重复检查
+
+**Given** 编辑弹窗/模型目录，点击「手工新增」打开 ProviderModelDialog。  
+**Then** 打开时重置草稿并自动聚焦模型 ID；空 ID 点「加入」报 `请先填写模型 ID。`；providerId 或 ID 为空时「从 models.dev 补全」禁用并提示 `请先填写提供商 ID 与模型 ID。`；数字/三态/思考等级规则同 PROV-05。  
+**When** 输入与当前目录已有 ID 重复（trim 后、大小写敏感）。  
+**Then** 弹确认「模型 ID 已存在」说明 `「{id}」已在当前模型目录里，请换一个 ID，或直接编辑已有条目。`；确认只关闭确认不改目录；改成唯一 ID 点「加入」→ 新增模型行并关闭手工弹窗；label 空时使用？保留空由后端回落 id（最终列表 refresh 后显示 id）；数字空归一为 nil；非法文本保留原文并报错阻止加入。  
+**When** 点击补全按钮打开 ModelsDevComplete 且查到匹配。  
+**Then** 只填补模型草稿空缺字段（不覆盖已填/0/false/非空数组）。
+
+## PROV-08 models.dev 补全：唯一、多候选、未找到、失败
+
+**Given** 编辑行或手工新增传入 providerId/modelId，`FetchModelsdevCatalog` fake。  
+**When** 打开补全弹窗（每次打开调用一次，forceRefresh=false）。  
+**Then** loading「获取数据中…」；若返回 exact+meta 直接回填父表单空缺并关闭弹窗（不显示候选选择）。  
+**When** 返回多个候选（candidates）。  
+**Then** 显示提示「models.dev 返回多个匹配，请选择实际的来源提供商；确认后预填该行的空缺元数据。」与 radio 列表（默认选 0；文本 provider · modelId [· label]）；点「使用该来源补全」把选中候选 meta 只填空缺并关闭。  
+**When** 返回 not_found 或空 candidates。  
+**Then** 显示「models.dev 未找到该模型。」+「重试」（仍 forceRefresh=false；测试断言调用参数 forceRefresh=false）；有错误页时显示 AppLoadError + 重试；关闭后迟到的响应被丢弃（不写回/不弹错误）；补全过程中删除目标行再关闭 → 只关弹窗不回填。
+
+## PROV-09 应用到工具选择与阻断
+
+**Given** `state` 含多个工具（additive/single、applied/drifted/none、含替换对象、含 blockers：协议不兼容/无 Key/空目录）。  
+**When** 点击提供商卡片「应用到工具」。  
+**Then** 若工具抽屉打开先关闭；打开目标选择弹窗（title 应用 X 到工具）；loading 显示读取中；每工具行按 state.apps 顺序：checkbox（禁用条件 loading 或 blockers 非空）、工具名、模式徽标、非 additive 且存在其他 provider 条目显示「将替换」+ tooltip 当前提供商列表、状态徽标、动作按钮（applied/drifted 调整，none 应用）、默认模型/配置路径/协议支持行；blocked 行按钮禁用且 Tooltip/aria-label 列出 blockers（协议不支持、未设 Key、空模型目录等）；说明/批量按钮计数为当前无阻断勾选数，勾选顺序按 targets 排序。  
+**When** 点击单工具动作按钮。  
+**Then** 打开 ProviderApplyDialog，目标选择弹窗保持在下层；关闭应用弹窗返回目标选择。  
+**When** 勾选多个无阻断工具点「批量应用所选（N）」。  
+**Then** 打开 ProviderSyncDialog(mode=apply)，目标选择器保留在下层；关闭批量弹窗回目标选择；目标选择关闭才结束；弹窗叠放顺序符合 shared-ui；无可用工具显示空态「还没有可应用的工具。」。
+
+## PROV-10 单工具应用：初始选择、自动预览、确认与失败
+
+**Given** 目标工具 appState（含已写 models/默认模型/defaultReasoningLevel/协议/Key/目录），`PreviewProviderApply` 与 `ApplyProviderToApp` fake。  
+**When** 打开单工具应用弹窗。  
+**Then** 标题与提示按 additive/非 additive/Codex 重启/不写入字段展示；固定说明仅更新模型选择；模型列表为 ModelSelectionList（关闭销毁搜索）；初始选择=已写模型∩目录（空则整目录）并按目录顺序归一；默认模型当前值不在选择则顺延第一项（空选择 ""）；默认档位仅工具支持时保留否则 null；无默认控件显示但值随输入写回；空选/协议/Key blockers 显示红色列表并禁用确认。  
+**When** 勾选变化（含取消当前默认模型/改选）。  
+**Then** 默认模型自动保持在选择内；自动重新 `PreviewProviderApply(currentInput)`（无预览按钮）；预览中已有 preview 保持显示并标「预览更新中…」，无 preview 标「生成预览中…」；输入变化中途旧响应被丢弃（latest-wins）；预览失败清空预览并显示 AppLoadError + 可重试；确认按钮仅在 !loading && 无 blockers && 预览完成非空时可用。  
+**When** 点击确认且 fake 成功。  
+**Then** 调用一次 ApplyProviderToApp，含 providerId/app/当前 modelIds/联动默认模型/defaultReasoningLevel（additive 强制当前工具默认，非 additive chosen 在候选集则保留否则 null）；先单工具刷新 `GetProviderAppState(app)`（不进入整页 loading，其他卡不动）再关闭弹窗；目标选择器仍在；成功后工具卡片状态更新。  
+**When** 后端 Apply 失败。  
+**Then** 弹窗保持 open，错误显示按钮旁红字，可重试/取消；关闭清 error；重开重新初始化。  
+**When** 预览失败但 blockers 为空。  
+**Then** 确认仍禁用，错误在预览区就地展示并可重试。
+
+## PROV-11 同步模型：候选/跳过、初始选择、逐工具预览与结果
+
+**Given** provider 有管理条目/漂移/无条目/外部无条目；state.apps 含协议阻断、无 Key 阻断、空目录；`providerSyncTargets` 计算。  
+**When** provider 卡片查看「同步模型」按钮。  
+**Then** 仅 appliedApps 非空时显示；disabled=runningAction 或无 targets；Tooltip 文案：runningAction「正在执行其他操作，请稍候。」、无 targets 时 buttonTitle（无 applied「尚未应用到任何工具。」；全部阻断 `无法同步：{skipLines.join("；")}。`）；skipLines 文案 `${appLabel}（${blockers joined 去整体尾句号}）`（内部句号保留）；目标候选仅 applied/drifted 管理条目，不含 external，不因空目录阻断。  
+**When** 点击同步打开弹窗。  
+**Then** 标题「同步 X 的模型目录」、说明参与工具/未同步项/Codex 提示；初始选择=参与工具该 provider 已写模型并集∩目录，空则整目录顺序；ModelSelectionList；空选择显示阻断「至少选择一个模型。」；自动预览对 targetApps 顺序逐个调用 `PreviewProviderApply(providerSyncInput(...))`，每个输入默认模型沿用当前并顺延、默认档位沿用工具当前；预览展示多 app 分组、重新测算/过期丢弃/失败清空+重试；确认按钮仅 !loading && 选择非空 && previews 非空 && 预览完成。  
+**When** 点确认且逐工具结果部分成功/部分失败。  
+**Then** 按 targetApps 顺序串行 ApplyProviderToApp，每个工具 try/catch 不中断其他；写用 providerSyncInput（含各自默认/档位）；`reload` 整页状态先于 onSuccess；onSuccess 关闭同步弹窗、删旧 syncResults、写卡片结果徽标 `providerSyncResultText(synced, failures, skipLines, verb=sync)`（失败 tone danger）；结果句格式（仅成功/合成成功+跳过+失败/无成功动词/失败项 `${appLabel}：${error}`）；成功靠卡片状态与徽标表达、无全局 toast；全部成功 tone 非 danger；若外层 action 抛错则 syncError 留弹窗、选择/预览保留可重试。  
+**And** 关闭重开同步弹窗重新取最新 targets/初始选择/预览；旧结果徽标在开始新同步前被清除。
+
+## PROV-12 批量应用（apply 模式）
+
+**Given** 目标选择器勾选多个无阻断工具，点击批量应用打开同步弹窗（mode=apply）。  
+**Then** eyebrow/标题/按钮/说明/结果句动词为 apply 语义；skipLines 为空不显示未同步/未应用前缀；初始选择=整目录全部 ID（包括目录空则不可确认）；targetApps=所选工具；自动预览调用目标逐个 preview；无目标/无选择时清空预览；确认后 `runSync` 使用 verb=应用逐工具调用 providerSyncInput 并写卡片 danger/正常结果徽标格式 `已应用到 …`/`没有可应用的工具`；成功后目标选择器仍在后面（关闭批量弹窗返回）；失败/部分成功后行为同 PROV-11。
+
+## PROV-13 Key/协议/空目录/默认值后端阻断错误落点
+
+**Given** provider 无 Key/协议不支持/模型目录空/默认模型不在已选/默认思考等级工具不支持/Grok 默认档不在模型菜单等后端 `ValidatePlan` 错误。  
+**Then** 目标选择/应用弹窗前端 blockers 立即呈现对应文案（协议/Key/空模型/空选）；后端错误（含 Grok 专属、模型不在目录、默认模型不在选择、Key 缺失）通过 Preview/Apply 的 error 显示在预览区或按钮旁，不关闭弹窗；预览失败时确认禁用；后端不满足时不得执行写入；`appState` 缺失边界不 panic，按初始选择/输入规则处理。  
+**And** 应用/同步后端成功但存在 warnings（缺 contextWindow/maxOutputTokens）时 preview 渲染 `models-providers-warnings` 列表；不阻断应用；apply detail 可含能力警告数（UI 不展示 detail）。
+
+## PROV-14 工具配置抽屉：打开、筛选搜索、空态、定位
+
+**Given** providers state 含各工具 entries（applied/drifted/external、notes、protocol/modelIds/configPaths、defaultModelId、loadError 等）；有 `focusApp` 来自卡片已应用 chip。  
+**When** 点击页头「工具配置」或 provider 卡片已应用 chip。  
+**Then** 抽屉以 DialogShell 打开（eyebrow 应用到工具/title 工具配置/关闭按钮）；带 focusApp 时打开后下一帧滚动到对应工具卡片（避开吸顶工具栏）且只首次挂载执行；说明段展示反读规则。  
+**When** state 存在时查看工具栏。  
+**Then** 搜索框与状态筛选组（全部/已应用/配置有偏差/外部配置）显示；输入关键字/切状态：匹配规则为工具名/路径/协议/entry provider label/key/label/baseUrl/defaultModelId/modelIds/notes/protocol；无筛选时保留工具名命中工具；激活筛选且无条目匹配的工具隐藏；计数显示匹配条目数 vs 条目数；空态按 hasActiveFilter 区分 `没有匹配的工具配置。`/`还没有可查看的工具配置。`；loading 显示读取中；state 空且非 loading/error 时工具栏不渲染；关闭后重开重置筛选/错误/焦点。  
+**And** 每个工具卡片显示名称、模式徽标、条目数、行为说明 `?`（有 notes 时）打开内层弹窗「{app} 的隐形行为」逐条显示 notes；卡片内 loadError → AppLoadError `读取失败：{err}` 重试 reloadApp；appErrors[app] → `刷新失败：{err}` 重试 reloadApp；配置路径/支持协议/方言映射文本按规则显示。
+
+## PROV-15 工具配置条目表与三类操作
+
+**Given** 工具条目列表含 managed applied/drifted、external、平台已删漂移等。  
+**Then** 条目不使用独立操作列：行头由提供商主名称、状态徽标与操作按钮组组成（按钮不再独占一列）；空条目显示「无提供商」；提供商主名称：external 显示 label 或「外部配置」、managed 显示当前 provider label（缺失回退 entry label/key）并在不同 key 时显示键；drifted 显示「配置有偏差」徽标；baseUrl 与 notes 作为元信息显示，长内容单行/多行截断或换行且带完整 Tooltip，不溢出条目卡片；协议/模型空显示 `—`；模型非空用 `、` 连接并等宽单行截断；操作按钮显示条件：重新应用仅 reapplyTarget 非空（有 providerId 且 provider 可解析；external/已删平台无）；移除仅 providerId 且非 external（含 drifted）；删除仅 external 且非 Claude；runningAction 时按钮禁用。  
+**When** 点「重新应用」。  
+**Then** 打开内嵌 ProviderApplyDialog（复用状态/动作），关闭后回抽屉；成功只刷新该工具卡片（GetProviderAppState），失败留应用弹窗错误。  
+**When** 点 managed「移除」→ 确认弹窗标题「移除应用」/描述说明将移除条目及默认模型引用清空、error 就地、loading；确认调用 RemoveProviderFromApp(providerId, app)，先单卡刷新后成功清 target；失败留确认框错误。  
+**When** 点 external「删除」→ 确认标题「删除外部条目」/描述说明直接删外部内容不可恢复；确认调用 RemoveExternalEntry(app, entryKey)；Claude 外部无删除按钮；失败留确认框错误；成功后单卡刷新、目标条目消失。  
+**And** 关闭确认清 target/error；所有结果就地（无全局 toast）；确认弹窗叠在抽屉上。
+
+## PROV-16 工具默认模型与默认思考等级
+
+**Given** 工具卡片 state 条目含不同 provider/modelIds/defaultModelId/defaultReasoningLevel、工具 supportedReasoningLevels、providers 含/不含对应 provider。  
+**Then** 默认模型下拉选项来自所有受管条目实际写入的 modelIds（跳过无 providerId/空 modelIds；一个模型一个候选；label provider.label/model.label 回退 id；即使 provider 删除或模型不在目录也出项；重复 provider+model 可出现重复 value）；value 为当前默认条目（JSON stringify pair）或空；placeholder「未设置」；disabled=runningAction 或 options 空。  
+**When** 切换默认模型。  
+**Then** 调用 ApplyProviderToApp，仅重写所选模型所属 provider 条目：modelIds=该条目原 modelIds、defaultModelId=所选模型、defaultReasoningLevel=当前工具默认档位（保持），不传其他条目；先 reloadApp 后清默认错误；失败 `defaultErrors[app]` 就地红字显示，不改动卡片默认值，不静默。  
+**And** 默认思考等级控件只在 supportedReasoningLevels 非空时显示（ZCode 不显示）；选项含「不设置（应用不改档位）」空值与 supported 顺序各档（label 中文（wire）或带「写入 X」映射）；value 当前默认 raw level 或空；disabled=runningAction 或没有当前默认条目（providerId 且 defaultModelId 的条目）；切换写进当前默认条目（保持其 providerId/modelIds/defaultModelId），档位空→null；无当前默认条目时不发请求（控件 disabled/输入 null）。
+
+## PROV-17 Diff 预览配对、滚动与脱敏
+
+**Given** 后端 previews 含多个 app、多文件、diff 行序列含 context/连续 remove/add（含 add 先于 remove/多出 remove 或 add 的情况）、warnings、旧文件含明文 Key / 新内容脱敏。  
+**When** 打开单工具应用或同步/批量应用预览（或直接对 ProviderDiffPreview 组件 fixture 测试）。  
+**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 吸顶；展开表格从文件名标题文字左缘开始缩进（不贴文件行/chevron 左缘）；左右两栏标题「当前」「应用后」；context 行左右同文本；连续非 context 段按出现顺序将 removed 与 added 分别配对到行 offset，多出侧留空；add/remove 有 `+ `/`- `/语义 tint；cell 不折行、完整文本在 tooltip/title；两栏各自独立横向滚动且不产生内部纵向滚动，高度交给 DialogShell 唯一滚动区；无行号；warnings 在 preview 块下方列出；标题含「（密钥已脱敏）」，页面任何位置不出现明文 Key（预览由后端脱敏，前端不二次拼接）；旧文件读取错误使预览失败显示错误并允许重试，不展示伪造全量新增。
+
+## PROV-18 模型选择列表共享组件
+
+**Given** ModelSelectionList 传 items（普通项/disabled「已在模型目录」）、空 name、loading。  
+**Then** 搜索按 model ID 与 name（trim lower）过滤；搜索无结果显示「没有匹配的模型。」，空数据/无搜索显示 emptyText；计数 `已选 N / M`（N 仅非 disabled 且选中，M 全部非 disabled，不随搜索变）；全选只加当前可见可选项（清空按钮 disabled 规则）；清空清全部含隐藏已选；disabled 项显示为勾选态不可交互并追加 ` · 已在模型目录`；普通行 label `id · name`（name=id 时不重复）；每次变更按 items 顺序归一 selected（测试可断言输出顺序）；loading 时禁用勾选/全选/清空；搜索状态随组件关闭销毁重置。
+
+## PROV-19 动作包装 useProvidersAction/State 行为
+
+**Given** fake api，记录调用。  
+**Then** runProvidersAction 刷新语义（迁 Go 控制器单测）：
+- `reloadApp` 只调 GetProviderAppState(app)，不调整页/不进入整页 loadingState，action 期间 runningAction=true，结束后 false；onSuccess 在刷新完成后调用且此时新卡片已落位；刷新失败保留旧卡片、appErrors[app] 记录错误、仍调 onSuccess、runningAction 复位；
+- `reload` 调 GetProvidersState 一次在 onSuccess 前完成；失败写全局 error、仍调 onSuccess；不声明 reload/reloadApp 均不请求；
+- action 抛错：onError 收到 extractErrorMessage 优先文案（fallback options.error「保存失败。」等），跳过刷新与 onSuccess，runningAction 复位；空错误用兜底；无 onError 静默吞掉不上抛仍复位。
+**And** `useProvidersState`：整页重读 loadingState 置位/复位、error 成功清；背景/单卡刷新不改整页 loading；retry 清旧 error 再读；patch 单工具清对应 appErrors。
+
+## PROV-20 模型/协议/思考等级纯规则单测矩阵
+
+迁 Go 表驱动单测（原 `model.test.ts` 全部用例必须保留，不在此重复界面场景）：协议兼容、阻断文案顺序、三态转换/选项顺序、归一化 ID、entriesForProvider/appliedApps/applyTargets 三状态与替换列表/additive、reapplyProvider、initialApplySelection（多模型/默认顺延/等级过滤/无 applied/目录空）、reasoningLevelOptions（未约束/交集）、reasoningLevelChoices（交集/保留 current/空选/additive 全集）、reasoningEffortWrite（映射/回退）、reasoningEffortMappingText（差异/全同名 null）、toolLevelOptions、hasModelId（trim/大小写）、mergeFetchedModels（已有/空 name/内部重复/trim）、providerSyncApps/initialSyncSelection/providerSyncInput/ providerSyncTargets（skipLines 去尾句号/partial/无候选 buttonTitle）/providerSyncResultText（全部组合与 apply 动词）、APP_LABELS 与 AGENT_LABELS 镜像、validateProviderForm（重名/编辑保留/allowEmptyModels）、formToInput、defaultModelInSelection、工具默认输入（候选/默认值/写入/无默认 null）、模型行不变量 `reasoningLevelChoices` 等。
+
+## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
+
+- `TestPROV01PanelLoadSearchAndCards`
+- `TestPROV02ProviderCardEditAndDelete`
+- `TestPROV03CreateProviderTwoSteps`
+- `TestPROV04ProviderMetadataAndSecretInput`
+- `TestPROV05ModelDirectoryEditorTristateAndRows`
+- `TestPROV06FetchModelsDialogFlowAndAttempts`
+- `TestPROV07ModelDialogCreateAndDuplicate`
+- `TestPROV08ModelsDevCompletionDialog`
+- `TestPROV09ApplyTargetDialogNestingAndBlockers`
+- `TestPROV10SingleApplyDialogSelectionPreviewAndApply`
+- `TestPROV11SyncModelsDialogAndPerToolResults`
+- `TestPROV12BatchApplyMode`
+- `TestPROV13ProviderValidationErrorsAndWarnings`
+- `TestPROV14ToolConfigDrawerSearchFilterFocus`
+- `TestPROV15ToolConfigEntriesActionsAndRemovals`
+- `TestPROV16ToolDefaultModelAndReasoning`
+- `TestPROV17DiffPreviewPairingScrollAndSecrets`
+- `TestPROV18ModelSelectionList`
+- `TestPROV19ProvidersActionAndStateControllers`
+- `TestPROV20ProvidersModelRulesTableTests`
+
+## 旧测试去向
+
+- `frontend/src/features/providers/model.test.ts`（1084 行）→ Go 表驱动单测 `TestPROV20`（全部规则逐条迁移，不得删弱断言；另补 UI 集成的 PROV-04/05/06/07/08/09/10/11/12/13/16 场景）。
+- `frontend/src/features/providers/composables/useProvidersAction.test.ts`（10 断言）→ Go 控制器单测 + PROV-19 行为验证。
+- 旧 Vue 组件（ProvidersWorkspace/ProvidersPanel/ProviderEditDialog/ProviderModelDialog/ProviderFetchModelsDialog/ModelsDevCompleteDialog/ProviderApplyTargetDialog/ProviderApplyDialog/ProviderSyncDialog/ToolConfigDrawer/ModelSelectionList/ProviderDiffPreview/ReasoningLevelsSelect）无前端组件测试 → 由上述 BDD 场景首次覆盖（注意同心实现：不要求与旧组件内部结构一样，只验收可观察功能）。
+- `internal/providers/*_test.go`（约 119 个测试）与 `service_test.go` → 全部保留；入口层 parse 边界文案测试保留在 Go 入口测试；`types_wire_test.go` 等只为旧 TS bindings 的 wire 形状约束按架构决策清理或保留持久化需要部分。
+- 旧文档漂移已在本功能文档 §7 记录，不按漂移旧文档实现。

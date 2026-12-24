@@ -1,0 +1,1237 @@
+package providers
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
+	"reins/internal/agents"
+	domain "reins/internal/providers"
+)
+
+// 产品名唯一来源是 agents 清单；这里只按 providers 域键建索引。
+var appLabels = func() map[domain.ProviderApp]string {
+	out := map[domain.ProviderApp]string{}
+	for _, app := range agents.ProviderApps() {
+		if spec := agents.SpecByProviderApp(app); spec != nil {
+			out[app] = spec.Label
+		}
+	}
+	return out
+}()
+
+func appLabel(app domain.ProviderApp) string {
+	return appLabels[app]
+}
+
+var protocolLabels = map[domain.ProviderProtocol]string{
+	domain.ProtocolOpenaiResponses:       "OpenAI Responses",
+	domain.ProtocolOpenaiChatCompletions: "OpenAI Chat Completions",
+	domain.ProtocolAnthropicMessages:     "Anthropic Messages",
+	"":                                   "",
+}
+
+func protocolLabel(protocol domain.ProviderProtocol) string {
+	return protocolLabels[protocol]
+}
+
+type protocolOption struct {
+	Value domain.ProviderProtocol
+	Label string
+}
+
+var protocolOptions = []protocolOption{
+	{domain.ProtocolOpenaiChatCompletions, "OpenAI Chat Completions"},
+	{domain.ProtocolOpenaiResponses, "OpenAI Responses"},
+	{domain.ProtocolAnthropicMessages, "Anthropic Messages"},
+}
+
+type triStateOption struct {
+	Value string
+	Label string
+}
+
+var triStateOptions = []triStateOption{
+	{"", "未设置"},
+	{"true", "支持"},
+	{"false", "不支持"},
+}
+
+func triStateValue(value *bool) string {
+	if value == nil {
+		return ""
+	}
+	if *value {
+		return "true"
+	}
+	return "false"
+}
+
+func triStateFromValue(value string) *bool {
+	if value == "" {
+		return nil
+	}
+	v := value == "true"
+	return &v
+}
+
+var reasoningLevelLabels = map[domain.ReasoningLevel]string{
+	domain.ReasoningOff:     "无",
+	domain.ReasoningMinimal: "最低",
+	domain.ReasoningLow:     "低",
+	domain.ReasoningMedium:  "中",
+	domain.ReasoningHigh:    "高",
+	domain.ReasoningXhigh:   "超高",
+	domain.ReasoningMax:     "最高",
+	"":                      "",
+}
+
+func reasoningLevelLabel(level domain.ReasoningLevel) string {
+	return reasoningLevelLabels[level]
+}
+
+var entryStatusLabels = map[domain.ProviderAppEntryStatus]string{
+	domain.EntryStatusApplied:  "已应用",
+	domain.EntryStatusDrifted:  "配置有偏差",
+	domain.EntryStatusExternal: "外部配置",
+	"":                         "",
+}
+
+func haveReasoningLevels(levels []domain.ReasoningLevel) []domain.ReasoningLevel {
+	seen := map[domain.ReasoningLevel]bool{}
+	for _, l := range levels {
+		seen[l] = true
+	}
+	out := make([]domain.ReasoningLevel, 0, len(levels))
+	for _, l := range domain.AllReasoningLevels() {
+		if seen[l] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func reasoningLevelOptionLabel(level domain.ReasoningLevel) string {
+	return fmt.Sprintf("%s（%s）", reasoningLevelLabel(level), string(level))
+}
+
+func reasoningLevelsRowChip(levels []domain.ReasoningLevel) string {
+	var labels []string
+	for _, l := range levels {
+		if label := reasoningLevelLabel(l); label != "" {
+			labels = append(labels, label)
+		}
+	}
+	return strings.Join(labels, "/")
+}
+
+func formatTokens(value *int64) string {
+	if value == nil || *value <= 0 {
+		return ""
+	}
+	v := *value
+	if v < 1000 {
+		return strconv.FormatInt(v, 10)
+	}
+	thousands := float64(v) / 1000
+	if thousands == math.Trunc(thousands) {
+		return fmt.Sprintf("%.0fK", thousands)
+	}
+	return fmt.Sprintf("%.1fK", math.Round(thousands*10)/10)
+}
+
+func modelCapabilityChips(row ProviderModelForm) []string {
+	chips := make([]string, 0, 5)
+	if text := formatTokens(row.ContextWindow); text != "" {
+		chips = append(chips, "上下文 "+text)
+	}
+	if text := formatTokens(row.MaxOutputTokens); text != "" {
+		chips = append(chips, "输出 "+text)
+	}
+	if row.SupportsImages != nil {
+		if *row.SupportsImages {
+			chips = append(chips, "图像")
+		} else {
+			chips = append(chips, "不支持图像")
+		}
+	}
+	if row.Reasoning != nil {
+		if *row.Reasoning {
+			if text := reasoningLevelsRowChip(row.ReasoningLevels); text != "" {
+				chips = append(chips, "思考 "+text)
+			} else {
+				chips = append(chips, "推理")
+			}
+		} else {
+			chips = append(chips, "无推理")
+		}
+	}
+	return chips
+}
+
+func hasApiKey(provider domain.ProviderView) bool {
+	return provider.APIKey != nil && strings.TrimSpace(*provider.APIKey) != ""
+}
+
+func findAppState(state *domain.ProvidersState, app domain.ProviderApp) *domain.ProviderAppState {
+	if state == nil {
+		return nil
+	}
+	for i := range state.Apps {
+		if state.Apps[i].App == app {
+			return &state.Apps[i]
+		}
+	}
+	return nil
+}
+
+func protocolCompatible(appState domain.ProviderAppState, provider domain.ProviderView) bool {
+	for _, protocol := range appState.SupportedProtocols {
+		if protocol == provider.Protocol {
+			return true
+		}
+	}
+	return false
+}
+
+func reasoningLevelOptions(appState domain.ProviderAppState, levels []domain.ReasoningLevel) []domain.ReasoningLevel {
+	supported := appState.SupportedReasoningLevels
+	if levels == nil {
+		out := make([]domain.ReasoningLevel, len(supported))
+		copy(out, supported)
+		return out
+	}
+	wanted := map[domain.ReasoningLevel]bool{}
+	for _, level := range levels {
+		wanted[level] = true
+	}
+	out := make([]domain.ReasoningLevel, 0, len(supported))
+	for _, level := range supported {
+		if wanted[level] {
+			out = append(out, level)
+		}
+	}
+	return out
+}
+
+func reasoningEffortWrite(appState domain.ProviderAppState, level domain.ReasoningLevel) string {
+	for _, item := range appState.ReasoningLevelWrites {
+		if item.Level == level {
+			return item.Writes
+		}
+	}
+	return string(level)
+}
+
+func reasoningEffortMappingText(appState domain.ProviderAppState) *string {
+	var parts []string
+	for _, item := range appState.ReasoningLevelWrites {
+		if item.Writes != string(item.Level) {
+			parts = append(parts, fmt.Sprintf("%s→%s", item.Level, item.Writes))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	text := strings.Join(parts, "、")
+	return &text
+}
+
+func unwrittenModelFieldsText(appState domain.ProviderAppState) *string {
+	if len(appState.UnwrittenModelFields) == 0 {
+		return nil
+	}
+	text := fmt.Sprintf("%s 不会写入这些模型元数据：%s；在模型里填写的对应值不会应用到该工具。",
+		appLabel(appState.App), strings.Join(appState.UnwrittenModelFields, "、"))
+	return &text
+}
+
+func toggleReasoning(model *ProviderModelForm, value bool) {
+	model.Reasoning = &value
+	if !value {
+		model.ReasoningLevels = nil
+	} else if model.ReasoningLevels == nil {
+		model.ReasoningLevels = []domain.ReasoningLevel{
+			domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh,
+		}
+	}
+}
+
+// applyReasoningTriState 保留旧 toggleReasoning 的三态切换语义：未设置保留
+// 已有等级，支持时仅缺省补默认集（空数组不覆盖），不支持清空等级。
+func applyReasoningTriState(model *ProviderModelForm, value *bool) {
+	if value == nil {
+		model.Reasoning = nil
+		return
+	}
+	toggleReasoning(model, *value)
+}
+
+func applyPrerequisites(appState domain.ProviderAppState, provider domain.ProviderView) []string {
+	blockers := make([]string, 0, 2)
+	if !protocolCompatible(appState, provider) {
+		blockers = append(blockers, fmt.Sprintf("%s 不支持协议 %s。", appLabel(appState.App), protocolLabel(provider.Protocol)))
+	}
+	if !hasApiKey(provider) {
+		blockers = append(blockers, "尚未设置该提供商的 API Key。")
+	}
+	return blockers
+}
+
+func applyBlockers(appState domain.ProviderAppState, provider domain.ProviderView, selectedModelIDs []string) []string {
+	blockers := applyPrerequisites(appState, provider)
+	if len(selectedModelIDs) == 0 {
+		blockers = append(blockers, "至少选择一个模型。")
+	}
+	return blockers
+}
+
+func entriesForProvider(appState domain.ProviderAppState, providerID string) []domain.ProviderAppEntry {
+	out := make([]domain.ProviderAppEntry, 0)
+	for _, entry := range appState.Entries {
+		if entry.ProviderID != nil && *entry.ProviderID == providerID {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func providerAppliedApps(state domain.ProvidersState, providerID string) []domain.ProviderApp {
+	out := make([]domain.ProviderApp, 0)
+	for _, appState := range state.Apps {
+		if len(entriesForProvider(appState, providerID)) > 0 {
+			out = append(out, appState.App)
+		}
+	}
+	return out
+}
+
+type providerApplyTargetStatus string
+
+const (
+	targetStatusApplied providerApplyTargetStatus = "applied"
+	targetStatusDrifted providerApplyTargetStatus = "drifted"
+	targetStatusNone    providerApplyTargetStatus = "none"
+)
+
+type providerApplyTarget struct {
+	AppState               domain.ProviderAppState
+	Status                 providerApplyTargetStatus
+	Entry                  *domain.ProviderAppEntry
+	Blockers               []string
+	ReplacedProviderLabels []string
+}
+
+func providerApplyTargets(state domain.ProvidersState, provider domain.ProviderView) []providerApplyTarget {
+	targets := make([]providerApplyTarget, 0, len(state.Apps))
+	for _, appState := range state.Apps {
+		entries := entriesForProvider(appState, provider.ID)
+		var entry *domain.ProviderAppEntry
+		if len(entries) > 0 {
+			copyEntry := entries[0]
+			entry = &copyEntry
+		}
+		status := targetStatusNone
+		if entry != nil {
+			if entry.Status == domain.EntryStatusDrifted {
+				status = targetStatusDrifted
+			} else {
+				status = targetStatusApplied
+			}
+		}
+		blockers := applyPrerequisites(appState, provider)
+		if len(provider.Models) == 0 {
+			blockers = append(blockers, "该提供商还没有模型。")
+		}
+		replaced := make([]string, 0)
+		if !appState.Additive {
+			seen := map[string]bool{}
+			for _, item := range appState.Entries {
+				if item.ProviderID == nil || *item.ProviderID == provider.ID || strings.TrimSpace(*item.ProviderID) == "" {
+					continue
+				}
+				label := *item.ProviderID
+				for _, candidate := range state.Providers {
+					if candidate.ID == *item.ProviderID {
+						label = candidate.Label
+						break
+					}
+				}
+				if !seen[label] {
+					seen[label] = true
+					replaced = append(replaced, label)
+				}
+			}
+		}
+		targets = append(targets, providerApplyTarget{
+			AppState: appState, Status: status, Entry: entry, Blockers: blockers, ReplacedProviderLabels: replaced,
+		})
+	}
+	return targets
+}
+
+func reapplyProvider(entry domain.ProviderAppEntry, providers []domain.ProviderView) *domain.ProviderView {
+	if entry.ProviderID == nil || *entry.ProviderID == "" {
+		return nil
+	}
+	for i := range providers {
+		if providers[i].ID == *entry.ProviderID {
+			copyProvider := providers[i]
+			return &copyProvider
+		}
+	}
+	return nil
+}
+
+func reasoningLevelChoices(appState domain.ProviderAppState, provider domain.ProviderView, selectedModelIDs []string, current *domain.ReasoningLevel) []domain.ReasoningLevel {
+	if appState.Additive {
+		levels := make([]domain.ReasoningLevel, len(appState.SupportedReasoningLevels))
+		copy(levels, appState.SupportedReasoningLevels)
+		if current != nil && !containsReasoningLevel(levels, *current) {
+			levels = append(levels, *current)
+		}
+		return levels
+	}
+	selectedSet := map[string]bool{}
+	for _, id := range selectedModelIDs {
+		selectedSet[id] = true
+	}
+	var options []domain.ReasoningLevel
+	hasOptions := false
+	for _, model := range provider.Models {
+		if !selectedSet[model.ID] {
+			continue
+		}
+		modelOptions := reasoningLevelOptions(appState, model.ReasoningLevels)
+		if !hasOptions {
+			options = modelOptions
+			hasOptions = true
+			continue
+		}
+		allowed := map[domain.ReasoningLevel]bool{}
+		for _, level := range modelOptions {
+			allowed[level] = true
+		}
+		filtered := make([]domain.ReasoningLevel, 0, len(options))
+		for _, level := range options {
+			if allowed[level] {
+				filtered = append(filtered, level)
+			}
+		}
+		options = filtered
+	}
+	levels := make([]domain.ReasoningLevel, 0)
+	if hasOptions {
+		levels = options
+	}
+	if current != nil && !containsReasoningLevel(levels, *current) {
+		levels = append(levels, *current)
+	}
+	return levels
+}
+
+func containsReasoningLevel(levels []domain.ReasoningLevel, level domain.ReasoningLevel) bool {
+	for _, candidate := range levels {
+		if candidate == level {
+			return true
+		}
+	}
+	return false
+}
+
+type levelOption struct {
+	Value string
+	Label string
+}
+
+func toolLevelOptions(appState domain.ProviderAppState) []levelOption {
+	options := make([]levelOption, 0, len(appState.SupportedReasoningLevels)+1)
+	options = append(options, levelOption{Value: "", Label: "不设置（应用不改档位）"})
+	for _, level := range appState.SupportedReasoningLevels {
+		writes := reasoningEffortWrite(appState, level)
+		base := fmt.Sprintf("%s（%s）", reasoningLevelLabel(level), level)
+		label := base
+		if writes != string(level) {
+			label = fmt.Sprintf("%s（%s，写入 %s）", reasoningLevelLabel(level), level, writes)
+		}
+		options = append(options, levelOption{Value: string(level), Label: label})
+	}
+	return options
+}
+
+func defaultModelInSelection(defaultModelID string, modelIDs []string) string {
+	for _, id := range modelIDs {
+		if id == defaultModelID {
+			return defaultModelID
+		}
+	}
+	if len(modelIDs) > 0 {
+		return modelIDs[0]
+	}
+	return ""
+}
+
+type applySelection struct {
+	ModelIDs              []string
+	DefaultModelID        string
+	DefaultReasoningLevel *domain.ReasoningLevel
+}
+
+func initialApplySelection(appState *domain.ProviderAppState, provider domain.ProviderView) applySelection {
+	applied := make([]domain.ProviderAppEntry, 0)
+	if appState != nil {
+		applied = entriesForProvider(*appState, provider.ID)
+	}
+	catalogIDs := make([]string, 0, len(provider.Models))
+	catalogSet := map[string]bool{}
+	for _, model := range provider.Models {
+		catalogIDs = append(catalogIDs, model.ID)
+		catalogSet[model.ID] = true
+	}
+	known := make([]string, 0)
+	seen := map[string]bool{}
+	for _, entry := range applied {
+		for _, modelID := range entry.ModelIDs {
+			if catalogSet[modelID] && !seen[modelID] {
+				seen[modelID] = true
+				known = append(known, modelID)
+			}
+		}
+	}
+	modelIDs := catalogIDs
+	if len(known) > 0 {
+		modelIDs = known
+	}
+	currentDefault := ""
+	for _, entry := range applied {
+		if entry.DefaultModelID != nil && *entry.DefaultModelID != "" {
+			currentDefault = *entry.DefaultModelID
+			break
+		}
+	}
+	defaultModelID := defaultModelInSelection(currentDefault, modelIDs)
+	var defaultReasoningLevel *domain.ReasoningLevel
+	if appState != nil && appState.DefaultReasoningLevel != nil && containsReasoningLevel(appState.SupportedReasoningLevels, *appState.DefaultReasoningLevel) {
+		v := *appState.DefaultReasoningLevel
+		defaultReasoningLevel = &v
+	}
+	return applySelection{ModelIDs: modelIDs, DefaultModelID: defaultModelID, DefaultReasoningLevel: defaultReasoningLevel}
+}
+
+func providerApplyInput(appState *domain.ProviderAppState, provider domain.ProviderView, app domain.ProviderApp, selection applySelection) domain.ApplyProviderInput {
+	var defaultReasoningLevel *domain.ReasoningLevel
+	if appState != nil && appState.Additive {
+		if appState.DefaultReasoningLevel != nil {
+			v := *appState.DefaultReasoningLevel
+			defaultReasoningLevel = &v
+		}
+	} else {
+		chosen := selection.DefaultReasoningLevel
+		if chosen != nil && appState != nil && containsReasoningLevel(reasoningLevelChoices(*appState, provider, selection.ModelIDs, chosen), *chosen) {
+			v := *chosen
+			defaultReasoningLevel = &v
+		}
+	}
+	modelIDs := make([]string, len(selection.ModelIDs))
+	copy(modelIDs, selection.ModelIDs)
+	return domain.ApplyProviderInput{
+		ProviderID: provider.ID, App: app, ModelIDs: modelIDs,
+		DefaultModelID: selection.DefaultModelID, DefaultReasoningLevel: defaultReasoningLevel,
+	}
+}
+
+type providerSyncApp struct {
+	App      domain.ProviderApp
+	Blockers []string
+}
+
+func providerSyncApps(state domain.ProvidersState, provider domain.ProviderView) []providerSyncApp {
+	apps := make([]providerSyncApp, 0)
+	for _, appState := range state.Apps {
+		if len(entriesForProvider(appState, provider.ID)) == 0 {
+			continue
+		}
+		apps = append(apps, providerSyncApp{App: appState.App, Blockers: applyPrerequisites(appState, provider)})
+	}
+	return apps
+}
+
+func initialSyncSelection(state domain.ProvidersState, provider domain.ProviderView, apps []domain.ProviderApp) []string {
+	catalog := provider.Models
+	catalogSet := map[string]bool{}
+	for _, model := range catalog {
+		catalogSet[model.ID] = true
+	}
+	seen := map[string]bool{}
+	selected := make([]string, 0)
+	for _, app := range apps {
+		appState := findAppState(&state, app)
+		if appState == nil {
+			continue
+		}
+		for _, entry := range entriesForProvider(*appState, provider.ID) {
+			for _, modelID := range entry.ModelIDs {
+				if catalogSet[modelID] && !seen[modelID] {
+					seen[modelID] = true
+					selected = append(selected, modelID)
+				}
+			}
+		}
+	}
+	if len(selected) > 0 {
+		return selected
+	}
+	out := make([]string, 0, len(catalog))
+	for _, model := range catalog {
+		out = append(out, model.ID)
+	}
+	return out
+}
+
+func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView, app domain.ProviderApp, modelIDs []string) domain.ApplyProviderInput {
+	appState := findAppState(&state, app)
+	current := initialApplySelection(appState, provider)
+	copyIDs := make([]string, len(modelIDs))
+	copy(copyIDs, modelIDs)
+	var level *domain.ReasoningLevel
+	if current.DefaultReasoningLevel != nil {
+		v := *current.DefaultReasoningLevel
+		level = &v
+	}
+	return domain.ApplyProviderInput{
+		ProviderID: provider.ID, App: app, ModelIDs: copyIDs,
+		DefaultModelID:        defaultModelInSelection(current.DefaultModelID, modelIDs),
+		DefaultReasoningLevel: level,
+	}
+}
+
+type providerSyncTargetsResult struct {
+	Targets     []domain.ProviderApp
+	SkipLines   []string
+	ButtonTitle string
+}
+
+func providerSyncTargets(apps []providerSyncApp) providerSyncTargetsResult {
+	targets := make([]domain.ProviderApp, 0)
+	skipLines := make([]string, 0)
+	for _, item := range apps {
+		if len(item.Blockers) == 0 {
+			targets = append(targets, item.App)
+			continue
+		}
+		reason := strings.TrimRight(strings.Join(item.Blockers, ""), "。")
+		skipLines = append(skipLines, fmt.Sprintf("%s（%s）", appLabel(item.App), reason))
+	}
+	if len(apps) == 0 {
+		return providerSyncTargetsResult{Targets: targets, SkipLines: skipLines, ButtonTitle: "尚未应用到任何工具。"}
+	}
+	if len(targets) == 0 {
+		return providerSyncTargetsResult{Targets: targets, SkipLines: skipLines, ButtonTitle: fmt.Sprintf("无法同步：%s。", strings.Join(skipLines, "；"))}
+	}
+	return providerSyncTargetsResult{Targets: targets, SkipLines: skipLines, ButtonTitle: ""}
+}
+
+func providerSyncResultText(synced, failures, skipLines []string, verb string) string {
+	apply := verb == "apply" || verb == "应用"
+	done, none, skipped := "已同步到", "没有可同步的工具", "未同步"
+	if apply {
+		done, none, skipped = "已应用到", "没有可应用的工具", "未应用"
+	}
+	parts := make([]string, 0, 3)
+	if len(synced) > 0 {
+		parts = append(parts, done+" "+strings.Join(synced, "、"))
+	} else {
+		parts = append(parts, none)
+	}
+	if len(skipLines) > 0 {
+		parts = append(parts, skipped+"："+strings.Join(skipLines, "；"))
+	}
+	if len(failures) > 0 {
+		parts = append(parts, "失败："+strings.Join(failures, "；"))
+	}
+	return strings.Join(parts, "；") + "。"
+}
+
+// ---------------------------------------------------------------------------
+// 编辑表单
+// ---------------------------------------------------------------------------
+
+type ProviderFormErrors struct {
+	ProviderID string
+	Label      string
+	BaseURL    string
+	Models     string
+	Form       string
+}
+
+func (e ProviderFormErrors) empty() bool {
+	return e.ProviderID == "" && e.Label == "" && e.BaseURL == "" && e.Models == "" && e.Form == ""
+}
+
+type ProviderModelForm struct {
+	RowKey              string
+	ID                  string
+	Label               string
+	ContextWindow       *int64
+	MaxOutputTokens     *int64
+	ContextWindowText   string
+	MaxOutputTokensText string
+	SupportsImages      *bool
+	Reasoning           *bool
+	ReasoningLevels     []domain.ReasoningLevel
+}
+
+type ProviderFormState struct {
+	OriginalProviderID *string
+	ProviderID         string
+	Label              string
+	Protocol           domain.ProviderProtocol
+	BaseURL            string
+	APIKey             string
+	Models             []ProviderModelForm
+	Errors             ProviderFormErrors
+}
+
+var modelRowSeq atomic.Int64
+
+func emptyModelForm(modelID string) ProviderModelForm {
+	seq := modelRowSeq.Add(1)
+	return ProviderModelForm{RowKey: fmt.Sprintf("model-%d", seq), ID: modelID}
+}
+
+func cloneInt64Ptr(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneBoolPtr(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneStringPtr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneReasoningLevels(levels []domain.ReasoningLevel) []domain.ReasoningLevel {
+	if levels == nil {
+		return nil
+	}
+	out := make([]domain.ReasoningLevel, len(levels))
+	copy(out, levels)
+	return out
+}
+
+func (m ProviderModelForm) clone() ProviderModelForm {
+	m.ContextWindow = cloneInt64Ptr(m.ContextWindow)
+	m.MaxOutputTokens = cloneInt64Ptr(m.MaxOutputTokens)
+	m.SupportsImages = cloneBoolPtr(m.SupportsImages)
+	m.Reasoning = cloneBoolPtr(m.Reasoning)
+	m.ReasoningLevels = cloneReasoningLevels(m.ReasoningLevels)
+	return m
+}
+
+func (f *ProviderFormState) clone() ProviderFormState {
+	if f == nil {
+		return emptyProviderForm()
+	}
+	out := *f
+	out.OriginalProviderID = cloneStringPtr(f.OriginalProviderID)
+	out.Models = make([]ProviderModelForm, len(f.Models))
+	for i, model := range f.Models {
+		out.Models[i] = model.clone()
+	}
+	return out
+}
+
+func applyModelsDevMeta(target *ProviderModelForm, meta domain.ModelsDevMeta) {
+	if target.ContextWindow == nil && strings.TrimSpace(target.ContextWindowText) == "" && meta.ContextWindow != nil {
+		target.ContextWindow = cloneInt64Ptr(meta.ContextWindow)
+		target.ContextWindowText = formatNullableInt(target.ContextWindow)
+	}
+	if target.MaxOutputTokens == nil && strings.TrimSpace(target.MaxOutputTokensText) == "" && meta.MaxOutputTokens != nil {
+		target.MaxOutputTokens = cloneInt64Ptr(meta.MaxOutputTokens)
+		target.MaxOutputTokensText = formatNullableInt(target.MaxOutputTokens)
+	}
+	if target.SupportsImages == nil && meta.SupportsImages != nil {
+		target.SupportsImages = cloneBoolPtr(meta.SupportsImages)
+	}
+	if target.Reasoning == nil && meta.Reasoning != nil {
+		target.Reasoning = cloneBoolPtr(meta.Reasoning)
+	}
+	if target.ReasoningLevels == nil && meta.ReasoningLevels != nil {
+		target.ReasoningLevels = cloneReasoningLevels(meta.ReasoningLevels)
+	}
+}
+
+func emptyProviderForm() ProviderFormState {
+	return ProviderFormState{Protocol: domain.ProtocolOpenaiChatCompletions, Models: make([]ProviderModelForm, 0)}
+}
+
+func formFromProvider(provider domain.ProviderView) ProviderFormState {
+	original := provider.ID
+	apiKey := ""
+	if provider.APIKey != nil {
+		apiKey = *provider.APIKey
+	}
+	models := make([]ProviderModelForm, 0, len(provider.Models))
+	for _, model := range provider.Models {
+		row := emptyModelForm(model.ID)
+		row.ID = model.ID
+		row.Label = model.Label
+		row.ContextWindow = cloneInt64Ptr(model.ContextWindow)
+		row.MaxOutputTokens = cloneInt64Ptr(model.MaxOutputTokens)
+		row.ContextWindowText = formatNullableInt(row.ContextWindow)
+		row.MaxOutputTokensText = formatNullableInt(row.MaxOutputTokens)
+		row.SupportsImages = cloneBoolPtr(model.SupportsImages)
+		row.Reasoning = cloneBoolPtr(model.Reasoning)
+		row.ReasoningLevels = cloneReasoningLevels(model.ReasoningLevels)
+		models = append(models, row)
+	}
+	return ProviderFormState{
+		OriginalProviderID: &original, ProviderID: provider.ID, Label: provider.Label,
+		Protocol: provider.Protocol, BaseURL: provider.BaseURL, APIKey: apiKey, Models: models,
+	}
+}
+
+func numberOrNull(value any) *int64 {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case int:
+		n := int64(v)
+		return &n
+	case int64:
+		return &v
+	case int32:
+		n := int64(v)
+		return &n
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
+			return nil
+		}
+		n := int64(v)
+		return &n
+	case *int64:
+		return cloneInt64Ptr(v)
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return nil
+		}
+		if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+			return &n
+		}
+		f, err := strconv.ParseFloat(trimmed, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+			return nil
+		}
+		n := int64(f)
+		return &n
+	default:
+		return nil
+	}
+}
+
+func parseNullableIntStrict(value string) (*int64, bool) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil, true
+	}
+	if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		return &n, true
+	}
+	f, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) ||
+		f < -9223372036854775808.0 || f >= 9223372036854775808.0 {
+		return nil, false
+	}
+	n := int64(f)
+	return &n, true
+}
+
+func parseNullableIntInput(value string) *int64 {
+	parsed, ok := parseNullableIntStrict(value)
+	if !ok {
+		return nil
+	}
+	return parsed
+}
+
+func nullableIntInputError(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	if _, ok := parseNullableIntStrict(value); !ok {
+		return "请输入有效的整数。"
+	}
+	return ""
+}
+
+func nullableIntInputText(raw string, value *int64) string {
+	if raw != "" {
+		return raw
+	}
+	return formatNullableInt(value)
+}
+
+func formatNullableInt(value *int64) string {
+	if value == nil {
+		return ""
+	}
+	return strconv.FormatInt(*value, 10)
+}
+
+func normalizeProviderIdInput(value string) string {
+	lower := strings.ToLower(value)
+	var b strings.Builder
+	for _, r := range lower {
+		if r == '_' {
+			r = '-'
+		}
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+type providerFormValidation struct {
+	AllowEmptyModels    bool
+	ExistingProviderIDs []string
+}
+
+func validateProviderForm(form ProviderFormState, validation providerFormValidation) ProviderFormErrors {
+	var errors ProviderFormErrors
+	providerID := normalizeProviderIdInput(strings.TrimSpace(form.ProviderID))
+	if providerID == "" {
+		errors.ProviderID = "请填写提供商 ID。"
+	} else if form.OriginalProviderID == nil && containsString(validation.ExistingProviderIDs, providerID) {
+		errors.ProviderID = "该提供商 ID 已存在，请换一个。"
+	}
+	if strings.TrimSpace(form.Label) == "" {
+		errors.Label = "请填写名称。"
+	}
+	if strings.TrimSpace(form.BaseURL) == "" {
+		errors.BaseURL = "请填写 Base URL。"
+	}
+	if !validation.AllowEmptyModels && len(form.Models) == 0 {
+		errors.Models = "至少添加一个模型。"
+	}
+	if errors.Models == "" {
+		for _, model := range form.Models {
+			if msg := nullableIntInputError(model.ContextWindowText); msg != "" {
+				errors.Models = msg
+				break
+			}
+			if msg := nullableIntInputError(model.MaxOutputTokensText); msg != "" {
+				errors.Models = msg
+				break
+			}
+		}
+	}
+	return errors
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
+func formToInput(form ProviderFormState, mode domain.ProviderWriteMode) domain.ProviderUpsertInput {
+	models := make([]domain.ProviderModelInput, 0, len(form.Models))
+	for _, model := range form.Models {
+		var levels []domain.ReasoningLevel
+		if model.ReasoningLevels != nil {
+			levels = make([]domain.ReasoningLevel, len(model.ReasoningLevels))
+			copy(levels, model.ReasoningLevels)
+		}
+		models = append(models, domain.ProviderModelInput{
+			ID: model.ID, Label: model.Label,
+			ContextWindow: numberOrNull(model.ContextWindow), MaxOutputTokens: numberOrNull(model.MaxOutputTokens),
+			SupportsImages: cloneBoolPtr(model.SupportsImages), Reasoning: cloneBoolPtr(model.Reasoning),
+			ReasoningLevels: levels,
+		})
+	}
+	return domain.ProviderUpsertInput{
+		ProviderID: form.ProviderID, Mode: mode, Label: form.Label, Protocol: form.Protocol,
+		BaseURL: form.BaseURL, APIKey: strings.TrimSpace(form.APIKey), Models: models,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 模型目录加入
+// ---------------------------------------------------------------------------
+
+func modelIDKey(id string) string {
+	return strings.TrimSpace(id)
+}
+
+func hasModelId(ids []string, id string) bool {
+	key := modelIDKey(id)
+	for _, existing := range ids {
+		if modelIDKey(existing) == key {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeFetchedModels(existing []ProviderModelForm, fetched []domain.FetchedModel) ([]ProviderModelForm, []domain.FetchedModel) {
+	seen := map[string]bool{}
+	for _, model := range existing {
+		seen[modelIDKey(model.ID)] = true
+	}
+	added := make([]ProviderModelForm, 0)
+	skipped := make([]domain.FetchedModel, 0)
+	for _, model := range fetched {
+		key := modelIDKey(model.ID)
+		if seen[key] {
+			skipped = append(skipped, model)
+			continue
+		}
+		seen[key] = true
+		row := emptyModelForm(model.ID)
+		row.ID = model.ID
+		if model.Name != nil {
+			row.Label = *model.Name
+		} else {
+			row.Label = model.ID
+		}
+		added = append(added, row)
+	}
+	return added, skipped
+}
+
+// ---------------------------------------------------------------------------
+// 工具默认模型 / 默认思考等级
+// ---------------------------------------------------------------------------
+
+type toolDefaultModelOption struct {
+	Value      string
+	Label      string
+	ProviderID string
+	ModelID    string
+	ModelIDs   []string
+}
+
+func modelOptionValue(providerID, modelID string) string {
+	data, err := json.Marshal([]string{providerID, modelID})
+	if err != nil {
+		return "[]"
+	}
+	return string(data)
+}
+
+func toolDefaultModelOptions(appState domain.ProviderAppState, providers []domain.ProviderView) []toolDefaultModelOption {
+	options := make([]toolDefaultModelOption, 0)
+	for _, entry := range appState.Entries {
+		if entry.ProviderID == nil || *entry.ProviderID == "" || len(entry.ModelIDs) == 0 {
+			continue
+		}
+		var provider *domain.ProviderView
+		for i := range providers {
+			if providers[i].ID == *entry.ProviderID {
+				copyProvider := providers[i]
+				provider = &copyProvider
+				break
+			}
+		}
+		for _, modelID := range entry.ModelIDs {
+			providerLabel := *entry.ProviderID
+			modelLabel := modelID
+			if provider != nil {
+				providerLabel = provider.Label
+				for _, model := range provider.Models {
+					if model.ID == modelID {
+						modelLabel = model.Label
+						break
+					}
+				}
+			}
+			modelIDs := make([]string, len(entry.ModelIDs))
+			copy(modelIDs, entry.ModelIDs)
+			options = append(options, toolDefaultModelOption{
+				Value: modelOptionValue(*entry.ProviderID, modelID), Label: providerLabel + " · " + modelLabel,
+				ProviderID: *entry.ProviderID, ModelID: modelID, ModelIDs: modelIDs,
+			})
+		}
+	}
+	return options
+}
+
+func currentDefaultEntry(appState domain.ProviderAppState) *domain.ProviderAppEntry {
+	for i := range appState.Entries {
+		entry := appState.Entries[i]
+		if entry.ProviderID != nil && *entry.ProviderID != "" && entry.DefaultModelID != nil && *entry.DefaultModelID != "" {
+			copyEntry := entry
+			return &copyEntry
+		}
+	}
+	return nil
+}
+
+func toolDefaultModelValue(appState domain.ProviderAppState) string {
+	entry := currentDefaultEntry(appState)
+	if entry == nil || entry.ProviderID == nil || entry.DefaultModelID == nil {
+		return ""
+	}
+	return modelOptionValue(*entry.ProviderID, *entry.DefaultModelID)
+}
+
+func toolDefaultReasoningValue(appState domain.ProviderAppState) string {
+	if appState.DefaultReasoningLevel == nil {
+		return ""
+	}
+	return string(*appState.DefaultReasoningLevel)
+}
+
+type toolDefaultInput struct {
+	ProviderID            string
+	ModelIDs              []string
+	DefaultModelID        string
+	DefaultReasoningLevel *domain.ReasoningLevel
+}
+
+func toolDefaultModelInput(appState domain.ProviderAppState, option toolDefaultModelOption) toolDefaultInput {
+	var level *domain.ReasoningLevel
+	if appState.DefaultReasoningLevel != nil {
+		v := *appState.DefaultReasoningLevel
+		level = &v
+	}
+	modelIDs := make([]string, len(option.ModelIDs))
+	copy(modelIDs, option.ModelIDs)
+	return toolDefaultInput{
+		ProviderID: option.ProviderID, ModelIDs: modelIDs, DefaultModelID: option.ModelID,
+		DefaultReasoningLevel: level,
+	}
+}
+
+func toolDefaultReasoningInput(appState domain.ProviderAppState, value string) *toolDefaultInput {
+	entry := currentDefaultEntry(appState)
+	if entry == nil || entry.ProviderID == nil || entry.DefaultModelID == nil {
+		return nil
+	}
+	var level *domain.ReasoningLevel
+	if value != "" {
+		v := domain.ReasoningLevel(value)
+		level = &v
+	}
+	modelIDs := make([]string, len(entry.ModelIDs))
+	copy(modelIDs, entry.ModelIDs)
+	return &toolDefaultInput{
+		ProviderID: *entry.ProviderID, ModelIDs: modelIDs, DefaultModelID: *entry.DefaultModelID,
+		DefaultReasoningLevel: level,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Diff 配对与拉取请求描述
+// ---------------------------------------------------------------------------
+
+type diffCell struct {
+	Present bool
+	Kind    domain.DiffLineKind
+	Text    string
+}
+
+type sideBySideRow struct {
+	Left  diffCell
+	Right diffCell
+}
+
+func sideBySideRows(lines []domain.DiffLine) []sideBySideRow {
+	rows := make([]sideBySideRow, 0, len(lines))
+	index := 0
+	for index < len(lines) {
+		line := lines[index]
+		if line.Kind == domain.DiffContext {
+			cell := diffCell{Present: true, Kind: domain.DiffContext, Text: line.Text}
+			rows = append(rows, sideBySideRow{Left: cell, Right: cell})
+			index++
+			continue
+		}
+		removed := make([]string, 0)
+		added := make([]string, 0)
+		for index < len(lines) && lines[index].Kind != domain.DiffContext {
+			switch lines[index].Kind {
+			case domain.DiffRemove:
+				removed = append(removed, lines[index].Text)
+			case domain.DiffAdd:
+				added = append(added, lines[index].Text)
+			}
+			index++
+		}
+		count := max(len(removed), len(added))
+		for offset := 0; offset < count; offset++ {
+			row := sideBySideRow{}
+			if offset < len(removed) {
+				row.Left = diffCell{Present: true, Kind: domain.DiffRemove, Text: removed[offset]}
+			}
+			if offset < len(added) {
+				row.Right = diffCell{Present: true, Kind: domain.DiffAdd, Text: added[offset]}
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+func describeAttempt(attempt domain.FetchModelsAttempt) string {
+	if attempt.Status == 0 {
+		if attempt.Detail != "" {
+			return attempt.Detail
+		}
+		return "未收到响应"
+	}
+	status := fmt.Sprintf("HTTP %d", attempt.Status)
+	if attempt.StatusText != "" {
+		status += " " + attempt.StatusText
+	}
+	if attempt.Detail != "" {
+		return status + " · " + attempt.Detail
+	}
+	return status
+}
+
+// entryProviderLabel：当前 state.providers 的实时 label，找不到回退条目 label。
+func entryProviderLabel(entry domain.ProviderAppEntry, providers []domain.ProviderView) *string {
+	if entry.ProviderID == nil {
+		return nil
+	}
+	for _, provider := range providers {
+		if provider.ID == *entry.ProviderID {
+			label := provider.Label
+			return &label
+		}
+	}
+	if entry.Label != nil {
+		label := *entry.Label
+		return &label
+	}
+	return nil
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}

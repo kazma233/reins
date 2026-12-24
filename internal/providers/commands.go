@@ -1,6 +1,5 @@
-// 命令层：Phase 5 会以薄壳 service 方法暴露给 Wails；本文件只收可测试的
-// inner 核心（对齐 Rust 版 providers/commands.rs 的 *_inner），环境
-// 视图由调用方注入。
+// 命令层：providers 域的可测试 inner 核心（对应 providers/commands 的 *_inner），
+// 环境视图由调用方注入。
 package providers
 
 import (

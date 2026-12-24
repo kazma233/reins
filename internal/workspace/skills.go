@@ -870,8 +870,14 @@ func UpdateSkillSourceInner(store *WorkspaceConfigStore, input SkillSourceMutati
 		source.Source.IncludeNamePatterns = namePatterns
 		source.Source.IncludePathPatterns = pathPatterns
 		if source.Source.Type == rawSourceKindGit && input.Ref != nil {
-			ref := *input.Ref
-			source.Source.Ref = &ref
+			ref := strings.TrimSpace(*input.Ref)
+			if ref == "" {
+				// 前端把清空分支也显式回写为 ref 指针；空串落盘为 null，
+				// 后续拉取/发现走仓库默认分支。
+				source.Source.Ref = nil
+			} else {
+				source.Source.Ref = &ref
+			}
 		}
 
 		return document.Commit()

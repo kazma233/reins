@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// wire 形状契约：以 frontend/bindings/（wails 生成的前端唯一类型来源）为准，
-// 逐类型钉住序列化形状——Option 的「省略」与「null」两种语义、空切片恒为
-// 数组、枚举 snake_case。任何漂移都会打到前端类型。
+// 序列化形状契约：逐类型钉住持久缓存与读取器使用的 JSON 形状——Option 的
+// 「省略」与「null」两种语义、空切片恒为数组、枚举 snake_case。
 
 func marshalCompact(t *testing.T, value any) string {
 	t.Helper()

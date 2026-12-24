@@ -105,8 +105,11 @@ type AppCapability struct {
 	UnwrittenModelFields     []ModelField
 	SupportedReasoningLevels []ReasoningLevel
 	// BehaviorNotes：工具的隐形行为约束（如档位覆盖、进程缓存、一次性
-	// 导入语义），Agent 页「?」说明弹窗按此展示；没有值得说明的行为时为空。
+	// 导入语义），工具配置「?」说明弹窗按此展示；没有值得说明的行为时为空。
+	// ApplyNotes：应用/同步弹窗需要额外提醒的行为说明；同一文案会并入
+	// BehaviorNotes，避免在 UI 副本里再维护一份。
 	BehaviorNotes []string
+	ApplyNotes    []string
 }
 
 // AppAdapter：一个工具配置的适配器。方言（reasoning/protocol）的正向写入、
@@ -568,8 +571,10 @@ func EmptyState(app ProviderApp, configPaths []string) *ProviderAppState {
 	for _, field := range capability.UnwrittenModelFields {
 		unwritten = append(unwritten, field.Label())
 	}
-	behaviorNotes := make([]string, len(capability.BehaviorNotes))
-	copy(behaviorNotes, capability.BehaviorNotes)
+	behaviorNotes := make([]string, 0, len(capability.BehaviorNotes)+len(capability.ApplyNotes))
+	behaviorNotes = append(behaviorNotes, capability.BehaviorNotes...)
+	behaviorNotes = append(behaviorNotes, capability.ApplyNotes...)
+	applyNotes := append([]string{}, capability.ApplyNotes...)
 	displayPaths := make([]string, 0, len(configPaths))
 	for _, path := range configPaths {
 		displayPaths = append(displayPaths, support.DisplayPath(path))
@@ -584,6 +589,7 @@ func EmptyState(app ProviderApp, configPaths []string) *ProviderAppState {
 		Additive:                 capability.Additive,
 		UnwrittenModelFields:     unwritten,
 		BehaviorNotes:            behaviorNotes,
+		ApplyNotes:               applyNotes,
 		Entries:                  []ProviderAppEntry{},
 	}
 }

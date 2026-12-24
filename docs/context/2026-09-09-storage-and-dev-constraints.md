@@ -1,6 +1,6 @@
 # 工程约束
 
-- 前端引用 `frontend/src/shared` 下的模块一律用 `@shared/...` 别名（vite alias + tsconfig paths 已配置），不写多级相对路径。
+- UI 仅通过 `internal/ui/<domain>` 与 `internal/ui/shared` 组织；跨域工具静态知识来自 `internal/agents`，界面域互不依赖（NSGo 重写后旧 Vue `@shared` 别名约束退役）。
 
 ## 存储位置契约
 

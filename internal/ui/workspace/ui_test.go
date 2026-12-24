@@ -1,0 +1,1725 @@
+package workspace
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	domain "reins/internal/workspace"
+)
+
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+func emptyState() *domain.WorkspaceState {
+	return &domain.WorkspaceState{
+		Document: &domain.WorkspaceConfigDocument{
+			ConfigPath: "/tmp/config.yaml", Exists: true,
+			Config: &domain.WorkspaceConfigView{
+				SkillPaths: []domain.SkillPathView{}, McpPaths: []domain.McpPathView{},
+				SkillSources: []domain.SkillSourceConfigView{}, Mcps: []domain.McpConfigView{},
+			},
+			Validation: domain.ValidationReport{Valid: true, Problems: []domain.ConfigProblem{}, Warnings: []string{}},
+		},
+		Inspection: &domain.WorkspaceInspection{ConfigPath: "/tmp/config.yaml", SkillPaths: []domain.SkillPathInspection{}, Mcps: []domain.McpInspection{}, Warnings: []string{}},
+	}
+}
+
+func startSkillsView(t *testing.T, api API) *nsgotest.App {
+	t.Helper()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return NewSkillsViewWithAPI(cx, api)
+	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+}
+
+func startMcpView(t *testing.T, api API) *nsgotest.App {
+	t.Helper()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return NewMcpViewWithAPI(cx, api)
+	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+}
+
+// startWorkspaceModes mirrors the app-level mode switch between the Skills
+// and MCP top-level pages (plus an unrelated page for WS-08).
+func startWorkspaceModes(t *testing.T, api API, initial string) (*nsgotest.App, func(string)) {
+	t.Helper()
+	var mode *core.Signal[string]
+	root := func(cx *core.Scope) core.Node {
+		return core.Func(func(cx *core.Scope) core.Node {
+			mode = core.NewSignal(cx, initial)
+			return core.View{
+				Style: ui.FillRest,
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						switch mode.Get() {
+						case "mcp":
+							return NewMcpViewWithAPI(cx, api)
+						case "other":
+							return core.View{
+								TestID: "other-page",
+								Style:  ui.FillRest,
+								Children: []core.Node{
+									core.Text{Content: "other"},
+								},
+							}
+						default:
+							return NewSkillsViewWithAPI(cx, api)
+						}
+					}),
+				},
+			}
+		})
+	}
+	app := nsgotest.Start(t, root, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+	switchTo := func(target string) {
+		app.Post(func() {
+			if mode != nil {
+				mode.Set(target)
+			}
+		})
+		app.Settle()
+	}
+	return app, switchTo
+}
+
+func waitExists(t *testing.T, app *nsgotest.App, selector string) {
+	t.Helper()
+	app.WaitUntil(3*time.Second, func() bool { return app.Exists(selector) })
+}
+
+func waitGone(t *testing.T, app *nsgotest.App, selector string) {
+	t.Helper()
+	app.WaitUntil(3*time.Second, func() bool { return !app.Exists(selector) })
+}
+
+func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/tmp/a", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Label: "本地来源"},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/tmp/skills"}}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{"-y", "server"}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	state.Inspection.Mcps = []domain.McpInspection{{Name: "alpha", Paths: []domain.McpPathStateInspection{{PathID: "claude", State: domain.PathStatePresent, Detail: "已存在"}}}}
+	api := newFakeAPI(state)
+	app, switchTo := startWorkspaceModes(t, api, "skills")
+
+	waitExists(t, app, "text:本地来源")
+	if app.Exists("id:workspace-page") || app.Exists("id:workspace-tabs") {
+		t.Fatal("config shell page and tabs must be removed")
+	}
+	if !app.Exists("id:skills-page") || !app.Exists("id:skills-panel") {
+		t.Fatal("skills top-level page shell missing")
+	}
+	if api.count("GetWorkspaceState") != 1 {
+		t.Fatalf("initial Skills GetWorkspaceState calls = %d, want 1", api.count("GetWorkspaceState"))
+	}
+	if !app.Exists("text:codex") {
+		t.Fatal("skill source and path should render")
+	}
+	if app.Exists("text:alpha") {
+		t.Fatal("mcp content must not show on skills page")
+	}
+	switchTo("mcp")
+	waitExists(t, app, "id:mcp-page")
+	waitExists(t, app, "text:alpha")
+	if app.Exists("id:skills-page") || app.Exists("text:本地来源") {
+		t.Fatal("skills content must not show on mcp page")
+	}
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("entering MCP page should load its own state, calls = %d", api.count("GetWorkspaceState"))
+	}
+	if !app.Exists("id:mcp-panel") || !app.Exists("id:mcp-refresh") || !app.Exists("id:mcp-panel-actions") {
+		t.Fatal("MCP top-level page header/action area missing")
+	}
+	switchTo("skills")
+	waitExists(t, app, "id:skills-page")
+	waitExists(t, app, "text:本地来源")
+	if app.Exists("id:mcp-page") {
+		t.Fatal("mcp page must unmount when returning to skills")
+	}
+	if api.count("GetWorkspaceState") != 3 {
+		t.Fatalf("re-entering Skills should reload its own state, calls = %d", api.count("GetWorkspaceState"))
+	}
+}
+
+func TestWS02WorkspaceToplevelPagesIsolated(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/tmp/a", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Label: "skills-only-source"},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/tmp/skills"}}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	api := newFakeAPI(state)
+	app, switchTo := startWorkspaceModes(t, api, "skills")
+	waitExists(t, app, "id:skills-page")
+	waitExists(t, app, "text:skills-only-source")
+	app.Type("id:skills-source-search", "zzz")
+	app.Advance(250 * time.Millisecond)
+	waitExists(t, app, "text:当前没有匹配的来源。")
+
+	switchTo("mcp")
+	waitExists(t, app, "id:mcp-page")
+	waitExists(t, app, "text:alpha")
+	if app.Exists("id:skills-page") || app.Exists("id:skills-source-search") {
+		t.Fatal("skills page local state must not survive into MCP page")
+	}
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	switchTo("skills")
+	waitExists(t, app, "id:skills-page")
+	waitExists(t, app, "text:skills-only-source")
+	if app.Exists("id:mcp-page") || app.Exists("id:mcp-create-dialog") {
+		t.Fatal("MCP dialog must be disposed on top-level page switch")
+	}
+	if api.count("GetWorkspaceState") != 3 {
+		t.Fatalf("each top-level page entry loads once, calls = %d, want 3", api.count("GetWorkspaceState"))
+	}
+}
+
+func TestWS04WorkspaceRefreshResetsPage(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/tmp/a", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Label: "本地来源"},
+	}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
+	api := newFakeAPI(state)
+	app, switchTo := startWorkspaceModes(t, api, "skills")
+	waitExists(t, app, "text:本地来源")
+	app.Type("id:skills-source-search", "zzz")
+	app.Advance(250 * time.Millisecond)
+	waitExists(t, app, "text:当前没有匹配的来源。")
+	app.Press("id:skills-refresh")
+	waitExists(t, app, "text:本地来源")
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("skills refresh should reload once, calls = %d", api.count("GetWorkspaceState"))
+	}
+	switchTo("mcp")
+	waitExists(t, app, "id:mcp-page")
+	waitExists(t, app, "id:mcp-card-edit-alpha")
+	updated := emptyState()
+	updated.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "beta", Transport: domain.TransportStdio, Command: strPtr("uvx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	api.setState(updated)
+	app.Press("id:mcp-refresh")
+	waitExists(t, app, "id:mcp-card-edit-beta")
+	if api.count("GetWorkspaceState") != 4 {
+		t.Fatalf("mcp refresh should reload once after MCP entry, calls = %d", api.count("GetWorkspaceState"))
+	}
+}
+
+func TestWS03WorkspaceLoadFailureRetry(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	api.onGetWorkspaceState = func(call int) (*domain.WorkspaceState, error) {
+		if call == 1 {
+			return nil, errString("读取配置失败：磁盘不可读")
+		}
+		return emptyState(), nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "text:读取配置失败：磁盘不可读")
+	app.Press("id:workspace-load-error-retry")
+	app.WaitUntil(3*time.Second, func() bool { return api.count("GetWorkspaceState") >= 2 })
+	t.Logf("after retry press calls=%d", api.count("GetWorkspaceState"))
+	app.Settle()
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("calls = %d", api.count("GetWorkspaceState"))
+	}
+	app.WaitUntil(3*time.Second, func() bool { return !app.Exists("text:读取配置失败：磁盘不可读") })
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func TestSKILLS04SkillPathCreateEditValidationAndDelete(t *testing.T) {
+	state := emptyState()
+	api := newFakeAPI(state)
+	presetCalls := 0
+	api.onGetSkillPathPresets = func() ([]domain.SkillPathPreset, error) {
+		presetCalls++
+		if presetCalls == 1 {
+			return nil, errString("读取预设失败。")
+		}
+		return []domain.SkillPathPreset{{Name: "Codex", Dir: "/home/.codex/skills"}}, nil
+	}
+	api.onSelectSkillPathDirectory = func(current *string) (*domain.WorkspaceSelection, error) {
+		return &domain.WorkspaceSelection{WorkspaceDir: "/picked/skills"}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skills-columns")
+	app.Press("id:skills-add-path")
+	waitExists(t, app, "id:skill-path-dialog")
+	waitExists(t, app, "text:读取预设失败。")
+	app.Press("id:skill-path-presets-error-retry")
+	waitExists(t, app, "id:skill-path-preset-Codex")
+	app.Press("id:skill-path-preset-Codex")
+	if got := app.Find("id:skill-path-name").Text; got != "Codex" {
+		t.Fatalf("preset name = %q", got)
+	}
+	if got := app.Find("id:skill-path-dir").Text; got != "/home/.codex/skills" {
+		t.Fatalf("preset dir = %q", got)
+	}
+	// Clear fields and submit empty: both validation errors appear at once.
+	app.Clear("id:skill-path-name")
+	app.Clear("id:skill-path-dir")
+	app.Press("id:skill-path-submit")
+	waitExists(t, app, "text:请填写条目名。")
+	waitExists(t, app, "text:请填写技能目录，或先选一个预设。")
+	if api.count("CreateSkillPath") != 0 {
+		t.Fatal("invalid submit must not call API")
+	}
+	// Typing clears the field error.
+	app.Type("id:skill-path-name", "mine")
+	waitGone(t, app, "text:请填写条目名。")
+	app.Press("id:skill-path-pick-dir")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:skill-path-dir").Text == "/picked/skills" })
+	if api.count("SelectSkillPathDirectory") != 1 {
+		t.Fatal("picker should be called once")
+	}
+	waitGone(t, app, "text:请填写技能目录，或先选一个预设。")
+	app.Press("id:skill-path-submit")
+	waitGone(t, app, "id:skill-path-dialog")
+	if api.count("CreateSkillPath") != 1 {
+		t.Fatalf("CreateSkillPath calls = %d", api.count("CreateSkillPath"))
+	}
+	args := api.args("CreateSkillPath")
+	if len(args) != 2 || args[0] != "mine" || args[1] != "/picked/skills" {
+		t.Fatalf("CreateSkillPath args = %#v", args)
+	}
+	// After create, reload returned same empty state, so card edit is done via path card with state update.
+	updated := emptyState()
+	updated.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "mine", Dir: "/picked/skills"}}
+	api.setState(updated)
+	app.Press("id:skills-refresh")
+	waitExists(t, app, "id:skill-path-card-edit-0")
+	app.Press("id:skill-path-card-edit-0")
+	waitExists(t, app, "id:skill-path-dialog")
+	if got := app.Find("id:skill-path-name").Text; got != "mine" {
+		t.Fatalf("edit name = %q", got)
+	}
+	// Delete from edit opens confirmation and closes edit, then confirm calls DeleteSkillPath.
+	app.Press("id:skill-path-delete")
+	waitGone(t, app, "id:skill-path-dialog")
+	waitExists(t, app, "id:skill-path-delete-dialog")
+	waitExists(t, app, "text:删除技能路径: mine")
+	if !app.Exists("text:删除只移除这条技能路径") {
+		// Description is one text node; check a stable substring through WaitUntil below.
+		app.WaitUntil(2*time.Second, func() bool {
+			for _, node := range app.Query("text:/删除只移除这条技能路径/") {
+				_ = node
+				return true
+			}
+			return false
+		})
+	}
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:skill-path-delete-dialog")
+	if api.count("DeleteSkillPath") != 1 || api.args("DeleteSkillPath")[0] != "mine" {
+		t.Fatalf("DeleteSkillPath args = %#v", api.args("DeleteSkillPath"))
+	}
+}
+
+func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	api.onDiscoverGitSkills = func(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{
+			DiscoveryID: "disc-1", Repo: repo, Ref: ref,
+			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+			Skills:         []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}, {Name: "beta", RelativePath: "nested/beta", Description: strPtr("Beta skill")}},
+			ExcludedSkills: []domain.DiscoveredSkill{{Name: "gamma", RelativePath: "gamma"}},
+		}, nil
+	}
+	api.onFilterDiscoveredSkills = func(id string, name, path []string) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{
+			DiscoveryID: id, Repo: "https://example.com/acme/skills.git",
+			IncludeNamePatterns: name, IncludePathPatterns: path,
+			Skills:         []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}},
+			ExcludedSkills: []domain.DiscoveredSkill{{Name: "beta", RelativePath: "nested/beta"}, {Name: "gamma", RelativePath: "gamma"}},
+		}, nil
+	}
+	api.onSelectLocalSkillSourceDirectory = func(current *string) (*domain.WorkspaceSelection, error) {
+		return &domain.WorkspaceSelection{WorkspaceDir: "/local/skills"}, nil
+	}
+	api.onDiscoverLocalSkills = func(path string) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{DiscoveryID: "local-1", Repo: path, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Skills: []domain.DiscoveredSkill{{Name: "local-skill", RelativePath: "local-skill"}}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
+	}
+	api.onSelectSkillBatchImportFile = func() (*domain.SkillBatchImportFile, error) {
+		return &domain.SkillBatchImportFile{Path: "/tmp/sources.json", Content: `[{"repo":"https://example.com/a.git","ref":"main"}]`}, nil
+	}
+	api.onImportBatchGitSkills = func(input domain.BatchGitSkillImportInput) (*domain.BatchGitSkillImportResult, error) {
+		return &domain.BatchGitSkillImportResult{
+			ImportedCount: 2, SucceededCount: 1, FailedCount: 1,
+			Items: []domain.BatchGitSkillImportItemResult{
+				{Repo: "https://example.com/a.git", Ref: strPtr("main"), ImportedCount: 2, SkillNames: []string{"alpha", "beta"}},
+				{Repo: "https://example.com/b.git", Ref: nil, Error: strPtr("仓库不可读")},
+			},
+		}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skills-columns")
+
+	app.Press("id:skills-add-source")
+	waitExists(t, app, "id:skill-import-dialog")
+	if !app.Find("id:skill-import-kind-git").Props.Pressed || app.Find("id:skill-import-kind-local").Props.Pressed {
+		t.Fatal("import source kind should start on git")
+	}
+	if app.Find("id:skill-import-kind-git").Style.Background == app.Find("id:skill-import-kind-local").Style.Background {
+		t.Fatal("import source kind choices need distinct selected styling")
+	}
+	app.Press("id:skill-import-scan")
+	waitExists(t, app, "text:缺少 git 仓库地址。")
+	app.Type("id:skill-import-repo", "https://example.com/acme/skills.git")
+	app.Press("id:skill-import-scan")
+	waitExists(t, app, "text:将导入 2 个 skills · 排除 1 项")
+	if app.Exists("id:discovery-included-list") == false || app.Exists("id:discovery-excluded-list") == false {
+		t.Fatal("discovery preview columns missing")
+	}
+	app.Type("id:skill-import-name-patterns", "alpha*")
+	app.Advance(300 * time.Millisecond)
+	waitExists(t, app, "text:将导入 1 个 skills · 匹配 1 项 · 排除 2 项")
+	if api.count("FilterDiscoveredSkills") != 1 {
+		t.Fatalf("Filter calls = %d", api.count("FilterDiscoveredSkills"))
+	}
+	app.Press("id:skill-import-submit")
+	waitGone(t, app, "id:skill-import-dialog")
+	if api.count("ImportDiscoveredSkills") != 1 {
+		t.Fatalf("ImportDiscoveredSkills calls = %d", api.count("ImportDiscoveredSkills"))
+	}
+	args := api.args("ImportDiscoveredSkills")
+	if len(args) != 4 || args[0] != "disc-1" {
+		t.Fatalf("import args = %#v", args)
+	}
+
+	// Batch git mode: pick file fills content, submit keeps dialog open with results.
+	app.Press("id:skills-add-source")
+	waitExists(t, app, "id:skill-import-dialog")
+	app.Press("id:skill-import-kind-batch")
+	waitExists(t, app, "id:skill-import-batch-json")
+	app.Press("id:skill-import-batch-pick")
+	waitExists(t, app, "text:sources.json")
+	app.Press("id:skill-import-submit")
+	waitExists(t, app, "id:batch-import-results")
+	waitExists(t, app, "text:1 个失败")
+	if !app.Exists("text:成功 1 个来源，导入 2 个 skills。") {
+		t.Fatal("batch summary missing")
+	}
+	if !app.Exists("text:仓库不可读") || !app.Exists("text:alpha, beta") {
+		t.Fatal("batch item details missing")
+	}
+	if app.Exists("id:skill-import-dialog") == false {
+		t.Fatal("batch success must keep dialog open")
+	}
+	app.Press("id:skill-import-close")
+	waitGone(t, app, "id:skill-import-dialog")
+	// Reopen preserves last source kind (batch-git) and reset other state.
+	app.Press("id:skills-add-source")
+	waitExists(t, app, "id:skill-import-dialog")
+	if app.Exists("id:skill-import-batch-json") == false {
+		t.Fatal("last source kind should be preserved")
+	}
+	app.Press("id:skill-import-kind-local")
+	waitExists(t, app, "id:skill-import-local-pick")
+	app.Press("id:skill-import-kind-git")
+	waitExists(t, app, "id:skill-import-repo")
+	if got := app.Find("id:skill-import-ref").Text; got != "main" {
+		t.Fatalf("ref after switching to git = %q", got)
+	}
+	app.Press("id:skill-import-kind-local")
+	app.Press("id:skill-import-local-pick")
+	waitExists(t, app, "text:将导入 1 个 skills")
+	app.Press("id:skill-import-submit")
+	waitGone(t, app, "id:skill-import-dialog")
+	if api.count("ImportDiscoveredSkills") != 2 {
+		t.Fatalf("local import should call import again: %d", api.count("ImportDiscoveredSkills"))
+	}
+}
+
+func TestSKILLS09SourceEditDeleteAndExport(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{
+			Type: "git", ID: "git-1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("dev"),
+			Description: strPtr("官方技能库"), Label: "https://github.com/acme/skills.git · dev",
+			IncludeNamePatterns: []string{"alpha*"}, IncludePathPatterns: []string{"docs/*"},
+			LastFetchedAt: int64Ptr(1700000000000), AssociatedPathCount: intPtr(1),
+		},
+		{Type: "local", ID: "local-1", RootPath: "/local/skills", Label: "/local/skills", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(0)},
+		{Type: "git", ID: "git-2", Repo: "https://github.com/acme/other.git", Ref: nil, Label: "https://github.com/acme/other.git · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	api := newFakeAPI(state)
+	api.onDiscoverGitSkills = func(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{DiscoveryID: "d-edit", Repo: repo, Ref: ref, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Skills: []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
+	}
+	api.onFilterDiscoveredSkills = func(id string, name, path []string) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{DiscoveryID: id, Repo: "https://github.com/acme/skills.git", IncludeNamePatterns: name, IncludePathPatterns: path, Skills: []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
+	}
+	deleteCalls := 0
+	api.onDeleteSkillSource = func(id string) (*domain.WorkspaceState, error) {
+		deleteCalls++
+		if deleteCalls == 1 {
+			return nil, errString("磁盘写失败")
+		}
+		return state, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:source-card-0")
+	if !app.Exists("text:官方技能库") || !app.Exists("text:分支：dev") {
+		t.Fatal("source card title/meta missing")
+	}
+	waitExists(t, app, "text:匹配全部")
+	if !app.Exists("id:source-manage-1") {
+		t.Fatal("manage links card missing")
+	}
+	// AssociatedPathCount 0 disables manage.
+	if app.Enabled("id:source-manage-1") {
+		t.Fatal("manage links should be disabled when count is 0")
+	}
+	// Export scope is visible git sources after search.
+	app.Press("id:skills-export-json")
+	waitExists(t, app, "id:source-export-dialog")
+	jsonText := app.Find("id:source-export-json").Text
+	if !containsAll(jsonText, `"repo": "https://github.com/acme/skills.git"`, `"ref": "dev"`, `"description": "官方技能库"`, `"include_name_patterns"`) {
+		t.Fatalf("export json = %s", jsonText)
+	}
+	if containsAll(jsonText, "/local/skills") {
+		t.Fatalf("local source must not be in export: %s", jsonText)
+	}
+	if !containsAll(jsonText, "other.git") {
+		t.Fatalf("other git source should be in export: %s", jsonText)
+	}
+	app.Press("id:source-export-copy")
+	waitExists(t, app, "text:已复制")
+	if app.Clipboard != jsonText || !app.ClipboardSensitive {
+		t.Fatalf("clipboard=%q sensitive=%v", app.Clipboard, app.ClipboardSensitive)
+	}
+	app.Advance(1500 * time.Millisecond)
+	waitExists(t, app, "id:source-export-copy >> text:复制 JSON")
+	app.Press("id:source-export-close")
+	waitGone(t, app, "id:source-export-dialog")
+
+	// Search "other" narrows export to git-2.
+	app.Type("id:skills-source-search", "other")
+	app.Advance(250 * time.Millisecond)
+	waitGone(t, app, "text:官方技能库")
+	app.Press("id:skills-export-json")
+	waitExists(t, app, "id:source-export-dialog")
+	filtered := app.Find("id:source-export-json").Text
+	if !containsAll(filtered, "other.git", `"ref": "main"`) || containsAll(filtered, "skills.git") {
+		t.Fatalf("filtered export = %s", filtered)
+	}
+	app.Press("id:source-export-close")
+	waitGone(t, app, "id:source-export-dialog")
+	app.Clear("id:skills-source-search")
+	app.Advance(250 * time.Millisecond)
+	waitExists(t, app, "text:官方技能库")
+
+	// Open source edit: auto preview runs discover+filter.
+	app.Press("id:source-card-edit-0")
+	waitExists(t, app, "id:source-edit-dialog")
+	waitExists(t, app, "text:将导入 1 个 skills · 匹配 2 项")
+	if api.count("DiscoverGitSkills") != 1 || api.count("FilterDiscoveredSkills") != 1 {
+		t.Fatalf("auto preview calls discover=%d filter=%d", api.count("DiscoverGitSkills"), api.count("FilterDiscoveredSkills"))
+	}
+	if got := app.Find("id:source-edit-ref").Text; got != "dev" {
+		t.Fatalf("source edit ref = %q", got)
+	}
+	app.Press("id:source-edit-delete")
+	waitGone(t, app, "id:source-edit-dialog")
+	waitExists(t, app, "id:source-delete-dialog")
+	waitExists(t, app, "text:删除来源: https://github.com/acme/skills.git · dev")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/删除后会移除技能路径中指向该来源的软链接/")
+	})
+	app.Press("id:dialog-confirm")
+	waitExists(t, app, "text:磁盘写失败")
+	if !app.Exists("id:source-delete-dialog") {
+		t.Fatal("delete failure must keep dialog open")
+	}
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:source-delete-dialog")
+	if api.count("DeleteSkillSource") != 2 || api.args("DeleteSkillSource")[0] != "git-1" {
+		t.Fatalf("DeleteSkillSource args = %#v", api.args("DeleteSkillSource"))
+	}
+}
+
+func containsAll(text string, parts ...string) bool {
+	for _, part := range parts {
+		if !containsString(text, part) {
+			return false
+		}
+	}
+	return true
+}
+
+func containsString(text, part string) bool {
+	for i := 0; i+len(part) <= len(text); i++ {
+		if text[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSKILLS11SkillPathManageApplyConflictAndRemoval(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Inspection.SkillPaths = []domain.SkillPathInspection{{Name: "codex", DirExists: true, DirState: domain.SkillPathDirReady, DirStateDetail: "目录存在。"}}
+	api := newFakeAPI(state)
+	api.onGetOverview = func() ([]domain.SkillPathOverview, error) {
+		return []domain.SkillPathOverview{{Name: "codex", Dir: "/codex/skills", InstalledCount: 1, PendingCleanupCount: 1, ExternalCount: 2}}, nil
+	}
+	contentCalls := 0
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		contentCalls++
+		baseLinks := []domain.SkillLinkAssociation{
+			{SkillName: "alpha", DestinationPath: "/codex/skills/alpha", SourcePath: "/sources/s1/alpha", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateLinked},
+			{SkillName: "old", DestinationPath: "/codex/skills/old", SourcePath: "/sources/s1/old", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateExcluded},
+			{SkillName: "gone", DestinationPath: "/codex/skills/gone", SourcePath: "/sources/s1/gone", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateSourceMissed},
+			{SkillName: "extra", DestinationPath: "/codex/skills/extra", SourcePath: "/elsewhere/extra", MatchedSourceIDs: []string{}, State: domain.LinkStateUnmanaged},
+		}
+		if contentCalls > 1 {
+			baseLinks = []domain.SkillLinkAssociation{
+				{SkillName: "alpha", DestinationPath: "/codex/skills/alpha", SourcePath: "/sources/s1/alpha", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateLinked},
+				{SkillName: "beta", DestinationPath: "/codex/skills/beta", SourcePath: "/sources/s1/beta", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateLinked},
+			}
+		}
+		return &domain.SkillPathContent{
+			Name: pathName, Dir: "/codex/skills", DirExists: true,
+			Links: baseLinks,
+			ExternalSkills: []domain.ExternalSkillView{
+				{Name: "external-one", Path: "/codex/skills/external-one", Description: strPtr("外部说明")},
+			},
+		}, nil
+	}
+	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
+		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
+			{Name: "alpha", RelativePath: "alpha", Matched: true},
+			{Name: "beta", RelativePath: "beta", Matched: true, Description: strPtr("Beta desc")},
+			{Name: "old", RelativePath: "old", Matched: false},
+		}}, nil
+	}
+	previewCalls := 0
+	api.onPreviewSkillPathChanges = func(input domain.SkillPathChangeInput) (*domain.SkillPathChangePreview, error) {
+		previewCalls++
+		return &domain.SkillPathChangePreview{Sources: []domain.SkillPathChangeSource{
+			{SourceID: "s1", Conflicts: []domain.SourceSyncConflict{{SkillName: "beta", PathID: "codex", ExistingKind: "目录", Detail: "落点已有同名目录"}}},
+		}}, nil
+	}
+	api.onApplySkillPathChanges = func(input domain.SkillPathChangeInput, overwrite []string) ([]domain.SkillDistributionReceipt, error) {
+		return []domain.SkillDistributionReceipt{{
+			PathID: "codex", SourceID: "s1", Status: domain.SkillDistributionApplied,
+			Removed: []domain.SkillSyncItem{{SkillName: "gone"}},
+			Applied: []domain.SkillSyncItem{{SkillName: "beta"}},
+		}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-manage-0")
+	installed := app.Find("id:skill-path-installed-codex")
+	if installed.Props.Label != "已装 1 个技能" || len(installed.Children) != 1 || installed.Children[0].Text != "1" {
+		t.Fatalf("installed count must render count-only with accessible label: label=%q children=%d", installed.Props.Label, len(installed.Children))
+	}
+	external := app.Find("id:skill-path-external-codex")
+	if external.Props.Label != "外部/非受管 2 个技能" || len(external.Children) != 1 || external.Children[0].Text != "2" {
+		t.Fatalf("external count must render count-only with accessible label: label=%q children=%d", external.Props.Label, len(external.Children))
+	}
+	installedFrame := installed.WindowFrame()
+	externalFrame := external.WindowFrame()
+	if externalFrame.Origin.Y-installedFrame.Origin.Y < -0.5 || externalFrame.Origin.Y-installedFrame.Origin.Y > 0.5 {
+		t.Fatalf("external count must share the title row next to installed count: installed=%+v external=%+v", installedFrame, externalFrame)
+	}
+	if externalFrame.Origin.X < installedFrame.Origin.X+installedFrame.Size.Width-0.5 {
+		t.Fatalf("external count must sit to the right of installed count: installed=%+v external=%+v", installedFrame, externalFrame)
+	}
+	if cleanup := app.Find("text:待清理 1").WindowFrame(); cleanup.Origin.Y-externalFrame.Origin.Y < -2 || cleanup.Origin.Y-externalFrame.Origin.Y > 2 {
+		t.Fatalf("pending-cleanup badge must share the title row: external=%+v cleanup=%+v", externalFrame, cleanup)
+	}
+	if app.Exists("text:已装 1 个技能") || app.Exists("text:外部/非受管 2") || !app.Exists("text:待清理 1") {
+		t.Fatal("path card summary missing or count labels leaked")
+	}
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-dialog")
+	waitExists(t, app, "text:管理技能: codex")
+	waitExists(t, app, "id:skill-manage-section-header-s1")
+	waitExists(t, app, "text:已关联 3 项")
+	// Expand -> auto load skills.
+	app.Press("id:skill-manage-section-header-s1")
+	waitExists(t, app, "text:全选当前已匹配技能")
+	// 展开区内容与区块标题文字左缘对齐，而不是贴在卡片左缘。
+	assertAlignedX(t, "skill manage section body",
+		app.Find("id:skill-manage-select-matched-s1"),
+		app.Find("id:skill-manage-section-title-s1"))
+	if api.count("GetSyncSkillOptions") != 1 {
+		t.Fatalf("GetSyncSkillOptions calls = %d", api.count("GetSyncSkillOptions"))
+	}
+	waitExists(t, app, "id:skill-manage-unmanaged-section")
+	waitExists(t, app, "id:skill-manage-external-section")
+	// Search auto filters; matched beta row visible.
+	app.Type("id:skill-manage-search", "beta")
+	waitExists(t, app, "text:Beta desc")
+	app.Clear("id:skill-manage-search")
+	waitExists(t, app, "id:skill-manage-skill-s1-alpha")
+	// Toggle beta checked (alpha is checked by default).
+	app.Press("id:skill-manage-skill-s1-beta")
+	waitExists(t, app, "text:1 个来源有未应用改动")
+	if !app.Enabled("id:skill-manage-apply") {
+		t.Fatal("apply should be enabled with dirty section")
+	}
+	app.Press("id:skill-manage-apply")
+	waitExists(t, app, "id:skill-manage-conflict-dialog")
+	waitExists(t, app, "text:覆盖已有内容")
+	waitExists(t, app, "text:落点已有同名目录")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:skill-manage-conflict-dialog")
+	waitExists(t, app, "text:已关联 2 项")
+	if api.count("PreviewSkillPathChanges") != 1 || api.count("ApplySkillPathChanges") != 1 {
+		t.Fatalf("preview=%d apply=%d", api.count("PreviewSkillPathChanges"), api.count("ApplySkillPathChanges"))
+	}
+	applyArgs := api.args("ApplySkillPathChanges")
+	if len(applyArgs) != 2 {
+		t.Fatalf("apply args = %#v", applyArgs)
+	}
+	overwrite, ok := applyArgs[1].([]string)
+	if !ok || len(overwrite) != 1 || overwrite[0] != "s1" {
+		t.Fatalf("overwrite ids = %#v", applyArgs[1])
+	}
+	input, ok := applyArgs[0].(domain.SkillPathChangeInput)
+	if !ok || len(input.Sources) != 1 || len(input.Sources[0].RelativePaths) != 2 {
+		t.Fatalf("apply input = %#v", applyArgs[0])
+	}
+	// Dialog stays open after successful apply.
+	if !app.Exists("id:skill-manage-dialog") {
+		t.Fatal("manage dialog should stay open after apply")
+	}
+	// Close and reopen to test external double-confirm removal.
+	app.Press("id:skill-manage-close")
+	waitGone(t, app, "id:skill-manage-dialog")
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-external-section")
+	app.Press("id:skill-manage-external-remove-external-one")
+	waitExists(t, app, "text:删除外部技能 external-one")
+	app.Press("id:dialog-confirm")
+	waitExists(t, app, "text:再次确认删除外部技能 external-one")
+	waitExists(t, app, "text:确认删除目录")
+	if api.count("RemoveSkillPathEntry") != 0 {
+		t.Fatal("first external confirmation must not call backend")
+	}
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:skill-manage-remove-dialog")
+	if api.count("RemoveSkillPathEntry") != 1 {
+		t.Fatalf("RemoveSkillPathEntry calls = %d", api.count("RemoveSkillPathEntry"))
+	}
+	args := api.args("RemoveSkillPathEntry")
+	if len(args) != 3 || args[0] != "codex" || args[1] != "external-one" || args[2] != domain.SkillPathEntryExternalSkill {
+		t.Fatalf("remove args = %#v", args)
+	}
+}
+
+func TestWS06WS07ConfigProblemsPlacementAndDeleteBranches(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "dup", RootPath: "/sources/dup", Label: "重复来源", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	state.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "dup", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	state.Document.Validation = domain.ValidationReport{Valid: false, Problems: []domain.ConfigProblem{
+		{Kind: "", ID: "", Message: "YAML 解析失败"},
+		{Kind: domain.ConfigEntrySkillSource, ID: "dup", Message: "skill source id 重复：dup"},
+		{Kind: domain.ConfigEntrySkillSource, ID: "weird", Message: "未知 skill source type：weird"},
+		{Kind: domain.ConfigEntrySkillSource, ID: "", Message: "发现空的 skill source id。"},
+		{Kind: domain.ConfigEntrySkillPath, ID: "broken", Message: "技能路径 broken 解析不了"},
+		{Kind: domain.ConfigEntryMcp, ID: "dup", Message: "mcp name 重复：dup"},
+		{Kind: domain.ConfigEntryMcpPath, ID: "bad", Message: "MCP 路径 bad config_path 不能为空。"},
+	}, Warnings: []string{}}
+	api := newFakeAPI(state)
+	app, switchTo := startWorkspaceModes(t, api, "skills")
+	waitExists(t, app, "id:skills-columns")
+	if !app.Exists("text:YAML 解析失败") || !app.Exists("text:skill source id 重复：dup") {
+		t.Fatal("skill problems/document problems missing")
+	}
+	// No delete for unnamed problem; named source problem has delete.
+	if app.Exists("label:删除问题条目：") {
+		t.Fatal("unnamed problem must not be deletable")
+	}
+	// Document-level problem card has no delete.
+	if app.Exists("id:skills-columns >> label:删除问题条目：") {
+		// fallback check below
+	}
+	app.Press("label:删除问题条目：dup")
+	waitExists(t, app, "id:source-delete-dialog")
+	waitExists(t, app, "text:删除来源: dup")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/这个名字下的来源登记不止一条/")
+	})
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:source-delete-dialog")
+	if api.count("DeleteSkillSource") != 0 {
+		t.Fatal("cancel must not delete")
+	}
+	// Unresolvable source problem: registration-only branch.
+	app.Press("label:删除问题条目：weird")
+	waitExists(t, app, "id:source-delete-dialog")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/这条来源解析不了，删除只移除登记：不会移除任何软链接，也不会删除来源目录里的任何内容。/")
+	})
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:source-delete-dialog")
+	// MCP path problem delete: blocked branch, no cleanup preview, cleanup=false.
+	switchTo("mcp")
+	waitExists(t, app, "id:mcp-page")
+	waitExists(t, app, "text:mcp name 重复：dup")
+	app.Press("label:删除问题条目：bad")
+	waitExists(t, app, "id:mcp-path-delete-dialog")
+	waitExists(t, app, "text:删除 MCP 路径: bad")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/这条路径解析不了，无法确定该清理哪个配置文件（MCP 路径 bad config_path 不能为空。）删除只移除登记，不会改动任何配置文件。/")
+	})
+	if api.count("PreviewMcpPathCleanup") != 0 {
+		t.Fatal("blocked path must not preview cleanup")
+	}
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-path-delete-dialog")
+	args := api.args("DeleteMcpPath")
+	if len(args) != 2 || args[0] != "bad" || args[1] != false {
+		t.Fatalf("DeleteMcpPath args = %#v", args)
+	}
+	// MCP duplicate problem delete shows duplicate prefix and calls DeleteWorkspaceMCP.
+	app.Press("label:删除问题条目：dup")
+	waitExists(t, app, "id:mcp-delete-dialog")
+	waitExists(t, app, "text:删除 MCP 服务: dup")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/这个名字下的登记不止一条，删除时全部移除。删除后会一并移除各 MCP 路径配置文件里该 MCP 服务的条目。/")
+	})
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-delete-dialog")
+	if api.count("DeleteWorkspaceMCP") != 1 || api.args("DeleteWorkspaceMCP")[0] != "dup" {
+		t.Fatalf("DeleteWorkspaceMCP args = %#v", api.args("DeleteWorkspaceMCP"))
+	}
+	// Skill path problem delete confirmation exact description.
+	switchTo("skills")
+	waitExists(t, app, "id:skills-page")
+	waitExists(t, app, "text:技能路径 broken 解析不了")
+	app.Press("label:删除问题条目：broken")
+	waitExists(t, app, "id:skill-path-delete-dialog")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/删除只移除这条技能路径，不会移除任何 skills：已写入的目录链接与目录里的内容都原样保留。想清掉某条链接，先在「管理技能」里单独移除。/")
+	})
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:skill-path-delete-dialog")
+	if api.count("DeleteSkillPath") != 1 || api.args("DeleteSkillPath")[0] != "broken" {
+		t.Fatalf("DeleteSkillPath args = %#v", api.args("DeleteSkillPath"))
+	}
+}
+
+func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-panel")
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	if !app.Find("id:mcp-transport-stdio").Props.Pressed || app.Find("id:mcp-transport-http").Props.Pressed {
+		t.Fatal("transport choice should start on stdio")
+	}
+	stdioBg := app.Find("id:mcp-transport-stdio").Style.Background
+	httpBg := app.Find("id:mcp-transport-http").Style.Background
+	if stdioBg == 0 || stdioBg == httpBg {
+		t.Fatalf("transport choices need distinct selected styling: stdio=%v http=%v", stdioBg, httpBg)
+	}
+	app.Press("id:mcp-transport-http")
+	waitExists(t, app, "id:mcp-url")
+	if !app.Find("id:mcp-transport-http").Props.Pressed || app.Find("id:mcp-transport-stdio").Props.Pressed {
+		t.Fatal("transport choice should move to http")
+	}
+	app.Press("id:mcp-transport-stdio")
+	waitExists(t, app, "id:mcp-command")
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "text:请填写 MCP 名称。")
+	waitExists(t, app, "text:stdio 模式需要填写 command。")
+	if api.count("CreateWorkspaceMCP") != 0 {
+		t.Fatal("invalid create must not call API")
+	}
+	app.Type("id:mcp-name", "my-server")
+	waitGone(t, app, "text:请填写 MCP 名称。")
+	app.Type("id:mcp-command", "npx")
+	waitGone(t, app, "text:stdio 模式需要填写 command。")
+	app.Type("id:mcp-timeout", "1.5")
+	app.Type("id:mcp-env", "BAD")
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "text:timeout 需要是大于等于 0 的数字。")
+	waitExists(t, app, "text:Env 第「BAD」行缺少 “=”，每行需要写成 KEY=VALUE。")
+	app.Clear("id:mcp-timeout")
+	app.Type("id:mcp-timeout", "2500")
+	app.Clear("id:mcp-env")
+	app.Type("id:mcp-env", "KEY=value")
+	app.Type("id:mcp-args", "-y\nserver")
+	app.Press("id:mcp-submit")
+	waitGone(t, app, "id:mcp-create-dialog")
+	if api.count("CreateWorkspaceMCP") != 1 {
+		t.Fatalf("CreateWorkspaceMCP calls = %d", api.count("CreateWorkspaceMCP"))
+	}
+	payload, ok := api.args("CreateWorkspaceMCP")[0].(mcpPayload)
+	if !ok || payload.Name != "my-server" || payload.Transport != domain.TransportStdio || payload.Command == nil || *payload.Command != "npx" {
+		t.Fatalf("create payload = %#v", payload)
+	}
+	if payload.Timeout == nil || *payload.Timeout != 2500 || payload.Env["KEY"] != "value" || len(payload.Args) != 2 {
+		t.Fatalf("create payload fields = %#v", payload)
+	}
+
+	// Edit an installed server: rename confirmation runs once.
+	state := emptyState()
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportHTTP, URL: strPtr("https://example.com/mcp"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true}, {Name: "p2", ConfigPath: "/tmp/p2.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	state.Inspection.Mcps = []domain.McpInspection{{Name: "alpha", Paths: []domain.McpPathStateInspection{{PathID: "p1", State: domain.PathStatePresent, Detail: "存在"}, {PathID: "p2", State: domain.PathStatePresent, Detail: "存在"}}}}
+	api.setState(state)
+	app.Press("id:mcp-refresh")
+	waitExists(t, app, "id:mcp-card-edit-alpha")
+	app.Press("id:mcp-card-edit-alpha")
+	waitExists(t, app, "id:mcp-create-dialog")
+	waitExists(t, app, "text:编辑 MCP 服务")
+	if app.Exists("text:删除 MCP 服务") == false {
+		t.Fatal("delete button missing in edit dialog")
+	}
+	app.Clear("id:mcp-name")
+	app.Type("id:mcp-name", "bad name")
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "text:MCP 名称只能包含字母、数字、- 和 _。")
+	app.Clear("id:mcp-name")
+	app.Type("id:mcp-name", "beta")
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "id:mcp-rename-confirm-dialog")
+	waitExists(t, app, "text:重命名并同步: alpha → beta")
+	waitExists(t, app, "text:该 MCP 服务已安装到 2 条 MCP 路径，重命名后需要同步更新这些路径的配置。")
+	waitExists(t, app, "text:同步 2 条路径")
+	if api.count("UpdateWorkspaceMCP") != 0 {
+		t.Fatal("rename must wait for confirmation")
+	}
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:mcp-rename-confirm-dialog")
+	if app.Exists("id:mcp-create-dialog") == false {
+		t.Fatal("cancelling rename should keep edit dialog")
+	}
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "id:mcp-rename-confirm-dialog")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-rename-confirm-dialog")
+	waitGone(t, app, "id:mcp-create-dialog")
+	if api.count("UpdateWorkspaceMCP") != 1 {
+		t.Fatalf("UpdateWorkspaceMCP calls = %d", api.count("UpdateWorkspaceMCP"))
+	}
+	updateArgs := api.args("UpdateWorkspaceMCP")
+	if updateArgs[0] != "alpha" {
+		t.Fatalf("update original = %#v", updateArgs[0])
+	}
+	// Rename failure keeps confirmation open with fallback error.
+	app.Press("id:mcp-card-edit-alpha")
+	waitExists(t, app, "id:mcp-create-dialog")
+	app.Clear("id:mcp-name")
+	app.Type("id:mcp-name", "gamma")
+	api.onUpdateWorkspaceMCP = func(original string, payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error) {
+		return nil, errString("磁盘忙")
+	}
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "id:mcp-rename-confirm-dialog")
+	app.Press("id:dialog-confirm")
+	waitExists(t, app, "text:磁盘忙")
+	if !app.Exists("id:mcp-rename-confirm-dialog") {
+		t.Fatal("rename failure must keep confirmation open")
+	}
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:mcp-rename-confirm-dialog")
+	// Unchanged name saves directly without confirmation.
+	api.onUpdateWorkspaceMCP = nil
+	app.Clear("id:mcp-name")
+	app.Type("id:mcp-name", "alpha")
+	app.Press("id:mcp-submit")
+	waitGone(t, app, "id:mcp-create-dialog")
+	if app.Exists("id:mcp-rename-confirm-dialog") {
+		t.Fatal("unchanged name must not ask rename confirmation")
+	}
+	// Delete from edit: edit closes first, duplicate false base description.
+	app.Press("id:mcp-card-edit-alpha")
+	waitExists(t, app, "id:mcp-create-dialog")
+	deleteAttempts := 0
+	api.onDeleteWorkspaceMCP = func(name string) (*domain.WorkspaceMcpMutationResult, error) {
+		deleteAttempts++
+		if deleteAttempts == 1 {
+			return nil, errString("删除失败原因")
+		}
+		return &domain.WorkspaceMcpMutationResult{ServerName: name}, nil
+	}
+	app.Press("id:mcp-delete-from-edit")
+	waitGone(t, app, "id:mcp-create-dialog")
+	waitExists(t, app, "id:mcp-delete-dialog")
+	waitExists(t, app, "text:删除 MCP 服务: alpha")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/删除后会一并移除各 MCP 路径配置文件里该 MCP 服务的条目。/")
+	})
+	app.Press("id:dialog-confirm")
+	waitExists(t, app, "text:删除失败原因")
+	if !app.Exists("id:mcp-delete-dialog") {
+		t.Fatal("delete failure must keep confirm open")
+	}
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-delete-dialog")
+	if api.count("DeleteWorkspaceMCP") != 2 || api.args("DeleteWorkspaceMCP")[0] != "alpha" {
+		t.Fatalf("DeleteWorkspaceMCP args = %#v", api.args("DeleteWorkspaceMCP"))
+	}
+}
+
+func TestMCP05MCPPathCreateFormatsComposerAndDelete(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	presetCalls := 0
+	api.onGetMcpPathPresets = func() ([]domain.McpPathPreset, error) {
+		presetCalls++
+		if presetCalls == 1 {
+			return nil, errString("预设坏了")
+		}
+		return []domain.McpPathPreset{
+			{Name: "Codex", ConfigPath: "/home/.codex/config.toml", ConfigPrefix: "mcp_servers", ConfigType: "common"},
+			{Name: "DSH", ConfigPath: "/home/.dsh/cordis.yml", ConfigPrefix: "", ConfigType: "dsh"},
+		}, nil
+	}
+	formatCalls := 0
+	api.onGetMcpFormatInfos = func() ([]domain.McpFormatInfo, error) {
+		formatCalls++
+		if formatCalls == 1 {
+			return nil, errString("格式坏了")
+		}
+		return []domain.McpFormatInfo{
+			{ConfigType: "common", Description: "通用格式说明", FormatExamples: []domain.McpFormatExample{{Label: "示例", Body: "mcp_servers: {}"}}, PrefixRequired: true},
+			{ConfigType: "dsh", Description: "DSH 格式说明", PrefixRequired: false},
+		}, nil
+	}
+	api.onSelectMcpPathConfigFile = func(current *string) (*domain.WorkspaceSelection, error) {
+		return &domain.WorkspaceSelection{WorkspaceDir: "/picked/config.json"}, nil
+	}
+	api.onGetProjectPresets = func(dir string) ([]domain.ProjectPathPreset, error) {
+		return []domain.ProjectPathPreset{{AgentKey: "claude", Label: "Claude Code", SuggestedName: "app · Claude Code", SkillDir: "/app/.claude/skills", McpConfigPath: "/app/.mcp.json", McpConfigPrefix: "mcpServers", McpConfigType: "common"}}, nil
+	}
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-panel")
+	app.Press("id:mcp-path-create-open")
+	waitExists(t, app, "id:mcp-path-dialog")
+	waitExists(t, app, "text:预设坏了")
+	waitExists(t, app, "text:格式坏了")
+	app.Press("id:mcp-path-presets-error-retry")
+	waitExists(t, app, "id:mcp-path-preset-Codex")
+	app.Press("id:mcp-path-formats-error-retry")
+	waitExists(t, app, "id:mcp-path-format-common")
+	app.Press("id:mcp-path-submit")
+	waitExists(t, app, "text:请填写条目名。")
+	waitExists(t, app, "text:请填写 MCP 配置文件路径，或先选一个预设。")
+	waitExists(t, app, "text:请选择 MCP 配置格式。")
+	if app.Exists("text:请填写 configPrefix。") {
+		t.Fatal("prefix should not be required before choosing a format")
+	}
+	// 格式选择区独立成面板；未选中的选项无 Pressed 状态。
+	if app.Find("id:mcp-path-format-common").Props.Pressed {
+		t.Fatal("format option should start unselected")
+	}
+	app.Press("id:mcp-path-format-common")
+	waitGone(t, app, "text:请选择 MCP 配置格式。")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-prefix").Text == "mcp_servers" })
+	selected := app.Find("id:mcp-path-format-common")
+	unselected := app.Find("id:mcp-path-format-dsh")
+	if !selected.Props.Pressed || unselected.Props.Pressed {
+		t.Fatalf("format selection state not reflected: common=%v dsh=%v", selected.Props.Pressed, unselected.Props.Pressed)
+	}
+	if selected.Style.Background == 0 || selected.Style.Background == unselected.Style.Background {
+		t.Fatalf("selected and unselected format options must be visually distinct: selected=%v unselected=%v",
+			selected.Style.Background, unselected.Style.Background)
+	}
+	formatPanel := app.Find("id:mcp-path-format-panel")
+	if formatPanel == nil || formatPanel.Style.BorderWidth == 0 {
+		t.Fatal("config format section must be a bordered panel")
+	}
+	panelFrame := formatPanel.WindowFrame()
+	for _, id := range []string{"mcp-path-format-common", "mcp-path-format-example-code-0"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.X < panelFrame.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > panelFrame.Origin.X+panelFrame.Size.Width+0.5 {
+			t.Fatalf("%s overflows format panel: child=%+v panel=%+v", id, frame, panelFrame)
+		}
+	}
+	exampleCode := app.Find("id:mcp-path-format-example-code-0")
+	if exampleCode.Style.Background == formatPanel.Style.Background || exampleCode.Style.BorderWidth == 0 {
+		t.Fatalf("format example needs its own code surface: code=%+v panel=%+v", exampleCode.Style, formatPanel.Style)
+	}
+	if app.Exists("text:通用格式说明") == false || app.Exists("text:mcp_servers: {}") == false {
+		t.Fatal("format description/examples missing")
+	}
+	app.Clear("id:mcp-path-prefix")
+	app.Press("id:mcp-path-submit")
+	waitExists(t, app, "text:请填写 configPrefix。")
+	// Format switch auto-fills representative prefix only when empty or belonging to another format.
+	app.Press("id:mcp-path-format-dsh")
+	if got := app.Find("id:mcp-path-prefix").Text; got != "" {
+		t.Fatalf("dsh representative prefix = %q", got)
+	}
+	app.Press("id:mcp-path-format-common")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-prefix").Text == "mcp_servers" })
+	waitGone(t, app, "text:请填写 configPrefix。")
+	app.Clear("id:mcp-path-prefix")
+	app.Type("id:mcp-path-prefix", "custom_prefix")
+	app.Press("id:mcp-path-format-dsh")
+	app.Press("id:mcp-path-format-common")
+	if got := app.Find("id:mcp-path-prefix").Text; got != "custom_prefix" {
+		t.Fatalf("custom prefix must not be overwritten: %q", got)
+	}
+	// Project composer fills unique name, config path/type/prefix.
+	app.Type("id:mcp-path-project-root", "/code/app")
+	app.Submit("id:mcp-path-project-root")
+	waitExists(t, app, "id:mcp-path-project-agent-claude")
+	app.Press("id:mcp-path-project-agent-claude")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/app/.mcp.json" })
+	if got := app.Find("id:mcp-path-name").Text; got != "app · Claude Code" {
+		t.Fatalf("project name = %q", got)
+	}
+	if got := app.Find("id:mcp-path-prefix").Text; got != "mcpServers" {
+		t.Fatalf("project prefix = %q", got)
+	}
+	// Picker updates config path; submit valid create.
+	app.Clear("id:mcp-path-name")
+	app.Type("id:mcp-path-name", "mine")
+	app.Press("id:mcp-path-pick-config")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/picked/config.json" })
+	app.Press("id:mcp-path-format-common")
+	app.Press("id:mcp-path-submit")
+	waitGone(t, app, "id:mcp-path-dialog")
+	if api.count("CreateMcpPath") != 1 {
+		t.Fatalf("CreateMcpPath calls = %d", api.count("CreateMcpPath"))
+	}
+	args := api.args("CreateMcpPath")
+	if len(args) != 4 || args[0] != "mine" || args[1] != "/picked/config.json" || args[2] != "common" || args[3] != "mcpServers" {
+		t.Fatalf("CreateMcpPath args = %#v", args)
+	}
+
+	// Edit delete with cleanup preview names branch and failure branch.
+	state := emptyState()
+	state.Document.Config.McpPaths = []domain.McpPathView{
+		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true, MCPFormatDescription: "存量说明", MCPFormatExamples: []domain.McpFormatExample{{Label: "示例", Body: "{}"}}},
+		{Name: "p2", ConfigPath: "/tmp/p2.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+	}
+	api.setState(state)
+	app.Press("id:mcp-refresh")
+	waitExists(t, app, "id:mcp-path-card-edit-p1")
+	previewCalls := 0
+	api.onPreviewMcpCleanup = func(name string) (*domain.McpPathCleanupPreview, error) {
+		previewCalls++
+		if name == "p2" {
+			return nil, errString("清理预演坏")
+		}
+		return &domain.McpPathCleanupPreview{ServerNames: []string{"alpha", "beta"}}, nil
+	}
+	app.Press("id:mcp-path-card-edit-p1")
+	waitExists(t, app, "id:mcp-path-dialog")
+	waitExists(t, app, "text:存量说明")
+	formatInfo := app.Find("id:mcp-path-format-info")
+	if formatInfo == nil || formatInfo.Style.BorderWidth == 0 {
+		t.Fatal("edit MCP path format info must be a bordered inset panel")
+	}
+	editCode := app.Find("id:mcp-path-format-example-code-0")
+	if editCode == nil || editCode.Style.Background == formatInfo.Style.Background {
+		t.Fatalf("edit format example needs its own code surface: code=%+v info=%+v", editCode, formatInfo)
+	}
+	if frame := editCode.WindowFrame(); frame.Origin.X < formatInfo.WindowFrame().Origin.X-0.5 ||
+		frame.Origin.X+frame.Size.Width > formatInfo.WindowFrame().Origin.X+formatInfo.WindowFrame().Size.Width+0.5 {
+		t.Fatalf("edit format example overflows info panel: code=%+v info=%+v", frame, formatInfo.WindowFrame())
+	}
+	if got := app.Find("id:mcp-path-name").Text; got != "p1" {
+		t.Fatalf("edit name = %q", got)
+	}
+	// Editing submits UpdateMcpPath without configType.
+	app.Clear("id:mcp-path-name")
+	app.Type("id:mcp-path-name", "p1-renamed")
+	app.Press("id:mcp-path-submit")
+	waitGone(t, app, "id:mcp-path-dialog")
+	if api.count("UpdateMcpPath") != 1 {
+		t.Fatalf("UpdateMcpPath calls = %d", api.count("UpdateMcpPath"))
+	}
+	updArgs := api.args("UpdateMcpPath")
+	if len(updArgs) != 4 || updArgs[0] != "p1" || updArgs[1] != "p1-renamed" || updArgs[2] != "/tmp/p1.json" || updArgs[3] != "mcpServers" {
+		t.Fatalf("UpdateMcpPath args = %#v", updArgs)
+	}
+	app.Press("id:mcp-path-card-edit-p1")
+	waitExists(t, app, "id:mcp-path-dialog")
+	app.Press("id:mcp-path-delete")
+	waitGone(t, app, "id:mcp-path-dialog")
+	waitExists(t, app, "id:mcp-path-delete-dialog")
+	waitExists(t, app, "text:删除 MCP 路径: p1")
+	waitExists(t, app, "text:将一并移除写入该路径的条目：alpha、beta")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-path-delete-dialog")
+	if api.count("DeleteMcpPath") != 1 {
+		t.Fatalf("DeleteMcpPath calls = %d", api.count("DeleteMcpPath"))
+	}
+	delArgs := api.args("DeleteMcpPath")
+	if len(delArgs) != 2 || delArgs[0] != "p1" || delArgs[1] != true {
+		t.Fatalf("DeleteMcpPath args = %#v", delArgs)
+	}
+	// Preview failure branch still cleanup=true and fallback description.
+	app.Press("id:mcp-path-card-edit-p2")
+	waitExists(t, app, "id:mcp-path-dialog")
+	app.Press("id:mcp-path-delete")
+	waitExists(t, app, "id:mcp-path-delete-dialog")
+	waitExists(t, app, "text:清理预演坏")
+	waitExists(t, app, "text:该路径里没有 Reins 写入的条目，删除只移除登记。")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-path-delete-dialog")
+	if api.count("DeleteMcpPath") != 2 || api.args("DeleteMcpPath")[1] != true {
+		t.Fatalf("failure preview cleanup should still be true: %#v", api.args("DeleteMcpPath"))
+	}
+}
+
+func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "sse-srv", Transport: domain.TransportSSE, URL: strPtr("https://example.com/sse"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "gamma", Transport: domain.TransportHTTP, URL: strPtr("https://gamma.example.com"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	state.Document.Config.McpPaths = []domain.McpPathView{
+		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true, MCPFormatDescription: "通用 JSON"},
+		{Name: "p2", ConfigPath: "/tmp/p2.json", ConfigPrefix: "mcpServers", PrefixRequired: true, SSEUnsupported: true, MCPFormatDescription: "pi 配置"},
+	}
+	state.Inspection.Mcps = []domain.McpInspection{
+		{Name: "alpha", Paths: []domain.McpPathStateInspection{{PathID: "p1", State: domain.PathStatePresent, Detail: "alpha 已存在"}, {PathID: "p2", State: domain.PathStateMissing, Detail: "alpha 缺失"}}},
+		{Name: "sse-srv", Paths: []domain.McpPathStateInspection{{PathID: "p1", State: domain.PathStateMissing, Detail: "sse 缺失"}, {PathID: "p2", State: domain.PathStatePresent, Detail: "sse 存在但不可写"}}},
+		{Name: "gamma", Paths: []domain.McpPathStateInspection{{PathID: "p1", State: domain.PathStateError, Detail: "读取目标配置失败：磁盘坏"}, {PathID: "p2", State: domain.PathStateMissing, Detail: "gamma 缺失"}}},
+	}
+	api := newFakeAPI(state)
+	previewCalls := 0
+	api.onPreviewMcpSync = func(input domain.McpSyncInput) (*domain.McpSyncPreview, error) {
+		previewCalls++
+		if previewCalls == 3 {
+			return &domain.McpSyncPreview{Items: []domain.McpSyncPreviewItem{}, FailedCreates: []domain.McpSyncPreviewItem{}, Warnings: []string{}}, nil
+		}
+		return &domain.McpSyncPreview{
+			Items: []domain.McpSyncPreviewItem{
+				{ServerName: "alpha", PathID: "p2", Action: domain.McpSyncActionCreate, Detail: "条目不存在，将新建。", Content: strPtr("{\"alpha\":true}"), Format: strPtr("json")},
+				{ServerName: "sse-srv", PathID: "p2", Action: domain.McpSyncActionRemove, Detail: "条目已存在，将移除。"},
+			},
+			FailedCreates: []domain.McpSyncPreviewItem{
+				{ServerName: "sse-srv", PathID: "p1", Action: domain.McpSyncActionCreate, Detail: "无法序列化条目"},
+			},
+			Warnings: []string{"预演警告：跳过坏路径"},
+		}, nil
+	}
+	syncCalls := 0
+	api.onSyncMcpsToPaths = func(input domain.McpSyncInput) (*domain.McpSyncResult, error) {
+		syncCalls++
+		if syncCalls == 2 {
+			return &domain.McpSyncResult{Applied: []domain.McpSyncItem{}, Removed: []domain.McpSyncItem{}, Failed: []domain.McpSyncItem{}, Warnings: []string{"执行警告：某格跳过"}}, nil
+		}
+		return &domain.McpSyncResult{
+			Applied:  []domain.McpSyncItem{{ServerName: "alpha", PathID: "p1", Detail: "已写入 /tmp/p1.json"}},
+			Failed:   []domain.McpSyncItem{{ServerName: "alpha", PathID: "p2", Detail: "写入失败：权限不足"}},
+			Warnings: []string{"执行警告：一列被跳过"},
+		}, nil
+	}
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-sync-open")
+	app.Press("id:mcp-sync-open")
+	waitExists(t, app, "id:mcp-sync-dialog")
+	waitExists(t, app, "text:同步 MCP 服务到 MCP 路径")
+	waitExists(t, app, "id:mcp-sync-matrix")
+	// 可选单元格的巡检详情作为复选框提示展示。
+	app.Hover("id:mcp-sync-check-alpha-p1")
+	app.Advance(550 * time.Millisecond)
+	waitExists(t, app, "id:mcp-sync-cell-detail-bubble-alpha-p1")
+	waitExists(t, app, "text:alpha 已存在")
+	app.HoverOut()
+	app.Advance(200 * time.Millisecond)
+	// Disabled cells: error cell and SSE+unsupported cell.
+	if !app.Exists("id:mcp-sync-blocked-gamma-p1") || !app.Exists("id:mcp-sync-blocked-sse-srv-p2") {
+		t.Fatal("blocked cells should render disabled marker")
+	}
+	if app.Exists("id:mcp-sync-check-gamma-p1") || app.Exists("id:mcp-sync-check-sse-srv-p2") {
+		t.Fatal("blocked cells must not have checkbox")
+	}
+	// Default checked: only present + selectable = alpha->p1.
+	waitExists(t, app, "text:已勾选 1 格")
+	// Toggle alpha row fills p1,p2 -> count 2.
+	app.Press("id:mcp-sync-row-toggle-alpha")
+	waitExists(t, app, "text:已勾选 2 格")
+	// Toggle p1 column: alpha p1 and sse-srv p1 both selected -> count 3.
+	app.Press("id:mcp-sync-col-toggle-p1")
+	waitExists(t, app, "text:已勾选 3 格")
+	// All toggle first fills the remaining selectable cell, then clears all.
+	app.Press("id:mcp-sync-all-toggle")
+	waitExists(t, app, "text:已勾选 4 格")
+	app.Press("id:mcp-sync-all-toggle")
+	waitExists(t, app, "text:已勾选 0 格")
+	// Select desired cells: alpha p1, alpha p2, sse-srv p1.
+	app.Press("id:mcp-sync-check-alpha-p1")
+	app.Press("id:mcp-sync-check-alpha-p2")
+	app.Press("id:mcp-sync-check-sse-srv-p1")
+	waitExists(t, app, "text:已勾选 3 格")
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-confirm-dialog")
+	waitExists(t, app, "text:确认同步")
+	waitExists(t, app, "text:将写入 1 项")
+	waitExists(t, app, "text:将移除 1 项")
+	waitExists(t, app, "text:无法写入 1 项（已跳过）")
+	waitExists(t, app, "text:无法序列化条目")
+	waitExists(t, app, "text:预演警告：跳过坏路径")
+	previewArgs := api.args("PreviewMcpSync")
+	input := previewArgs[0].(domain.McpSyncInput)
+	if len(input.Cells) != 3 || input.Cells[0].ServerName != "alpha" || input.Cells[0].PathID != "p1" || input.Cells[1].PathID != "p2" || input.Cells[2].ServerName != "sse-srv" {
+		t.Fatalf("preview cells = %+v", input.Cells)
+	}
+	app.Press("text:写入内容")
+	waitExists(t, app, "text:{\"alpha\":true}")
+	// Cancel confirm keeps sync dialog & checked selection, no execution.
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:mcp-sync-confirm-dialog")
+	if app.Exists("id:mcp-sync-dialog") == false || api.count("SyncMcpsToPaths") != 0 {
+		t.Fatal("cancel must keep sync dialog and skip execution")
+	}
+	waitExists(t, app, "text:已勾选 3 格")
+	// Retry confirm; execute excludes failedCreates cell from pending.
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-confirm-dialog")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-sync-confirm-dialog")
+	if !app.Exists("id:mcp-sync-dialog") {
+		t.Fatal("sync dialog should stay open after execution")
+	}
+	if api.count("SyncMcpsToPaths") != 1 {
+		t.Fatalf("SyncMcpsToPaths calls = %d", api.count("SyncMcpsToPaths"))
+	}
+	syncArgs := api.args("SyncMcpsToPaths")[0].(domain.McpSyncInput)
+	if len(syncArgs.Cells) != 2 || syncArgs.Cells[0].ServerName != "alpha" || syncArgs.Cells[1].ServerName != "alpha" {
+		t.Fatalf("executable cells = %+v", syncArgs.Cells)
+	}
+	// Cell outcomes: failedCreates = 无法写入 on sse-srv->p1; failed = 同步失败 on alpha->p2.
+	waitExists(t, app, "id:mcp-sync-cell-outcome-sse-srv-p1")
+	waitExists(t, app, "id:mcp-sync-cell-outcome-alpha-p2")
+	if !app.Exists("id:mcp-sync-cell-outcome-sse-srv-p1 >> text:无法写入") || !app.Exists("id:mcp-sync-cell-outcome-alpha-p2 >> text:同步失败") {
+		t.Fatal("cell outcome labels missing")
+	}
+	resultText := app.Find("id:mcp-sync-result").Text
+	if !containsAll(resultText, "预演警告：跳过坏路径", "执行警告：一列被跳过") {
+		t.Fatalf("result warnings = %q", resultText)
+	}
+	// Checked selection not reset after sync.
+	waitExists(t, app, "text:已勾选 3 格")
+	// Pure refresh/empty items executes directly without confirm.
+	app.Press("id:mcp-sync-start")
+	waitGone(t, app, "id:mcp-sync-confirm-dialog")
+	app.WaitUntil(3*time.Second, func() bool { return api.count("SyncMcpsToPaths") == 2 })
+	if app.Exists("id:mcp-sync-dialog") == false {
+		t.Fatal("sync dialog should stay open after direct execution")
+	}
+	waitExists(t, app, "text:执行警告：某格跳过")
+	// Execution failure in confirm dialog keeps confirm open with inline error.
+	previewCalls = -10
+	api.onPreviewMcpSync = func(input domain.McpSyncInput) (*domain.McpSyncPreview, error) {
+		return &domain.McpSyncPreview{Items: []domain.McpSyncPreviewItem{{ServerName: "alpha", PathID: "p2", Action: domain.McpSyncActionCreate, Detail: "将新建"}}, FailedCreates: []domain.McpSyncPreviewItem{}, Warnings: []string{}}, nil
+	}
+	api.onSyncMcpsToPaths = func(input domain.McpSyncInput) (*domain.McpSyncResult, error) {
+		return nil, errString("同步命令失败")
+	}
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-confirm-dialog")
+	app.Press("id:dialog-confirm")
+	waitExists(t, app, "text:同步命令失败")
+	if !app.Exists("id:mcp-sync-confirm-dialog") {
+		t.Fatal("execution failure must keep confirm open")
+	}
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:mcp-sync-confirm-dialog")
+}
+
+func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+	}
+	api := newFakeAPI(state)
+	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
+		return &domain.SourceAssociatedUpdatePreview{
+			CacheState: domain.SkillSourceCacheFresh,
+			Warnings:   []string{"来源警告1"},
+			Paths: []domain.SourceAssociatedUpdatePath{
+				{PathID: "codex", Dir: "/codex", AddCount: 1, RemoveCount: 1, RefreshCount: 0},
+				{PathID: "brokenpath", Dir: "/broken", AddCount: 0, RemoveCount: 0, RefreshCount: 1},
+				{PathID: "conflict", Dir: "/conflict", SkipReason: domain.SourceAssociatedSkipConflict, Conflicts: []domain.SourceSyncConflict{{SkillName: "gamma", PathID: "conflict", ExistingKind: "目录", Detail: "同名目录"}}},
+				{PathID: "alias", Dir: "/alias", SkipReason: domain.SourceAssociatedSkipAlias},
+			},
+		}, nil
+	}
+	api.onPreviewSourceAssociatedRemoval = func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
+		return &domain.SourceAssociatedRemovalPreview{
+			Warnings: []string{"移除警告1"},
+			Paths: []domain.SourceAssociatedRemovalPath{
+				{PathID: "codex", Dir: "/codex", Links: []domain.SkillSyncItem{{SkillName: "old", PathID: "codex", SourcePath: "/sources/s1/old", DestinationPath: "/codex/old"}}},
+				{PathID: "remove-only", Dir: "/remove-only", Links: []domain.SkillSyncItem{{SkillName: "tail", PathID: "remove-only", SourcePath: "/sources/s1/tail", DestinationPath: "/remove-only/tail"}}},
+			},
+		}, nil
+	}
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		return &domain.SkillPathContent{Name: pathName, Links: []domain.SkillLinkAssociation{
+			{SkillName: "old", DestinationPath: "/codex/old", SourcePath: "/sources/s1/old", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateSourceMissed},
+			{SkillName: "other", DestinationPath: "/codex/other", SourcePath: "/sources/s2/other", MatchedSourceIDs: []string{"s2"}, State: domain.LinkStateLinked},
+		}}, nil
+	}
+	api.onUpdateSourceAssociated = func(sourceID string) ([]domain.SkillDistributionReceipt, error) {
+		return []domain.SkillDistributionReceipt{
+			{PathID: "codex", SourceID: "s1", Status: domain.SkillDistributionApplied,
+				Removed: []domain.SkillSyncItem{{SkillName: "old"}},
+				Applied: []domain.SkillSyncItem{{SkillName: "a"}, {SkillName: "b"}}},
+			{PathID: "brokenpath", SourceID: "s1", Status: domain.SkillDistributionFailed, Reason: "磁盘满"},
+		}, nil
+	}
+	removeCalls := []string{}
+	api.onRemoveSourceSync = func(sourceID string, pathNames []string) (*domain.SourceSyncResult, error) {
+		removeCalls = append(removeCalls, pathNames...)
+		return &domain.SourceSyncResult{Removed: []domain.SkillSyncItem{}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:source-manage-0")
+	app.Press("id:source-manage-0")
+	waitExists(t, app, "id:source-associated-dialog")
+	waitExists(t, app, "text:更新已关联路径: repo · main")
+	if api.count("PreviewSourceAssociatedUpdate") != 1 || api.count("PreviewSourceAssociatedRemoval") != 1 {
+		t.Fatalf("dual previews not loaded in parallel: %d / %d", api.count("PreviewSourceAssociatedUpdate"), api.count("PreviewSourceAssociatedRemoval"))
+	}
+	if api.count("RefreshGitSkillSource") != 0 {
+		t.Fatal("fresh cache must not pull")
+	}
+	waitExists(t, app, "text:将更新 2 条，跳过 2 条")
+	waitExists(t, app, "text:关联路径 5 条")
+	waitExists(t, app, "text:移除 1 个链接")
+	waitExists(t, app, "text:冲突跳过")
+	waitExists(t, app, "text:别名跳过")
+	waitExists(t, app, "text:来源警告1")
+	waitExists(t, app, "text:移除警告1")
+	// Exactly 2 rows should be applicable -> start update (2).
+	waitExists(t, app, "text:开始更新 (2)")
+	// Expand codex row, filtered links only for source s1.
+	app.Press("id:source-associated-row-codex")
+	waitExists(t, app, "id:source-associated-row-link")
+	assertAlignedX(t, "source associated expanded row",
+		app.Find("id:source-associated-row-link"),
+		app.Find("id:source-associated-row-title-codex"))
+	app.WaitUntil(2*time.Second, func() bool { return api.count("GetSkillPathContent") == 1 })
+	if app.Exists("text:other") {
+		t.Fatal("other source link should be filtered out")
+	}
+	waitExists(t, app, "text:old")
+	// Source update runs once and writes per-row outcomes.
+	app.Press("id:source-associated-update")
+	waitExists(t, app, "id:source-associated-row-outcome")
+	waitExists(t, app, "text:已更新")
+	waitExists(t, app, "text:移除 1 个旧链接 · 写入/刷新 2 个链接")
+	waitExists(t, app, "text:更新失败")
+	waitExists(t, app, "text:磁盘满")
+	if api.count("UpdateSourceAssociated") != 1 || api.args("UpdateSourceAssociated")[0] != "s1" {
+		t.Fatalf("UpdateSourceAssociated calls/args = %d %#v", api.count("UpdateSourceAssociated"), api.args("UpdateSourceAssociated"))
+	}
+	// Background re-read after mutation called previews again (update + removal) and workspace state.
+	app.WaitUntil(2*time.Second, func() bool { return api.count("PreviewSourceAssociatedUpdate") >= 2 })
+	// Confirm removal dialog levels: row path remove.
+	app.Press("id:source-associated-row-remove-codex")
+	waitExists(t, app, "text:移除路径关联: codex")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/将移除该路径上指向本来源的 1 个目录链接。只删链接，真实目录和普通文件不会被删除。/")
+	})
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:source-associated-removal-confirm")
+	// Single skill removal inside expanded row.
+	app.Press("id:source-associated-link-remove-old")
+	waitExists(t, app, "text:移除链接: old")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("text:/将删除「/codex/old」的目录链接。单路径移除不是永久排除，「开始更新」仍会按来源规则装回。/")
+	})
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:source-associated-removal-confirm")
+	// Remove all: sequential RemoveSourceSync per path with removeLinks.
+	app.Press("id:source-associated-remove-all")
+	waitExists(t, app, "text:全部移除")
+	waitExists(t, app, "text:/将从 2 条技能路径移除该来源的全部 2 个目录链接。只删链接，来源目录、真实目录和普通文件不会被删除。/")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:source-associated-removal-confirm")
+	if len(removeCalls) != 2 || removeCalls[0] != "codex" || removeCalls[1] != "remove-only" {
+		t.Fatalf("RemoveSourceSync path calls = %#v", removeCalls)
+	}
+}
+
+func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
+	// Stale cache auto pull canceled -> notice and no auto pull again.
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+	}
+	api := newFakeAPI(state)
+	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
+		return &domain.SourceAssociatedUpdatePreview{CacheState: domain.SkillSourceCacheStale, Paths: []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex"}}}, nil
+	}
+	api.onPreviewSourceAssociatedRemoval = func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
+		return &domain.SourceAssociatedRemovalPreview{Paths: []domain.SourceAssociatedRemovalPath{{PathID: "codex", Links: []domain.SkillSyncItem{{SkillName: "old"}}}}}, nil
+	}
+	api.onRefreshGitSkillSource = func(sourceID string) (*domain.SkillSourceRefreshResult, error) {
+		return &domain.SkillSourceRefreshResult{Cancelled: true}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:source-manage-0")
+	app.Press("id:source-manage-0")
+	waitExists(t, app, "id:source-associated-dialog")
+	waitExists(t, app, "text:已取消拉取，当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。")
+	if api.count("RefreshGitSkillSource") != 1 {
+		t.Fatalf("auto pull calls = %d", api.count("RefreshGitSkillSource"))
+	}
+	// Force refresh pulls again even if stale note shown.
+	api.onRefreshGitSkillSource = func(sourceID string) (*domain.SkillSourceRefreshResult, error) {
+		return &domain.SkillSourceRefreshResult{}, nil
+	}
+	app.Press("id:source-associated-force-refresh")
+	app.WaitUntil(3*time.Second, func() bool { return api.count("RefreshGitSkillSource") == 2 })
+	app.Press("id:source-associated-close")
+	waitGone(t, app, "id:source-associated-dialog")
+
+	// Degraded: update preview fails, removal-only available.
+	api2 := newFakeAPI(state)
+	api2.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
+		return nil, errString("目录被删")
+	}
+	api2.onPreviewSourceAssociatedRemoval = func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
+		return &domain.SourceAssociatedRemovalPreview{Paths: []domain.SourceAssociatedRemovalPath{{PathID: "codex", Links: []domain.SkillSyncItem{{SkillName: "old"}}}}}, nil
+	}
+	app2 := startSkillsView(t, api2)
+	waitExists(t, app2, "id:source-manage-0")
+	app2.Press("id:source-manage-0")
+	waitExists(t, app2, "id:source-associated-dialog")
+	waitExists(t, app2, "text:无法发现来源内容：目录被删 已降级为仅可移除，更新动作不可用。")
+	if app2.Exists("id:source-associated-update") || app2.Exists("id:source-associated-force-refresh") {
+		t.Fatal("degraded dialog must hide update and force refresh")
+	}
+	waitExists(t, app2, "text:将移除 1 个链接，涉及 1 条路径")
+	waitExists(t, app2, "text:移除 1 个链接")
+}
+
+type fakeDialogPort struct{}
+
+func (fakeDialogPort) PickFolder(domain.DialogOptions) (string, bool) { return "", false }
+func (fakeDialogPort) PickFile(domain.DialogOptions) (string, bool)   { return "", false }
+
+func TestMCP13RealServiceMatrixSyncWritesAndRemovesConfig(t *testing.T) {
+	root := t.TempDir()
+	store := domain.NewWorkspaceConfigStoreAt(root)
+	configPath := filepath.Join(root, "claude.json")
+	yaml := "mcp_paths:\n  claude:\n    config_path: " + configPath + "\n    config_prefix: mcpServers\n    config_type: common\nmcps:\n- name: alpha\n  transport: stdio\n  command: node\n  args:\n  - server.js\n"
+	if err := os.WriteFile(store.ConfigPath(), []byte(yaml), 0o666); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	svc := domain.NewWorkspaceService(store, &domain.SkillDiscoveryState{}, &domain.SkillSourceFetchCancelState{}, fakeDialogPort{})
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node { return McpView(cx, svc) }, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+	waitExists(t, app, "id:mcp-panel")
+	waitExists(t, app, "id:mcp-sync-open")
+	app.Press("id:mcp-sync-open")
+	waitExists(t, app, "id:mcp-sync-matrix")
+	waitExists(t, app, "text:已勾选 0 格")
+	app.Press("id:mcp-sync-check-alpha-claude")
+	waitExists(t, app, "text:已勾选 1 格")
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-confirm-dialog")
+	waitExists(t, app, "text:将写入 1 项")
+	waitExists(t, app, "text:写入内容")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-sync-confirm-dialog")
+	app.WaitUntil(3*time.Second, func() bool { return app.Enabled("id:mcp-sync-start") })
+	app.WaitUntil(3*time.Second, func() bool {
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			return false
+		}
+		text := string(data)
+		return containsString(text, `"alpha"`) && containsString(text, `"node"`) && containsString(text, `"server.js"`)
+	})
+	if !app.Exists("id:mcp-sync-dialog") {
+		t.Fatal("sync dialog must stay open after real sync")
+	}
+	// Uncheck cell and remove through preview confirmation.
+	app.Press("id:mcp-sync-check-alpha-claude")
+	waitExists(t, app, "text:已勾选 0 格")
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-confirm-dialog")
+	waitExists(t, app, "text:将移除 1 项")
+	app.Press("id:dialog-confirm")
+	waitGone(t, app, "id:mcp-sync-confirm-dialog")
+	app.WaitUntil(3*time.Second, func() bool {
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			return false
+		}
+		return !containsString(string(data), `"alpha"`)
+	})
+	// After reload, inspection is missing again; cell is selectable and unchecked.
+	app.WaitUntil(3*time.Second, func() bool { return app.Enabled("id:mcp-sync-start") })
+	if !app.Exists("id:mcp-sync-check-alpha-claude") {
+		t.Fatal("matrix should still show selectable cell")
+	}
+}
+
+func TestSKILLS03OverviewErrorAliasReadOnly(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "alias", Dir: "/alias-skills"}}
+	target := "/real/skills"
+	owner := "owner"
+	state.Inspection.SkillPaths = []domain.SkillPathInspection{{Name: "alias", DirExists: true, DirState: domain.SkillPathDirAlias, DirStateDetail: "目录是软链接。", DirLink: &domain.SkillDirLinkView{LinkedPathID: &owner, LinkTarget: target}}}
+	api := newFakeAPI(state)
+	overviewCalls := 0
+	api.onGetOverview = func() ([]domain.SkillPathOverview, error) {
+		overviewCalls++
+		if overviewCalls == 1 {
+			return nil, errString("计数磁盘错")
+		}
+		return []domain.SkillPathOverview{{Name: "alias", Dir: "/alias-skills", DirExists: true, LinkedPathID: &owner, DirLinkTarget: &target, InstalledCount: 0, PendingCleanupCount: 0, ExternalCount: 0}}, nil
+	}
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		return &domain.SkillPathContent{Name: pathName, Dir: "/alias-skills", DirExists: true, LinkedPathID: &owner, DirLinkTarget: &target, Links: []domain.SkillLinkAssociation{
+			{SkillName: "alpha", DestinationPath: "/alias-skills/alpha", SourcePath: "/sources/s1/alpha", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateLinked},
+		}}, nil
+	}
+	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
+		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{{Name: "alpha", RelativePath: "alpha", Matched: true}}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-overview-error")
+	app.Press("id:skills-refresh")
+	waitGone(t, app, "id:skill-path-overview-error")
+	waitExists(t, app, "text:落点 /real/skills（归属于技能路径 owner）")
+	if !app.Exists("text:查看技能") {
+		t.Fatal("alias path action should be 查看技能")
+	}
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-dialog")
+	waitExists(t, app, "text:该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 owner）。这里只读展示，请到所有者路径管理。")
+	if app.Exists("id:skill-manage-load-s1") {
+		t.Fatal("alias dialog must not show load button")
+	}
+	if app.Enabled("id:skill-manage-apply") {
+		t.Fatal("alias dialog apply must be disabled")
+	}
+	app.Press("id:skill-manage-section-header-s1")
+	waitExists(t, app, "text:/sources\\/s1\\/alpha/")
+	if api.count("GetSyncSkillOptions") != 0 {
+		t.Fatal("alias path must not load skills")
+	}
+	if app.Exists("id:skill-manage-unloaded-remove-alpha") {
+		t.Fatal("alias path must not offer remove")
+	}
+}
+
+func TestSKILLS04SkillProjectComposerUsesUniqueName(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "app · Claude Code", Dir: "/old"}}
+	api := newFakeAPI(state)
+	api.onGetProjectPresets = func(dir string) ([]domain.ProjectPathPreset, error) {
+		return []domain.ProjectPathPreset{{AgentKey: "claude", Label: "Claude Code", SuggestedName: "app · Claude Code", SkillDir: "/code/app/.claude/skills"}}, nil
+	}
+	api.onGetSkillPathPresets = func() ([]domain.SkillPathPreset, error) { return nil, nil }
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skills-add-path")
+	app.Press("id:skills-add-path")
+	waitExists(t, app, "id:skill-path-dialog")
+	app.Type("id:skill-path-project-root", "/code/app")
+	app.Submit("id:skill-path-project-root")
+	waitExists(t, app, "id:skill-path-project-agent-claude")
+	app.Press("id:skill-path-project-agent-claude")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Find("id:skill-path-name").Text == "app · Claude Code (2)" && app.Find("id:skill-path-dir").Text == "/code/app/.claude/skills"
+	})
+	app.Press("id:skill-path-cancel")
+	waitGone(t, app, "id:skill-path-dialog")
+}
+
+func TestSKILLS12SourceSectionLoadErrorAndRetry(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex"}}
+	api := newFakeAPI(state)
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		return &domain.SkillPathContent{Name: pathName, Dir: "/codex", Links: []domain.SkillLinkAssociation{}}, nil
+	}
+	optionsCalls := 0
+	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
+		optionsCalls++
+		if optionsCalls == 1 {
+			return nil, errString("来源读不了")
+		}
+		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{{Name: "alpha", RelativePath: "alpha", Matched: true}}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-manage-0")
+	app.WaitUntil(3*time.Second, func() bool { return app.Enabled("id:skill-path-manage-0") })
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-dialog")
+	dialogID := app.Find("id:skill-manage-dialog").ID
+	app.Press("id:skill-manage-section-header-s1")
+	waitExists(t, app, "text:来源读不了")
+	if app.Find("id:skill-manage-dialog").ID != dialogID {
+		t.Fatal("expanding a source section must not remount the manage dialog")
+	}
+	waitExists(t, app, "text:重试")
+	app.Press("id:skill-manage-load-s1")
+	waitExists(t, app, "id:skill-manage-skill-s1-alpha")
+	if app.Find("id:skill-manage-dialog").ID != dialogID {
+		t.Fatal("loading source skills must not remount the manage dialog")
+	}
+	if api.count("GetSyncSkillOptions") != 2 {
+		t.Fatalf("GetSkillSyncOptions calls = %d", api.count("GetSyncSkillOptions"))
+	}
+}
+
+func TestWS05ActionLockAndBackgroundReload(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	api.onGetSkillPathPresets = func() ([]domain.SkillPathPreset, error) { return nil, nil }
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	api.onCreateSkillPath = func(name, dir string) (*domain.WorkspacePathMutationResult, error) {
+		close(entered)
+		<-release
+		return &domain.WorkspacePathMutationResult{PathID: name}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skills-columns")
+	initialLoads := api.count("GetWorkspaceState")
+	app.Press("id:skills-add-path")
+	waitExists(t, app, "id:skill-path-dialog")
+	app.Type("id:skill-path-name", "mine")
+	app.Type("id:skill-path-dir", "/tmp/mine")
+	app.Press("id:skill-path-submit")
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not start")
+	}
+	// Page lock disables the page refresh while the action runs.
+	if app.Enabled("id:skills-refresh") {
+		t.Fatal("refresh should be disabled while action runs")
+	}
+	close(release)
+	waitGone(t, app, "id:skill-path-dialog")
+	app.WaitUntil(3*time.Second, func() bool { return api.count("GetWorkspaceState") > initialLoads })
+	app.WaitUntil(3*time.Second, func() bool { return app.Enabled("id:skills-refresh") })
+	if app.Exists("id:skills-loading") {
+		t.Fatal("background reload must not show page loading")
+	}
+}

@@ -1,3 +1,5 @@
+> 已被 [2026-12-23 NSGo 原生 UI 重写](2026-12-23-nsgo-native-ui.md) 取代：Go 业务域布局与迁移经验保留，Wails 壳层与 Vue 前端已退役。
+
 # 后端从 Rust/Tauri v2 迁移到 Go/Wails v3
 
 - 日期：2026-11-19
@@ -87,7 +89,7 @@ DSH MCP 配置自定义 MarshalJSON。
 - 版本号：`AppInfoService.Version()` 常量与 `build/config.yml` 的 `info.version` 同步维护。
 - Linux：wails3 默认 GTK4，`-tags gtk3` 可回退（对应 Rust 版 GTK3 依赖面）；
   Wayland 兼容环境变量（`WEBKIT_DISABLE_DMABUF_RENDERER` 等）待真机复验后决定是否在
-  main.go 恢复（[待确认文档](../context/2026-11-19-wails3-wayland-compat-pending.md)）。
+  main.go 恢复（[待确认文档](../archive/2026-11-19-wails3-wayland-compat-pending.md)）。
 - 构建：`task dev` / `task build` / `task package`（Taskfile 平台分发）；`pnpm codegen`
   由 `wails3 generate bindings` + Go 导出测试（agent-labels.ts）共同承担。
 

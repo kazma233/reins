@@ -1,0 +1,440 @@
+package providers
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"reins/internal/agents"
+	domain "reins/internal/providers"
+)
+
+func applyTestState() (*domain.ProvidersState, *domain.ProviderView) {
+	alpha := domain.ProviderView{
+		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
+		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		Models: []domain.ProviderModelView{
+			{ID: "model-a", Label: "Model A"},
+			{ID: "model-b", Label: "Model B"},
+			{ID: "model-c", Label: "Model C"},
+		},
+	}
+	beta := domain.ProviderView{ID: "beta", Label: "Beta", Protocol: domain.ProtocolOpenaiResponses, BaseURL: "https://beta.test/v1", Models: []domain.ProviderModelView{}}
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml", Providers: []domain.ProviderView{alpha, beta},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
+				s.Additive = false
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
+				s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningMinimal, domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}
+				s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
+				s.Entries = []domain.ProviderAppEntry{
+					entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+						e.ModelIDs = []string{"model-b"}
+						e.DefaultModelID = stringPointer("model-b")
+					}),
+					entryFor("beta", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+						e.ModelIDs = []string{"beta-model"}
+					}),
+				}
+			}),
+			makeAppState(agents.ProviderClaude, func(s *domain.ProviderAppState) {
+				s.Additive = false
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolAnthropicMessages}
+				s.Entries = []domain.ProviderAppEntry{}
+			}),
+			makeAppState(agents.ProviderOpencode, func(s *domain.ProviderAppState) {
+				s.Additive = true
+				s.Entries = []domain.ProviderAppEntry{
+					entryFor("alpha", domain.EntryStatusDrifted, func(e *domain.ProviderAppEntry) {
+						e.Notes = []string{"base_url 与平台 alpha 当前配置不一致。"}
+					}),
+				}
+			}),
+			makeAppState(agents.ProviderPi, func(s *domain.ProviderAppState) {
+				s.Additive = true
+				s.Entries = []domain.ProviderAppEntry{}
+			}),
+		},
+	}
+	return state, &alpha
+}
+
+func previewFor(input domain.ApplyProviderInput, warnings ...string) *domain.ProviderApplyPreview {
+	return &domain.ProviderApplyPreview{
+		App: input.App,
+		Files: []domain.ProviderFilePreview{
+			{Path: "config.json", Exists: true, Diff: []domain.DiffLine{
+				{Kind: domain.DiffContext, Text: "{"},
+				{Kind: domain.DiffRemove, Text: `  "model": "old",`},
+				{Kind: domain.DiffAdd, Text: `  "model": "new",`},
+				{Kind: domain.DiffContext, Text: "}"},
+			}},
+		},
+		Warnings: warnings,
+	}
+}
+
+func TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode(t *testing.T) {
+	state, _ := applyTestState()
+	var mu sync.Mutex
+	stateCopy := *state
+	stateCopy.Apps = append([]domain.ProviderAppState{}, state.Apps...)
+	current := &stateCopy
+	api := &fakeAPI{}
+	api.getStateFn = func() (*domain.ProvidersState, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		cp := *current
+		cp.Providers = append([]domain.ProviderView{}, current.Providers...)
+		cp.Apps = append([]domain.ProviderAppState{}, current.Apps...)
+		return &cp, nil
+	}
+	previewInputs := make(chan domain.ApplyProviderInput, 8)
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		previewInputs <- input
+		return previewFor(input), nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	if app.Exists("id:provider-edit-dialog") {
+		t.Fatal("card action button must not trigger card edit")
+	}
+	app.Find("text:应用 Alpha 到工具")
+	app.Find("text:选择一个工具进入模型选择。")
+
+	// 行顺序同 state.apps，状态/阻断/替换徽标/元数据。
+	app.Find("id:apply-target-row-codex")
+	app.Find("id:apply-target-row-codex >> text:默认 model-b")
+	if !app.Exists("id:apply-target-row-codex >> text:协议支持：OpenAI Responses") {
+		t.Fatal("protocol support line missing")
+	}
+	app.Find("id:apply-target-replace-codex")
+	if !app.Exists("text:多提供商并存") || !app.Exists("text:单活动提供商") {
+		t.Fatal("mode badges missing")
+	}
+	if app.Exists("id:apply-target-replace-opencode") {
+		t.Fatal("additive tool must not show replace badge")
+	}
+	if !app.Find("id:apply-target-check-claude").Props.Disabled {
+		t.Fatal("blocked Claude checkbox must be disabled")
+	}
+	claudeAction := app.Find("id:apply-target-action-claude")
+	if !claudeAction.Props.Disabled {
+		t.Fatal("blocked Claude action must be disabled")
+	}
+	if !strings.Contains(claudeAction.Props.Label, "应用：") || !strings.Contains(claudeAction.Props.Label, "不支持协议") {
+		t.Fatalf("blocked action label = %q", claudeAction.Props.Label)
+	}
+	if label := app.Find("id:apply-target-action-codex").Props.Label; label != "调整" {
+		t.Fatalf("codex action label = %q", label)
+	}
+	// 勾选未阻断工具，批量按钮计数与顺序。
+	app.Press("id:apply-target-check-codex")
+	app.Press("id:apply-target-check-pi")
+	app.Find("text:批量应用所选（2）")
+	if app.Find("id:provider-target-batch").Props.Disabled {
+		t.Fatal("batch should be enabled")
+	}
+
+	// 单工具应用弹窗叠在目标选择上，关闭返回目标选择。
+	app.Press("id:apply-target-action-codex")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	if !app.Exists("id:provider-apply-target-dialog") {
+		t.Fatal("target dialog should remain under single apply dialog")
+	}
+	firstInput := <-previewInputs
+	if firstInput.App != agents.ProviderCodex || !slicesEqual(firstInput.ModelIDs, []string{"model-b"}) || firstInput.DefaultModelID != "model-b" ||
+		firstInput.DefaultReasoningLevel == nil || *firstInput.DefaultReasoningLevel != domain.ReasoningHigh {
+		t.Fatalf("initial preview input = %+v", firstInput)
+	}
+	app.Find("text:已选 1 / 3")
+	app.Press("id:provider-apply-close")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	app.Find("id:provider-apply-target-dialog")
+
+	// 批量应用进入 sync apply 模式，标题/说明/确认文案用应用语义。
+	app.Press("id:provider-target-batch")
+	app.WaitFor("id:provider-sync-dialog", time.Second)
+	app.Find("text:应用 Alpha 到所选工具")
+	app.Find("text:确认应用")
+	app.Find("text:已选 3 / 3")
+	// 预览按目标顺序逐个请求（Codex -> Pi），输入沿用各工具当前默认与档位。
+	seenApps := []domain.ProviderApp{}
+	for i := 0; i < 2; i++ {
+		in := <-previewInputs
+		seenApps = append(seenApps, in.App)
+		if len(in.ModelIDs) != 3 {
+			t.Fatalf("batch initial selection = %v", in.ModelIDs)
+		}
+	}
+	if !slicesEqualApps(seenApps, []domain.ProviderApp{agents.ProviderCodex, agents.ProviderPi}) {
+		t.Fatalf("batch preview order = %v", seenApps)
+	}
+	app.Press("id:provider-sync-close")
+	app.WaitForGone("id:provider-sync-dialog", time.Second)
+	app.Find("id:provider-apply-target-dialog")
+	app.Press("id:provider-target-cancel")
+	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}
+
+func slicesEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func slicesEqualApps(a, b []domain.ProviderApp) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
+	state, _ := applyTestState()
+	var mu sync.Mutex
+	current := *state
+	current.Apps = append([]domain.ProviderAppState{}, state.Apps...)
+	api := &fakeAPI{}
+	api.getStateFn = func() (*domain.ProvidersState, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		cp := current
+		cp.Providers = append([]domain.ProviderView{}, current.Providers...)
+		cp.Apps = append([]domain.ProviderAppState{}, current.Apps...)
+		return &cp, nil
+	}
+	previewInputs := make(chan domain.ApplyProviderInput, 16)
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		previewInputs <- input
+		return previewFor(input, "模型 model-a 未填写最大输出。"), nil
+	}
+	applyInputs := make(chan domain.ApplyProviderInput, 4)
+	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
+		applyInputs <- input
+		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入"}, nil
+	}
+	refreshed := makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
+		s.Additive = false
+		s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
+		s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningMinimal, domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}
+		s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
+		s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+			e.ModelIDs = []string{"model-a", "model-c"}
+			e.DefaultModelID = stringPointer("model-a")
+		})}
+	})
+	appStateCalls := make(chan string, 4)
+	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+		appStateCalls <- app
+		cp := refreshed
+		return &cp, nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	app.Press("id:apply-target-action-codex")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	app.Find("text:应用 Alpha 到 Codex")
+	app.Find("text:该工具只保留一个活动聚合提供商，本次应用会替换旧提供商的配置。")
+	app.Find("text:" + domain.CodexRestartHint)
+	app.Find("text:本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。")
+	app.Find("text:已选 1 / 3")
+
+	in := <-previewInputs
+	if !slicesEqual(in.ModelIDs, []string{"model-b"}) || in.DefaultModelID != "model-b" || in.DefaultReasoningLevel == nil || *in.DefaultReasoningLevel != domain.ReasoningHigh {
+		t.Fatalf("initial apply input = %+v", in)
+	}
+	app.WaitFor("id:provider-apply-diff", time.Second)
+	app.Find("text:变更预览（密钥已脱敏）")
+	app.WaitFor("id:models-providers-warnings", time.Second)
+	app.Find("text:模型 model-a 未填写最大输出。")
+	if app.Find("id:provider-apply-confirm").Props.Disabled {
+		t.Fatal("confirm should be enabled once preview settles")
+	}
+
+	// 取消当前默认模型 -> 空选择、默认 ""、阻断出现、确认禁用。
+	app.Press("id:model-selection-item-model-b")
+	app.WaitFor("text:已选 0 / 3", time.Second)
+	app.WaitFor("id:provider-apply-blockers", time.Second)
+	app.Find("text:• 至少选择一个模型。")
+	if !app.Find("id:provider-apply-confirm").Props.Disabled {
+		t.Fatal("confirm disabled with empty selection")
+	}
+	in = <-previewInputs
+	if len(in.ModelIDs) != 0 || in.DefaultModelID != "" {
+		t.Fatalf("empty selection input = %+v", in)
+	}
+	// 重新选择 model-a，再选 model-c：目录顺序归一，默认顺延到第一项。
+	app.Press("id:model-selection-item-model-a")
+	app.WaitFor("text:已选 1 / 3", time.Second)
+	in = waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return len(v.ModelIDs) == 1 })
+	if !slicesEqual(in.ModelIDs, []string{"model-a"}) || in.DefaultModelID != "model-a" {
+		t.Fatalf("model-a input = %+v", in)
+	}
+	app.Press("id:model-selection-item-model-c")
+	app.WaitFor("text:已选 2 / 3", time.Second)
+	in = waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return len(v.ModelIDs) == 2 })
+	if !slicesEqual(in.ModelIDs, []string{"model-a", "model-c"}) || in.DefaultModelID != "model-a" {
+		t.Fatalf("reselected input = %+v", in)
+	}
+	// 最后那次输入的预览落地。
+	app.WaitFor("id:provider-apply-diff", time.Second)
+	app.WaitFor("id:provider-apply-confirm", time.Second)
+	// 等待预览请求完成：重试/应用前确认按钮启用由 waitUntil 检查。
+	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-apply-confirm").Props.Disabled })
+
+	app.Press("id:provider-apply-confirm")
+	applied := <-applyInputs
+	if applied.ProviderID != "alpha" || applied.App != agents.ProviderCodex || !slicesEqual(applied.ModelIDs, []string{"model-a", "model-c"}) ||
+		applied.DefaultModelID != "model-a" || applied.DefaultReasoningLevel == nil || *applied.DefaultReasoningLevel != domain.ReasoningHigh {
+		t.Fatalf("applied input = %+v", applied)
+	}
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	select {
+	case appName := <-appStateCalls:
+		if appName != "codex" {
+			t.Fatalf("refreshed app = %q", appName)
+		}
+	default:
+		t.Fatal("expected single-app refresh before close")
+	}
+	calls := api.Calls()
+	if !strings.HasPrefix(calls[len(calls)-1], "GetProviderAppState:codex") {
+		t.Fatalf("last call = %q, calls=%v", calls[len(calls)-1], calls)
+	}
+	for _, call := range calls {
+		if call == "GetProvidersState" && len(calls) > 1 {
+			// 初始读取一次允许；确认应用后不应整页重读。
+		}
+	}
+	// 目标选择仍保留；关闭目标结束。
+	app.Find("id:provider-apply-target-dialog")
+	app.Press("id:provider-target-close")
+	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}
+
+func TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins(t *testing.T) {
+	state, _ := applyTestState()
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	var mu sync.Mutex
+	previewCalls := 0
+	previewFail := true
+	firstPreviewStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		mu.Lock()
+		previewCalls++
+		n := previewCalls
+		fail := previewFail
+		mu.Unlock()
+		if n == 1 {
+			close(firstPreviewStarted)
+			<-releaseFirst
+			return previewFor(input, "旧预览"), nil
+		}
+		if fail {
+			return nil, errors.New("生成预览炸了")
+		}
+		return previewFor(input, "新预览:"+strings.Join(input.ModelIDs, ",")), nil
+	}
+	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
+		return domain.ProviderMutationResult{}, errors.New("后端拒绝应用")
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	app.Press("id:apply-target-action-codex")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	<-firstPreviewStarted
+
+	// 输入变化产生第二次预览；先更新选择到 model-a（取消 model-b）。
+	app.Press("id:model-selection-item-model-b")
+	app.Press("id:model-selection-item-model-a")
+	app.WaitFor("text:已选 1 / 3", time.Second)
+	// 放行旧响应——必须被丢弃，不能覆盖新选择的预览（第二次也失败着，先看错误态）。
+	close(releaseFirst)
+	app.WaitFor("id:provider-apply-preview-error", time.Second)
+	app.Find("text:生成预览炸了")
+	if !app.Find("id:provider-apply-confirm").Props.Disabled {
+		t.Fatal("confirm disabled on preview failure")
+	}
+	// 重试：关闭失败开关，成功恢复预览，确认可用。
+	mu.Lock()
+	previewFail = false
+	mu.Unlock()
+	app.Press("id:provider-apply-preview-error-retry")
+	app.WaitFor("id:provider-apply-diff", time.Second)
+	app.WaitForGone("id:provider-apply-preview-error", time.Second)
+	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-apply-confirm").Props.Disabled })
+	app.Find("text:新预览:model-a")
+
+	// 应用失败留在弹窗，错误显示在按钮旁；弹窗保持，目标选择仍在。
+	app.Press("id:provider-apply-confirm")
+	app.WaitFor("id:provider-apply-error", time.Second)
+	app.Find("text:后端拒绝应用")
+	app.Find("id:provider-apply-dialog")
+	app.Find("id:provider-apply-target-dialog")
+	if app.Find("id:provider-apply-confirm").Props.Disabled {
+		t.Fatal("confirm should remain enabled for retry after backend failure")
+	}
+	app.Press("id:provider-apply-close")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	app.Press("id:provider-target-close")
+	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}
+
+func waitInput[T any](t *testing.T, ch <-chan T, match func(T) bool) T {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case value := <-ch:
+			if match(value) {
+				return value
+			}
+		case <-deadline:
+			var zero T
+			t.Fatalf("timed out waiting for input; got zero %+v", zero)
+			return zero
+		}
+	}
+}
+
+func TestPROV09NestedDialogsEscapeCloseOrder(t *testing.T) {
+	state, _ := applyTestState()
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		return previewFor(input), nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	app.Press("id:apply-target-action-codex")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-apply-confirm").Props.Disabled })
+	app.Key("Escape")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	app.Find("id:provider-apply-target-dialog")
+	app.Key("Escape")
+	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}

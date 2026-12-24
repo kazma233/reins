@@ -2,9 +2,8 @@
 // engine、catalog、sources 与 usage 统计的接缝见 timeline.go 的 Reader 接口与
 // session.go 的注释。
 //
-// wire 契约经 frontend/bindings/ 暴露给前端（wails 生成、不手改）：字段
-// camelCase、SourceApp 枚举值 snake_case、Option 字段区分「省略」（omitempty）
-// 与「null」（指针类型）。
+// JSON 字段保持 camelCase、SourceApp 枚举值 snake_case 与 Option 的「省略」/
+// 「null」区分，供持久缓存与读取器序列化。
 //
 // 切片约定：wire DTO 的切片字段恒输出 []，构造时必须给 []T{} 而不是 nil——
 // nil 会被 encoding/json 序列化成 null，破坏前端消费契约（wire 测试逐类型
@@ -175,7 +174,7 @@ type UsageHourBucket struct {
 
 // Models 由 accumulateModel 惰性建表，从不积累模型的空桶保持零值（nil
 // map → wire 上是 null）。不设 MarshalJSON 是刻意的：自定义序列化器会让
-// wails bindings 把整个类型渲染成 any；而本缓存的读写两端都是 Go，null
+// 本缓存的读写两端都是 Go，null
 // 反序列化为 nil map 按空表处理，不会像 Rust serde 那样整行 miss，旧行
 // （Rust 写入，恒为对象）也兼容。
 

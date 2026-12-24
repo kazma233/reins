@@ -1,0 +1,16 @@
+name: Reins
+id: me.kazma.reins
+version: 0.3.0
+
+icon:
+  apple: assets/AppIcon.icns
+  png: assets/Icon.png
+
+dev:
+  target: native
+  hot_reload: true
+
+build:
+  output: dist
+  installers: false
+  targets: [macos_arm64, macos_x64, windows_x64, linux_x64]

@@ -1,0 +1,559 @@
+package workspace
+
+import (
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"reins/internal/ui/shared"
+	domain "reins/internal/workspace"
+)
+
+type mcpDeleteState struct {
+	open        *core.Signal[bool]
+	serverNames *core.Signal[[]string]
+	duplicate   *core.Signal[bool]
+	err         *core.Signal[string]
+}
+
+func newMcpDeleteState(cx *core.Scope) *mcpDeleteState {
+	return &mcpDeleteState{
+		open:        core.NewSignal(cx, false),
+		serverNames: newAnySignal[[]string](cx, nil),
+		duplicate:   core.NewSignal(cx, false),
+		err:         core.NewSignal(cx, ""),
+	}
+}
+
+func (s *mcpDeleteState) close() {
+	s.open.Set(false)
+	s.serverNames.Set(nil)
+	s.duplicate.Set(false)
+	s.err.Set("")
+}
+
+type mcpServerDialog struct {
+	cx  *core.Scope
+	vm  *workspaceVM
+	api API
+
+	open    *core.Signal[bool]
+	loading *core.Signal[bool]
+	form    *core.Signal[mcpFormState]
+
+	renameOpen     *core.Signal[bool]
+	renameOriginal *core.Signal[string]
+	renameNext     *core.Signal[string]
+	renamePathIDs  *core.Signal[[]string]
+	renamePayload  *core.Signal[*mcpPayload]
+	renameErr      *core.Signal[string]
+	renaming       *core.Signal[bool]
+
+	deleteState *mcpDeleteState
+}
+
+func newMcpServerDialog(cx *core.Scope, vm *workspaceVM) *mcpServerDialog {
+	return &mcpServerDialog{
+		cx:             cx,
+		vm:             vm,
+		api:            vm.api,
+		open:           core.NewSignal(cx, false),
+		loading:        core.NewSignal(cx, false),
+		form:           newAnySignal[mcpFormState](cx, emptyMcpForm()),
+		renameOpen:     core.NewSignal(cx, false),
+		renameOriginal: core.NewSignal(cx, ""),
+		renameNext:     core.NewSignal(cx, ""),
+		renamePathIDs:  newAnySignal[[]string](cx, nil),
+		renamePayload:  newAnySignal[*mcpPayload](cx, nil),
+		renameErr:      core.NewSignal(cx, ""),
+		renaming:       core.NewSignal(cx, false),
+		deleteState:    newMcpDeleteState(cx),
+	}
+}
+
+func (d *mcpServerDialog) busy() bool {
+	return d.loading.Get() || d.renaming.Get() || d.vm.running.Get()
+}
+
+func (d *mcpServerDialog) resetRename() {
+	d.renameOpen.Set(false)
+	d.renameOriginal.Set("")
+	d.renameNext.Set("")
+	d.renamePathIDs.Set(nil)
+	d.renamePayload.Set(nil)
+	d.renameErr.Set("")
+	d.renaming.Set(false)
+}
+
+func (d *mcpServerDialog) resetDialog() {
+	d.loading.Set(false)
+	d.form.Set(emptyMcpForm())
+	d.resetRename()
+}
+
+func (d *mcpServerDialog) openCreate() {
+	if d.vm.running.GetUntracked() {
+		return
+	}
+	d.resetDialog()
+	d.open.Set(true)
+}
+
+func (d *mcpServerDialog) openEdit(mcp domain.McpConfigView) {
+	if d.vm.running.GetUntracked() {
+		return
+	}
+	d.loading.Set(false)
+	d.resetRename()
+	d.form.Set(formFromMcp(mcp))
+	d.open.Set(true)
+}
+
+func (d *mcpServerDialog) close() {
+	if d.busy() {
+		return
+	}
+	d.resetDialog()
+	d.open.Set(false)
+}
+
+func cloneFieldErrors(errors fieldErrors) fieldErrors {
+	out := fieldErrors{}
+	for key, value := range errors {
+		out[key] = value
+	}
+	return out
+}
+
+func (d *mcpServerDialog) updateForm(field string, mutate func(*mcpFormState)) {
+	current := d.form.GetUntracked()
+	next := current
+	next.Errors = cloneFieldErrors(current.Errors)
+	if field != "" {
+		delete(next.Errors, field)
+	}
+	if mutate != nil {
+		mutate(&next)
+	}
+	d.form.Set(next)
+}
+
+func (d *mcpServerDialog) setTransport(transport domain.McpTransport) {
+	d.updateForm("", func(form *mcpFormState) {
+		form.Transport = transport
+		delete(form.Errors, "command")
+		delete(form.Errors, "url")
+		delete(form.Errors, "env")
+		delete(form.Errors, "headers")
+	})
+}
+
+func (d *mcpServerDialog) installedPathIDs(serverName string, inspection *domain.WorkspaceInspection) []string {
+	if inspection == nil {
+		return nil
+	}
+	for _, mcp := range inspection.Mcps {
+		if mcp.Name != serverName {
+			continue
+		}
+		seen := map[string]bool{}
+		ids := make([]string, 0)
+		for _, path := range mcp.Paths {
+			if path.State != domain.PathStatePresent || seen[path.PathID] {
+				continue
+			}
+			seen[path.PathID] = true
+			ids = append(ids, path.PathID)
+		}
+		return ids
+	}
+	return nil
+}
+
+func (d *mcpServerDialog) submit() {
+	if d.busy() {
+		return
+	}
+	form := d.form.GetUntracked()
+	payload, errors := buildMcpPayload(form)
+	if len(errors) > 0 {
+		next := form
+		next.Errors = errors
+		d.form.Set(next)
+		return
+	}
+	next := form
+	next.Errors = fieldErrors{}
+	d.form.Set(next)
+	if form.OriginalName != nil && payload.Name != *form.OriginalName {
+		inspection := d.vm.state.GetUntracked().Inspection
+		pathIDs := d.installedPathIDs(*form.OriginalName, inspection)
+		if len(pathIDs) > 0 {
+			payloadCopy := payload
+			d.renameOriginal.Set(*form.OriginalName)
+			d.renameNext.Set(payload.Name)
+			d.renamePathIDs.Set(pathIDs)
+			d.renamePayload.Set(&payloadCopy)
+			d.renameErr.Set("")
+			d.renaming.Set(false)
+			d.renameOpen.Set(true)
+			return
+		}
+	}
+	d.save(payload, form.OriginalName, false)
+}
+
+func (d *mcpServerDialog) save(payload mcpPayload, original *string, rename bool) {
+	api := d.api
+	d.loading.Set(true)
+	fallback := "添加 MCP 服务失败。"
+	if original != nil {
+		fallback = "更新 MCP 服务失败。"
+	}
+	if rename {
+		fallback = "更新 MCP 服务并同步已安装路径失败。"
+		d.renaming.Set(true)
+		d.renameErr.Set("")
+	}
+	originalName := ""
+	if original != nil {
+		originalName = *original
+	}
+	payloadCopy := payload
+	runAction(d.vm, d.cx, actionOptions[bool]{
+		pageLock: true, reload: true, errorFallback: fallback,
+		work: func() (bool, error) {
+			if original == nil {
+				_, err := api.CreateWorkspaceMCP(payloadCopy)
+				return true, err
+			}
+			_, err := api.UpdateWorkspaceMCP(originalName, payloadCopy)
+			return true, err
+		},
+		onError: func(message string) {
+			if rename {
+				d.renaming.Set(false)
+				d.loading.Set(false)
+				d.renameErr.Set(message)
+				return
+			}
+			d.loading.Set(false)
+			current := d.form.GetUntracked()
+			next := current
+			next.Errors = fieldErrors{"form": message}
+			d.form.Set(next)
+		},
+		onSuccess: func(bool) {
+			if rename {
+				d.renaming.Set(false)
+				d.loading.Set(false)
+				d.resetRename()
+				d.resetDialog()
+				d.open.Set(false)
+				return
+			}
+			d.loading.Set(false)
+			d.resetDialog()
+			d.open.Set(false)
+		},
+	})
+}
+
+func (d *mcpServerDialog) confirmRename() {
+	if d.renaming.GetUntracked() {
+		return
+	}
+	original := d.renameOriginal.GetUntracked()
+	payloadPtr := d.renamePayload.GetUntracked()
+	if original == "" || payloadPtr == nil {
+		return
+	}
+	d.save(*payloadPtr, &original, true)
+}
+
+func (d *mcpServerDialog) closeRename() {
+	if d.renaming.GetUntracked() {
+		return
+	}
+	d.resetRename()
+}
+
+func (d *mcpServerDialog) deleteFromEdit() {
+	if d.busy() {
+		return
+	}
+	form := d.form.GetUntracked()
+	if form.OriginalName == nil || *form.OriginalName == "" {
+		return
+	}
+	name := *form.OriginalName
+	d.resetDialog()
+	d.open.Set(false)
+	d.openDelete([]string{name}, false)
+}
+
+func (d *mcpServerDialog) openDelete(names []string, duplicate bool) {
+	d.deleteState.err.Set("")
+	d.deleteState.serverNames.Set(names)
+	d.deleteState.duplicate.Set(duplicate)
+	d.deleteState.open.Set(true)
+}
+
+func (d *mcpServerDialog) closeDelete() {
+	if d.vm.running.GetUntracked() {
+		return
+	}
+	d.deleteState.close()
+}
+
+func (d *mcpServerDialog) confirmDelete() {
+	if d.vm.running.GetUntracked() {
+		return
+	}
+	names := d.deleteState.serverNames.GetUntracked()
+	if len(names) == 0 {
+		d.deleteState.close()
+		return
+	}
+	d.deleteState.err.Set("")
+	api := d.api
+	runAction(d.vm, d.cx, actionOptions[bool]{
+		pageLock: true, reload: true, errorFallback: "删除 MCP 服务失败。",
+		work: func() (bool, error) {
+			_, err := api.DeleteWorkspaceMCP(names[0])
+			return true, err
+		},
+		onError:   func(message string) { d.deleteState.err.Set(message) },
+		onSuccess: func(bool) { d.deleteState.close() },
+	})
+}
+
+func (d *mcpServerDialog) deleteDescription() string {
+	desc := "删除后会一并移除各 MCP 路径配置文件里该 MCP 服务的条目。"
+	if d.deleteState.duplicate.Get() {
+		desc = "这个名字下的登记不止一条，删除时全部移除。" + desc
+	}
+	return desc
+}
+
+func (d *mcpServerDialog) node() core.Node {
+	errorOf := func(field string) func() string {
+		return func() string {
+			return d.form.Get().Errors[field]
+		}
+	}
+	transportToggle := choiceGroup("传输方式",
+		choiceChip("mcp-transport-stdio", "stdio",
+			func() bool { return d.form.Get().Transport == domain.TransportStdio },
+			d.busy,
+			func() { d.setTransport(domain.TransportStdio) },
+		),
+		choiceChip("mcp-transport-http", "http",
+			func() bool { return d.form.Get().Transport == domain.TransportHTTP },
+			d.busy,
+			func() { d.setTransport(domain.TransportHTTP) },
+		),
+		choiceChip("mcp-transport-sse", "sse",
+			func() bool { return d.form.Get().Transport == domain.TransportSSE },
+			d.busy,
+			func() { d.setTransport(domain.TransportSSE) },
+		),
+	)
+	transportLabel := core.Func(func(cx *core.Scope) core.Node {
+		c := ui.ColorsOf(cx)
+		return ui.HStack{Gap: 6, Children: []core.Node{
+			core.Text{Content: "传输方式", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
+			shared.InfoTip("`stdio` 使用本地命令启动，`http` 和 `sse` 使用远程连接。"),
+		}}
+	})
+	nameField := shared.Field(shared.FieldProps{
+		Label: "名称 *", Tip: "唯一标识。会作为配置里的 MCP 名称，只能包含字母、数字、- 和 _。",
+		TestID: "mcp-name", Value: func() string { return d.form.Get().Name },
+		OnChange: func(value string) {
+			d.updateForm("name", func(form *mcpFormState) { form.Name = value })
+		},
+		Error: errorOf("name"), Disabled: d.busy,
+	})
+	homepageField := shared.Field(shared.FieldProps{
+		Label: "主页", Tip: "选填。用于记录作者主页、项目地址或文档地址，不参与连接。",
+		TestID: "mcp-homepage", Value: func() string { return d.form.Get().Homepage },
+		OnChange: func(value string) {
+			d.updateForm("homepage", func(form *mcpFormState) { form.Homepage = value })
+		},
+		Disabled: d.busy,
+	})
+	stdioFields := shared.StackGap(10,
+		shared.Field(shared.FieldProps{
+			Label: "Command *", Tip: "本地启动命令，比如 `npx`、`uvx`、`docker`。",
+			TestID: "mcp-command", Value: func() string { return d.form.Get().Command },
+			OnChange: func(value string) {
+				d.updateForm("command", func(form *mcpFormState) { form.Command = value })
+			},
+			Error: errorOf("command"), Disabled: d.busy,
+		}),
+		startRow(12,
+			halfField(shared.Field(shared.FieldProps{
+				Label: "Args", Tip: "每行一个参数，按顺序写入数组，空行会忽略。",
+				TestID: "mcp-args", Value: func() string { return d.form.Get().Args },
+				OnChange: func(value string) {
+					d.updateForm("", func(form *mcpFormState) { form.Args = value })
+				},
+				Multiline: true, MinHeight: 72, Disabled: d.busy,
+			})),
+			halfField(shared.Field(shared.FieldProps{
+				Label: "Env", Tip: "每行一条 `KEY=VALUE`，会写入启动环境变量。",
+				TestID: "mcp-env", Value: func() string { return d.form.Get().Env },
+				OnChange: func(value string) {
+					d.updateForm("env", func(form *mcpFormState) { form.Env = value })
+				},
+				Error: errorOf("env"), Multiline: true, MinHeight: 72, Disabled: d.busy,
+			})),
+		),
+	)
+	remoteFields := shared.StackGap(10,
+		shared.Field(shared.FieldProps{
+			Label: "连接地址 *", Tip: "远程 MCP 服务地址，`http` 和 `sse` 都填这里。",
+			TestID: "mcp-url", Value: func() string { return d.form.Get().URL },
+			OnChange: func(value string) {
+				d.updateForm("url", func(form *mcpFormState) { form.URL = value })
+			},
+			Error: errorOf("url"), Disabled: d.busy,
+		}),
+		shared.Field(shared.FieldProps{
+			Label: "Headers", Tip: "每行一条 `KEY=VALUE`，会写入远程请求头。",
+			TestID: "mcp-headers", Value: func() string { return d.form.Get().Headers },
+			OnChange: func(value string) {
+				d.updateForm("headers", func(form *mcpFormState) { form.Headers = value })
+			},
+			Error: errorOf("headers"), Multiline: true, MinHeight: 86, Disabled: d.busy,
+		}),
+	)
+	timeoutField := core.View{
+		Style: core.Style{Width: core.Pct(50), MinWidth: core.Pt(0)},
+		Children: []core.Node{shared.Field(shared.FieldProps{
+			Label: "Timeout", Tip: "选填，单位毫秒。留空则不写入。", Placeholder: "毫秒",
+			TestID: "mcp-timeout", Value: func() string { return d.form.Get().Timeout },
+			OnChange: func(value string) {
+				d.updateForm("timeout", func(form *mcpFormState) { form.Timeout = value })
+			},
+			Error: errorOf("timeout"), Disabled: d.busy,
+		})},
+	}
+	body := []core.Node{
+		shared.FieldErrorFunc(errorOf("form"), "mcp-form-error"),
+		shared.StackGap(16,
+			shared.FormGroup(shared.FormGroupProps{
+				Title: "基本信息", TestID: "mcp-form-basic",
+				Children: []core.Node{startRow(12, halfField(nameField), halfField(homepageField))},
+			}),
+			shared.FormGroup(shared.FormGroupProps{
+				Title: "连接配置", TestID: "mcp-form-connection",
+				Children: []core.Node{
+					shared.Toolbar(transportLabel, transportToggle),
+					core.Show{When: func() bool { return d.form.Get().Transport == domain.TransportStdio }, Then: func(*core.Scope) core.Node {
+						return stdioFields
+					}},
+					core.Show{When: func() bool { return d.form.Get().Transport != domain.TransportStdio }, Then: func(*core.Scope) core.Node {
+						return remoteFields
+					}},
+				},
+			}),
+			shared.FormGroup(shared.FormGroupProps{
+				Title: "高级", TestID: "mcp-form-advanced",
+				Children: []core.Node{timeoutField},
+			}),
+		),
+	}
+	formDialog := shared.Dialog(shared.DialogProps{
+		Open: func() bool { return d.open.Get() },
+		OnOpenChange: func(open bool) {
+			if !open {
+				d.close()
+			}
+		},
+		TestID:      "mcp-create-dialog",
+		CloseTestID: "mcp-create-close",
+		Width:       shared.DialogWidthMedium,
+		Busy:        d.busy,
+		Eyebrow:     "MCP",
+		TitleFunc: func() string {
+			if d.form.Get().OriginalName != nil {
+				return "编辑 MCP 服务"
+			}
+			return "新增 MCP 服务"
+		},
+		Body: body,
+		Footer: []core.Node{
+			core.Show{When: func() bool { return d.form.Get().OriginalName != nil }, Then: func(*core.Scope) core.Node {
+				return ui.Button{Text: "删除 MCP 服务", Variant: ui.ButtonDanger, TestID: "mcp-delete-from-edit", Disabled: d.busy, OnPress: d.deleteFromEdit}
+			}},
+			shared.Spacer(),
+			ui.Button{
+				TextFunc: func() string {
+					if d.form.Get().OriginalName != nil {
+						return "保存"
+					}
+					return "添加"
+				},
+				Variant: ui.ButtonPrimary, TestID: "mcp-submit",
+				Busy: func() bool { return d.loading.Get() }, Disabled: d.busy, OnPress: d.submit,
+			},
+		},
+	})
+	renameDialog := shared.Dialog(shared.DialogProps{
+		Open: func() bool { return d.renameOpen.Get() },
+		OnOpenChange: func(open bool) {
+			if !open {
+				d.closeRename()
+			}
+		},
+		TestID:  "mcp-rename-confirm-dialog",
+		Width:   shared.DialogWidthNarrow,
+		Role:    core.RoleAlertDialog,
+		Eyebrow: "MCP",
+		TitleFunc: func() string {
+			return "重命名并同步: " + d.renameOriginal.Get() + " → " + d.renameNext.Get()
+		},
+		DescriptionFunc: func() string {
+			return "该 MCP 服务已安装到 " + itoa(len(d.renamePathIDs.Get())) + " 条 MCP 路径，重命名后需要同步更新这些路径的配置。"
+		},
+		Busy: func() bool { return d.renaming.Get() },
+		Body: []core.Node{
+			shared.FieldErrorFunc(func() string { return d.renameErr.Get() }, "mcp-rename-confirm-dialog-error"),
+		},
+		Footer: confirmFooter(func() bool { return d.renaming.Get() }, false, func() string {
+			if d.renaming.Get() {
+				return "同步中..."
+			}
+			return "同步 " + itoa(len(d.renamePathIDs.Get())) + " 条路径"
+		}, d.closeRename, d.confirmRename),
+	})
+	deleteDialog := shared.Dialog(shared.DialogProps{
+		Open: func() bool { return d.deleteState.open.Get() },
+		OnOpenChange: func(open bool) {
+			if !open {
+				d.closeDelete()
+			}
+		},
+		TestID:  "mcp-delete-dialog",
+		Width:   shared.DialogWidthNarrow,
+		Role:    core.RoleAlertDialog,
+		Eyebrow: "MCP",
+		TitleFunc: func() string {
+			return "删除 MCP 服务: " + strings.Join(d.deleteState.serverNames.Get(), ", ")
+		},
+		DescriptionFunc: d.deleteDescription,
+		Busy:            func() bool { return d.vm.running.Get() },
+		Body: []core.Node{
+			shared.FieldErrorFunc(func() string { return d.deleteState.err.Get() }, "mcp-delete-dialog-error"),
+		},
+		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
+			if d.vm.running.Get() {
+				return "删除中..."
+			}
+			return "确认删除"
+		}, d.closeDelete, d.confirmDelete),
+	})
+	return core.Group{formDialog, renameDialog, deleteDialog}
+}

@@ -45,8 +45,8 @@ const (
 //     其他失败（鉴权等）直接报，避免掩盖真实原因。
 //
 // 每次候选请求都记入 Attempts；全部候选失败时返回 Error 非空的结果而不是
-// error：Wails 的 error 只能带一条字符串，前端失败弹窗要按顺序列举每一跳
-// 实际请求了什么、拿到什么响应。
+// error：error 只能带一条字符串，前端失败弹窗需要按顺序列举每一跳实际请求
+// 了什么、拿到什么响应，所以请求失败走返回值。
 func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *FetchedModelsResult {
 	base := strings.TrimRight(provider.BaseURL, "/")
 	type candidate struct {
