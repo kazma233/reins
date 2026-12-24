@@ -8,7 +8,6 @@
 package agents
 
 import (
-	"fmt"
 	"runtime"
 	"strings"
 
@@ -391,45 +390,4 @@ func SpecBySourceApp(app SourceApp) *AgentSpec {
 		}
 	}
 	return nil
-}
-
-// RenderAgentLabelsTS 序列化 AgentSpecs 为前端常量文件
-// （src/shared/lib/agent-labels.ts）。文件路径保持不变是为了 AGENTS.md 与
-// 前端消费点的既有引用继续准确。输出必须与前端现有内容逐字节一致，
-// 由导出测试守卫（等价 Rust export_bindings_agent_labels + pnpm codegen）。
-func RenderAgentLabelsTS() string {
-	var labels, aliases, ids strings.Builder
-	for i := range AgentSpecs {
-		spec := &AgentSpecs[i]
-		fmt.Fprintf(&labels, "  %s: \"%s\",\n", spec.Key, spec.Label)
-		// 清单全部工具都可通过 workspace 预设配置分发落点：前端「关于页工具
-		// 名单」等从这里取，而不是自己再写一遍。
-		fmt.Fprintf(&ids, "  \"%s\",\n", spec.Key)
-		if spec.SourceApp != "" {
-			wire := string(spec.SourceApp)
-			if wire != spec.Key {
-				fmt.Fprintf(&aliases, "  %s: \"%s\",\n", wire, spec.Key)
-			}
-		}
-	}
-	// 头两行的触发说明与前端文件逐字节一致：改文案要先同步改这里与前端
-	// 文件（同一提交内）。
-	return fmt.Sprintf(`// 自动生成：go test ./internal/agents 触发。
-// 来源：internal/agents 的 AgentSpecs 清单（工具静态清单单一来源）；请勿手改。
-
-// agent 的产品名集中维护：会话来源、workspace 预设、providers 的界面文案
-// 都从这里取，避免同一个工具在不同界面出现 codex / Codex / claude 等不同写法。
-export const AGENT_LABELS: Record<string, string> = {
-%s};
-
-// 可配置的 agent 清单与顺序（与后端 AgentSpecs 清单一致）：workspace 预设、
-// 关于页工具名单等都从这里取，不再前端另维护一份拷贝。
-export const AGENT_IDS = [
-%s] as const;
-
-// 跨域 id 映射（wire id → 规范键）：session 来源等 wire 写法与规范键不同时
-// 显式列出；其余域 id 与规范键一致，不需要映射。
-export const AGENT_ID_ALIASES: Record<string, string> = {
-%s};
-`, labels.String(), ids.String(), aliases.String())
 }

@@ -1,7 +1,6 @@
-// types_wire_test.go：wire 契约形状的逐字节钉子。契约面是 frontend/bindings/
-// （wails 生成、前端唯一类型来源）：camelCase 字段、snake_case 枚举
-// （SkillLinkState 是唯一 camelCase 例外）、Option 区分省略与写 null。
-// 这里的断言与 wire 实际输出逐字节一致，漂移即测试红。
+// types_wire_test.go：JSON 序列化形状的逐字节钉子，供持久化与缓存/API 形状
+// 使用：camelCase 字段、snake_case 枚举（SkillLinkState 是唯一 camelCase
+// 例外）、Option 区分省略与写 null。漂移即测试红。
 package workspace
 
 import (

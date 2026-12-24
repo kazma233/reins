@@ -1,10 +1,8 @@
-// service.go：session 域的 Wails service 薄壳（对齐 Rust 版 session/
-// commands.rs 的 9 个命令）。只做参数归一与 *Inner/*Command 分发；运行时
-// goroutine 调度属于 Wails，错误经 error 返回（Wails 转 Promise reject，
-// message = error string，与 Rust Result<T,String> 口径一致）。
+// service.go：session 域的进程内入口（覆盖 session 命令面）。只做参数归一
+// 与 *Inner/*Command 分发；错误经 error 返回，message 与既有错误文案逐字一致。
 package session
 
-// SessionService：会话与用量域的 Wails service。SessionIndexState 由应用层
+// SessionService：会话与用量域的进程内入口。SessionIndexState 由应用层
 // （main）构造注入，进程内单实例。
 type SessionService struct {
 	state *SessionIndexState

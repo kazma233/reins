@@ -1,6 +1,6 @@
-// service_test.go：workspace 域 Wails 薄壳的测试适配器（决策记录
+// service_test.go：workspace 域入口的测试适配器（决策记录
 // 2026-12-13-service-shell-test-surface.md）。inner 行为由各域既有测试守护，
-// 这里只守壳内三件事：散参装配、wire 串解析报错、取消槽登记。
+// 这里只守入口内三件事：散参装配、wire 串解析报错、取消槽登记。
 package workspace
 
 import (

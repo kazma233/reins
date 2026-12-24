@@ -5,7 +5,6 @@ package agents_test
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -336,23 +335,4 @@ func TestEmptyEnvRedirectFallsBackToHome(t *testing.T) {
 	if !ok || got != joinSegs(home, ".agents", "skills") {
 		t.Fatalf("skills 恒落 HOME：got %q ok=%v", got, ok)
 	}
-}
-
-// 与 Rust export_bindings_agent_labels 同一模式的导出测试：渲染输出与
-// frontend/src/shared/lib/agent-labels.ts 必须逐字节一致；不一致时覆写前端
-// 文件（迁移后的 codegen 通道）并失败退出，让人按 diff 校对前端消费点。
-func TestExportBindingsAgentLabelsByteIdentical(t *testing.T) {
-	content := RenderAgentLabelsTS()
-	path := filepath.Join("..", "..", "frontend", "src", "shared", "lib", "agent-labels.ts")
-	current, err := os.ReadFile(path)
-	if err == nil && string(current) == content {
-		return
-	}
-	if writeErr := os.WriteFile(path, []byte(content), 0o644); writeErr != nil {
-		t.Fatalf("写入 agent-labels.ts 失败: %v", writeErr)
-	}
-	if err != nil {
-		t.Fatalf("agent-labels.ts 缺失（%v），已重新生成，请再次运行确认", err)
-	}
-	t.Fatal("渲染输出与 frontend/src/shared/lib/agent-labels.ts 不一致，已覆写，请检查 git diff")
 }

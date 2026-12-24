@@ -194,6 +194,10 @@ func (a *CodexAdapter) RestrictedPaths(env *support.Environment) []string {
 	return nil
 }
 
+// CodexRestartHint：Codex 0.159 起模型目录由后台守护进程缓存，应用后需重启
+// 守护进程才能读到新目录；应用/同步弹窗经 ApplyNotes 展示，帮助弹窗也包含。
+const CodexRestartHint = "已运行的 Codex 不会自动读取本次变更：请完全退出 Codex 后重开；仍未生效时执行 codex app-server daemon restart（Codex 0.159 起模型目录由后台守护进程缓存）。"
+
 func (a *CodexAdapter) Capability() AppCapability {
 	return AppCapability{
 		SupportedProtocols:  []ProviderProtocol{ProtocolOpenaiResponses},
@@ -206,10 +210,10 @@ func (a *CodexAdapter) Capability() AppCapability {
 		SupportedReasoningLevels: codexSupportedLevels,
 		BehaviorNotes: []string{
 			"单活动提供商：应用会替换 Codex 当前配置中的供应商设置。",
-			"已运行的 Codex 不会自动读取变更（0.159 起模型目录由后台守护进程缓存）：完全退出后重开；仍未生效时执行 codex app-server daemon restart。",
 			"Codex 桌面应用的模型控件只展示其设置里「可用推理强度」勾选过的档位。",
 			"Reins 另写 reins-models.json 模型目录（整体替换语义）：应用期间 Codex 内置模型不出现在选择器，移除平台后恢复。",
 		},
+		ApplyNotes: []string{CodexRestartHint},
 	}
 }
 

@@ -1,0 +1,287 @@
+package shared
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+type Tone int
+
+const (
+	ToneNeutral Tone = iota
+	ToneAccent
+	ToneSuccess
+	ToneWarn
+	ToneDanger
+)
+
+func badgeVariant(tone Tone) ui.BadgeVariant {
+	switch tone {
+	case ToneAccent:
+		return ui.BadgeAccent
+	case ToneSuccess:
+		return ui.BadgeSuccess
+	case ToneWarn:
+		return ui.BadgeWarn
+	case ToneDanger:
+		return ui.BadgeDanger
+	default:
+		return ui.BadgeNeutral
+	}
+}
+
+func Badge(text string, tone Tone) core.Node {
+	return ui.Badge{Text: text, Variant: badgeVariant(tone)}
+}
+
+func BadgeFunc(text func() string, tone func() Tone, testID string) core.Node {
+	return ui.Badge{TextFunc: text, VariantFunc: func() ui.BadgeVariant { return badgeVariant(tone()) }, TestID: testID}
+}
+
+func BadgeTestID(text string, tone Tone, testID string) core.Node {
+	return ui.Badge{Text: text, Variant: badgeVariant(tone), TestID: testID}
+}
+
+// ResultBadge 是绑定到对象结果的内联状态标识（成功/失败），不是全局提示。
+func ResultBadge(text string, tone Tone, testID string) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		icon := lucide.Check
+		iconTone := colors.Up
+		if tone != ToneSuccess {
+			icon = lucide.X
+			iconTone = colors.Danger
+		}
+		trigger := core.View{
+			TestID:    testID,
+			Role:      core.RoleStatus,
+			Label:     text,
+			Focusable: func() bool { return true },
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+			StyleFunc: func() core.Style {
+				return core.Style{FocusVisible: ui.FocusRing(cx, 2)}
+			},
+			Children: []core.Node{
+				ui.IconOf(icon, 12, func() core.Color { return iconTone() }),
+				ui.Badge{Text: text, Variant: badgeVariant(tone)},
+			},
+		}
+		return Tooltip{
+			Text: text, Placement: core.PlaceTop, Trigger: trigger,
+			TestID: testID + "-tooltip", BubbleTestID: testID + "-tooltip-bubble",
+		}
+	})
+}
+
+func FieldError(message string, testID string) core.Node {
+	if message == "" {
+		return core.Group(nil)
+	}
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.Text{TestID: testID, Role: core.RoleAlert, Content: message, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Danger)}
+	})
+}
+
+func FieldErrorFunc(message func() string, testID string) core.Node {
+	if message == nil {
+		return core.Group(nil)
+	}
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.Show{
+			When: func() bool { return message() != "" },
+			Then: func(*core.Scope) core.Node {
+				return core.Text{TestID: testID, Role: core.RoleAlert, ContentFunc: message, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Danger)}
+			},
+		}
+	})
+}
+
+// LoadErrorBox shows an inline error with an explicit retry.
+func LoadErrorBox(message func() string, retrying func() bool, retryLabel string, onRetry func(), testID string) core.Node {
+	if message == nil {
+		return core.Group(nil)
+	}
+	if retryLabel == "" {
+		retryLabel = "重试"
+	}
+	retryingFn := func() bool { return retrying != nil && retrying() }
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.Show{
+			When: func() bool { return message() != "" },
+			Then: func(cx *core.Scope) core.Node {
+				messageText := core.Text{
+					ContentFunc: message,
+					Style: ui.TypeBody.Merge(core.Style{
+						FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
+					}),
+					StyleFunc: ui.Colored(colors.Danger),
+				}
+				children := []core.Node{messageText}
+				if onRetry != nil {
+					children = append(children, ui.Button{
+						Text: retryLabel, Size: ui.SizeSmall, Variant: ui.ButtonDanger,
+						Disabled:  retryingFn,
+						Busy:      retryingFn,
+						BusyLabel: "重试中…",
+						OnPress:   onRetry,
+						TestID:    testID + "-retry",
+					})
+				}
+				return core.View{
+					TestID: testID,
+					Role:   core.RoleAlert,
+					Style: core.Style{
+						Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12,
+						Padding: core.Symmetric(8, 12), CornerRadius: ui.RadiusControl, BorderWidth: 1,
+					},
+					StyleFunc: func() core.Style {
+						return core.Style{Background: ui.TintsOf(cx).Danger(), BorderColor: colors.Danger()}
+					},
+					Children: children,
+				}
+			},
+		}
+	})
+}
+
+func InfoTip(text string) core.Node {
+	return InfoTipFunc(func() string { return text })
+}
+
+func InfoTipFunc(text func() string) core.Node {
+	if text == nil {
+		return core.Group(nil)
+	}
+	return Tooltip{
+		TextFunc: text,
+		Trigger: ui.IconButton{
+			Icon:      lucide.Info,
+			LabelFunc: func() string { return "说明：" + text() },
+			// The outer Tooltip renders the tip; suppress IconButton's
+			// implicit label tooltip so only one bubble opens.
+			Tooltip:  func() string { return "" },
+			Size:     22,
+			IconSize: 14,
+		},
+	}
+}
+
+// FieldProps configures a labeled input field with optional static tip and
+// inline semantic error text.
+type FieldProps struct {
+	Label       string
+	Tip         string
+	Placeholder string
+	TestID      string
+	Value       func() string
+	OnChange    func(string)
+	OnBlur      func()
+	OnSubmit    func(string)
+	Error       func() string
+	Disabled    func() bool
+	Readonly    bool
+	Multiline   bool
+	MinHeight   core.Points
+	Hidden      func() bool
+}
+
+// Field renders a label row (with optional InfoTip), a ui.Input and its
+// inline FieldError. The error clears when the caller's state clears it.
+func Field(p FieldProps) core.Node {
+	build := func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		disabled := p.Disabled
+		if disabled == nil {
+			disabled = func() bool { return false }
+		}
+		children := make([]core.Node, 0, 3)
+		if p.Label != "" || p.Tip != "" {
+			labelChildren := make([]core.Node, 0, 2)
+			if p.Label != "" {
+				labelChildren = append(labelChildren, tokenText(p.Label, ui.TypeLabel, colors.Text))
+			}
+			if p.Tip != "" {
+				labelChildren = append(labelChildren, InfoTip(p.Tip))
+			}
+			children = append(children, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: labelChildren})
+		}
+		input := ui.Input{
+			Value: p.Value, OnChange: p.OnChange, Placeholder: p.Placeholder,
+			Label: p.Label, TestID: p.TestID, Disabled: disabled,
+			Readonly: p.Readonly, Multiline: p.Multiline, OnSubmit: p.OnSubmit, OnBlur: p.OnBlur,
+			Invalid: func() bool { return p.Error != nil && p.Error() != "" },
+		}
+		if p.Multiline {
+			minHeight := p.MinHeight
+			if minHeight == 0 {
+				minHeight = 84
+			}
+			input.Style = core.Style{MinHeight: core.Pt(minHeight)}
+		}
+		children = append(children, input)
+		if p.Error != nil {
+			children = append(children, FieldErrorFunc(p.Error, p.TestID+"-error"))
+		}
+		return core.View{Style: core.Style{Gap: 4}, Children: children}
+	}
+	if p.Hidden != nil {
+		return core.Show{When: func() bool { return !p.Hidden() }, Then: build}
+	}
+	return core.Func(build)
+}
+
+// LabeledInput wraps a field label, input and inline error.
+func LabeledInput(label, placeholder string, value func() string, onChange func(string), errMsg func() string, disabled func() bool, testID string) core.Node {
+	return Field(FieldProps{
+		Label: label, Placeholder: placeholder, Value: value, OnChange: onChange,
+		Error: errMsg, Disabled: disabled, TestID: testID,
+	})
+}
+
+// SecretInput masks the value by default and offers an explicit reveal toggle.
+func SecretInput(value func() string, onChange func(string), label, placeholder, testID string, disabled func() bool) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		shown := core.NewSignal(cx, false)
+		colors := ui.ColorsOf(cx)
+		children := make([]core.Node, 0, 2)
+		if label != "" {
+			children = append(children, tokenText(label, ui.TypeLabel, colors.Text))
+		}
+		children = append(children, core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+			Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					// core.Input 的 Masked 不是动态字段；切换显隐时重建输入框，
+					// 受控 Value 仍来自外层信号，不丢内容也不改变语义。
+					inputStyle := core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}
+					if shown.Get() {
+						return ui.Input{Value: value, OnChange: onChange, Placeholder: placeholder, Label: label, Disabled: disabled, TestID: testID, Style: inputStyle}
+					}
+					return ui.Input{Value: value, OnChange: onChange, Masked: true, Placeholder: placeholder, Label: label, Disabled: disabled, TestID: testID, Style: inputStyle}
+				}),
+				ui.IconButton{
+					Icon: func() *core.SVG {
+						if shown.Get() {
+							return lucide.EyeOff()
+						}
+						return lucide.Eye()
+					},
+					LabelFunc: func() string {
+						if shown.Get() {
+							return "隐藏密钥"
+						}
+						return "显示密钥"
+					},
+					Disabled: disabled,
+					OnPress:  func() { shown.Set(!shown.GetUntracked()) },
+					TestID:   testID + "-toggle",
+				},
+			},
+		})
+		return core.View{Style: core.Style{Gap: 4}, Children: children}
+	})
+}

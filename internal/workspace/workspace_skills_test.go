@@ -6,6 +6,7 @@ package workspace
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,49 @@ func TestSkillSourceViewsSerializeWithCamelCaseFields(t *testing.T) {
 		if _, exists := value[forbidden]; exists {
 			t.Fatalf("不应出现 %s：%v", forbidden, value)
 		}
+	}
+}
+
+func TestUpdateSkillSourceRefClearAndLocalRefIgnore(t *testing.T) {
+	store, _ := newTestStore(t, "update-skill-source-ref")
+	writeFileT(t, store.ConfigPath(), `skill_sources:
+  - id: git-src
+    type: git
+    repo: https://github.com/acme/skills.git
+    ref: dev
+  - id: local-src
+    type: local
+    root_path: /tmp/local-skills
+`)
+	state, err := UpdateSkillSourceInner(store, SkillSourceMutationInput{
+		SourceID: "git-src", Ref: strPtr(""),
+		IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+	})
+	if err != nil {
+		t.Fatalf("clear git ref: %v", err)
+	}
+	var gitSource *SkillSourceConfigView
+	for i := range state.Document.Config.SkillSources {
+		if state.Document.Config.SkillSources[i].ID == "git-src" {
+			gitSource = &state.Document.Config.SkillSources[i]
+		}
+	}
+	if gitSource == nil || gitSource.Ref != nil {
+		t.Fatalf("cleared git ref must be nil: %+v", gitSource)
+	}
+	if !strings.Contains(gitSource.Label, "· default") {
+		t.Fatalf("cleared ref label = %q", gitSource.Label)
+	}
+	// local 来源的 ref 字段即使旧调用方误传也不会落盘。
+	if _, err := UpdateSkillSourceInner(store, SkillSourceMutationInput{
+		SourceID: "local-src", Ref: strPtr("main"),
+		IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+	}); err != nil {
+		t.Fatalf("update local source: %v", err)
+	}
+	rawContent := readFileT(t, store.ConfigPath())
+	if strings.Contains(rawContent, "ref: main") {
+		t.Fatalf("local source must not store ref: %s", rawContent)
 	}
 }
 

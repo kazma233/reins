@@ -1,7 +1,6 @@
-// service_test.go：providers 域 Wails 薄壳的测试适配器（决策记录
-// 2026-12-13-service-shell-test-surface.md）。壳内真东西是 wire 串 → 枚举的
-// 解析边界（Rust serde 反序列化的对应物）：正常路径解析通过并委托 inner，
-// 未知 wire 串在壳内拒绝且文案逐字固定。
+// service_test.go：providers 域入口的测试适配器（决策记录
+// 2026-12-13-service-shell-test-surface.md）。入口真正做的是 wire 串 → 枚举的
+// 解析边界：正常路径解析通过并委托 inner，未知 wire 串在入口拒绝且文案逐字固定。
 package providers
 
 import (

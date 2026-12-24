@@ -1,0 +1,136 @@
+version: '3'
+
+vars:
+  APP: reins
+  ID: me.kazma.reins
+  SIGN_IDENTITY: ""
+
+tasks:
+  default:
+    desc: 列出所有任务
+    cmds:
+      - task --list
+
+  build:
+    desc: 构建当前平台应用（不生成安装器）
+    cmds:
+      - task: build-{{OS}}
+
+  build-darwin:
+    platforms: [darwin]
+    cmds:
+      - |
+        set -e
+        target="$(go env GOARCH)"
+        if [ "$target" = "amd64" ]; then target="x64"; fi
+        go tool nsgo build -target "macos_${target}" -installers=false
+
+  build-windows:
+    platforms: [windows]
+    cmds:
+      - |
+        set -e
+        target="$(go env GOARCH)"
+        if [ "$target" = "amd64" ]; then target="x64"; fi
+        go tool nsgo build -target "windows_${target}" -installers=false
+
+  build-linux:
+    platforms: [linux]
+    cmds:
+      - |
+        set -e
+        target="$(go env GOARCH)"
+        if [ "$target" = "amd64" ]; then target="x64"; fi
+        go tool nsgo build -target "linux_${target}" -installers=false
+
+  dev:
+    desc: 本机原生开发运行
+    cmds:
+      - go tool nsgo dev
+
+  check:
+    cmds:
+      - gofmt -w .
+      - go tool nsgo check
+
+  test:
+    cmds:
+      - go tool nsgo test
+
+  install:
+    desc: 安装到当前用户（构建 + 平台桌面集成）
+    cmds:
+      - task: build
+      - task: install-{{OS}}
+
+  uninstall:
+    desc: 卸载当前用户安装（保留应用数据）
+    cmds:
+      - task: uninstall-{{OS}}
+
+  install-darwin:
+    platforms: [darwin]
+    cmds:
+      - |
+        set -e
+        src="$(find dist -maxdepth 3 -name 'Reins.app' -type d | head -n 1)"
+        if [ -z "$src" ]; then
+          echo "missing built Reins.app in dist/" >&2
+          exit 1
+        fi
+        mkdir -p "$HOME/Applications"
+        rm -rf "$HOME/Applications/Reins.app"
+        cp -R "$src" "$HOME/Applications/Reins.app"
+        if [ -n "{{.SIGN_IDENTITY}}" ]; then
+          codesign --force --sign "{{.SIGN_IDENTITY}}" "$HOME/Applications/Reins.app"
+        fi
+        echo "installed Reins -> $HOME/Applications/Reins.app"
+
+  uninstall-darwin:
+    platforms: [darwin]
+    cmds:
+      - rm -rf "$HOME/Applications/Reins.app"
+
+  install-linux:
+    platforms: [linux]
+    cmds:
+      - |
+        set -e
+        src="$(find dist -maxdepth 4 -type f \( -name 'Reins' -o -name 'reins' \) | head -n 1)"
+        if [ -z "$src" ]; then
+          echo "missing built binary in dist/" >&2
+          exit 1
+        fi
+        install -Dm755 "$src" "$HOME/.local/bin/{{.APP}}"
+      - install -Dm644 assets/IconLinux.png "$HOME/.local/share/icons/hicolor/128x128/apps/{{.ID}}.png"
+      - mkdir -p "$HOME/.local/share/applications"
+      - |
+        cat > "$HOME/.local/share/applications/{{.ID}}.desktop" <<EOF
+        [Desktop Entry]
+        Type=Application
+        Name=reins
+        Exec={{.APP}}
+        Icon={{.ID}}
+        Categories=Development;
+        EOF
+      - command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" || true
+      - command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" || true
+      - echo "installed {{.APP}} -> $HOME/.local"
+
+  uninstall-linux:
+    platforms: [linux]
+    cmds:
+      - rm -f "$HOME/.local/bin/{{.APP}}"
+      - rm -f "$HOME/.local/share/icons/hicolor/128x128/apps/{{.ID}}.png"
+      - rm -f "$HOME/.local/share/applications/{{.ID}}.desktop"
+      - command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" || true
+
+  install-windows:
+    platforms: [windows]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\\install-windows.ps1" -App {{.APP}}
+
+  uninstall-windows:
+    platforms: [windows]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\\uninstall-windows.ps1" -App {{.APP}}

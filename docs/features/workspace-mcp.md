@@ -1,0 +1,251 @@
+# MCP 顶层页
+
+- 功能域：workspace MCP 顶层页（模式 `mcp` / `rail-mcp`；MCP 服务登记、MCP 路径、矩阵同步与预演确认）
+- 历史参考（旧 Wails/Vue 前端已于 2026-12-24 删除，仅作背景）：`frontend/src/features/workspace/components/panels/McpPanel.vue`、`McpCard.vue`、`ConfigProblemCard.vue`、`ProjectPathPresets.vue`、`dialogs/{McpCreateDialog,McpPathCreateDialog,McpSyncDialog}.vue`、`composables/{useMcpMutations,useMcpPathMutations,useMcpSync,useProjectPathPresets}.ts`、`mcpForm.ts`、`mcpSync.ts`、`model.ts`、`types.ts`、`api.ts` 及相关测试；文档依据 `docs/decisions/2026-11-28-mcp-matrix-sync.md`、`2026-11-19-mcp-format-detection-by-extension.md`、`2026-12-05-workspace-panel-entry-and-display.md`、`2026-12-09-provider...` 不适用，`2026-12-12-config-entry-problems.md`、`2026-12-13-mcp-matrix-cell-actions.md`、`2026-12-13-mcp-writer-interface-narrowing.md`、`2026-12-21-mcp-name-charset.md`、`2026-12-12-delete-cleans-disk-before-registration.md`、`docs/context/2026-09-15-mcp-config-mapping.md`
+- 壳/公共约定：[workspace.md](workspace.md)、[shared-ui.md](shared-ui.md)
+- BDD：[bdd-workspace-mcp](../context/bdd-workspace-mcp.md)
+
+## 1. 核心模型（业务语义，必须保留）
+
+### 1.1 MCP 服务登记（`mcps:`）
+
+字段：`name`（登记名/条目名）、`transport`（`stdio` / `http` / `sse`）、`created_at`（创建时间毫秒，service 创建时填、更新保留；可为空）、`homepage`（可选）、stdio 用 `command`（必填）/`args`/`env`；远程用 `url`（必填）/`headers`；`timeout`（可选，毫秒）。**`enabled` 已废弃**：旧配置里的 `enabled` 被忽略、不再写回、不再写入工具配置。MCP 无启停开关，登记在盘上由矩阵同步决定写入/移除。
+
+- 创建/改名名规则：`mcp name` trim 非空；新建与改名（新名 != 旧名）只收 `[A-Za-z0-9_-]+`（`mcp name 只能包含字母、数字、- 和 _：{name}`）；**存量名未改名豁免字符集**（历史名原地编辑/删除放行）。创建同名已存在报 `mcp name 已存在：{name}`；删除按名字移除所有同名（重复）raw 登记。
+- 创建/更新 `normalizeRawMcp`：`homepage/command/url` trim 空变 nil；`args` trim 去空行；`env`/`headers` 只 trim 键并丢弃空键，**值不 trim**（前端解析时 trim 值；后端归一按现有契约）；transport 分支校验：stdio 无 command 报 `stdio MCP 必须提供 command。`；http/sse 无 url 报 `远程 MCP 必须提供 mcp 链接。`；未知 transport `未知 transport：{value}`。
+- service 侧（旧 wire 入口）：`CreateWorkspaceMCP` 解析 transport 字符串，壳内填 `created_at = currentTimestampMs()`（系统时钟早于 Unix 纪元归 0）；`UpdateWorkspaceMCP` 解析 transport 不填 created_at。新 Go UI 直接传类型化枚举/参数，参数校验仍保留。
+- 删除 `DeleteWorkspaceMCP(name)`：**先盘面清理、后提交登记**：配置锁内 `Document()`；从 raw 移除同名（全部重复）登记；对**解析得了的** MCP 路径（`document.Config().McpPaths`）逐个按 writer 的认领键（`entryKeyFor(serverName)`，如 dsh 清洗名）移除条目；全部清理成功才 commit 写回 config.yaml。清理失败（路径文件读/解析/写失败）立即返回错误、登记保留、已清理的其他路径不回滚；重试幂等可继续完成。解析不了的路径（问题条目）跳过不报错、不清理。删除后不自动恢复已清条目；若放弃删除，可通过同步按登记装回。`updatedPaths` 返回 config.yaml 与有移除的路径去重排序。
+
+### 1.2 MCP 路径（`mcp_paths:`）
+
+字段：`name`（条目名，只 trim 非空 `路径条目名不能为空。`，无字符集限制）、`config_path`（配置文件真实路径，空报 `MCP 路径 {name} 的 config_path 不能为空。`）、`config_type`（配置格式，创建时选定，**创建后不可更换**；未知 `config_type` 整份配置在 YAML 解析层拒绝，错误 `未知 config_type：{value}`；旧 `hermes` 归一为 `common`）、`config_prefix`（写入节点前缀，按格式 `prefixRequired` 决定必填；留空时按**条目名**回落内置默认前缀，如条目名 `codex` 回落 `mcp_servers`；编辑不传 configType，后端保留存量值；`config_prefix` 显式 `""` 在解析时不回落默认并可能触发 common 必填错误）。
+
+- 删除 `DeleteMcpPath(name, cleanup)`：
+  - `cleanup=false`（或不清理）：只删 raw 登记，不动任何配置文件；问题条目也可删。
+  - `cleanup=true`：先清理该路径自己的配置文件（读取该路径并列出/移除 writers 认领的 Reins 已配置 server 条目；按 `config.Mcps` 中每条 server 的 `entryKeyFor` 判断是否已写入）；全部成功后才删登记；清理失败登记保留可重试。`cleanup=true` 且路径解析不了：返回错误 `MCP 路径 {name} 无法解析，不能清理它的配置文件：{problem.Message} 可以不带清理、只删除登记。`（UI 对此类路径自动走 cleanup=false，不暴露清理开关）。
+  - 清理预演 `PreviewMcpPathCleanup(name)`：只读；解析不了返回同样的错误；成功返回将一并移除的 server 名清单（排序）。
+- 预设 `GetMcpPathPresets`：按 `AgentSpecs` 顺序为路径非空的工具生成 `{name=Label, configPath=DisplayPath, configPrefix, configType, formatDescription}`（当前含 Codex/Claude Code/OpenCode/ZCode/Grok Build/Pi/DeepSeek Harness/HermesAgent；路径跟随 env 重定向；Hermes 归一 common；dsh prefix 空）。`GetMcpFormatInfos`：按格式首次出现顺序给 `{configType, description, formatExamples, prefixRequired}`（common/opencode/grokbuild/dsh；示例用该格式首个工具约定前缀生成 `my-server` 示例；构造失败返回空示例不报错）。
+- 项目内路径快捷拼接：`GetProjectPathPresets` 只给有项目布局的工具（无 Hermes），字段含 `skillDir/mcpConfigPath/mcpConfigPrefix/mcpConfigType`；见 skills 文档 §7.2 通用 composer 行为。
+
+### 1.3 配置格式 writer 与文件操作（后端，必须保持）
+
+- 格式判定**只看扩展名**（小写 basename 最后一个点后缀；隐藏文件 `.json` 无扩展名）：`.json` → JSON；`.toml` → TOML；`.yaml/.yml` → YAML；其他报 `无法从文件名推断 MCP 配置格式：{path}，仅支持 json、toml 与 yaml`（不再内容探测）。
+- `common`（prefixRequired=true，支持 JSON/TOML/YAML）：
+  - JSON：stdio `{type:"stdio", command, args(空写[]), env(空写{})}`；http/sse `{type:"http"|"sse", url, headers?(非空才写)}`；不写 timeout / enabled。
+  - TOML：stdio `command`, `args`/`env` 仅非空；http/sse `url`, `http_headers`（不是 headers）仅非空；`timeout` 写 `tool_timeout_sec = float64(ms)/1000` 浮点秒；不写 type/enabled。
+  - YAML：stdio `command/args?/env?`；http/sse `url/headers?`；不写 type/timeout；空集合省略；用 `yaml.Node` 手术保留注释/键序/无关键；节点缺失创建映射，根/中间非映射报错（含「必须是映射」语义）；删空保留空映射/空集合。
+- `opencode`（prefixRequired=true）：JSON（带根 `$schema` 头 `https://opencode.ai/config.json`，写 `mcp.servers`；stdio `{type:"local", command:[command,...args], environment?(非空)}`；remote `{type:"remote", url, headers?(非空)}`；`timeout` 毫秒整数；不写 enabled）；仅 JSON；TOML 报 `OpenCode config type 不支持 TOML。`；YAML 载体不支持报 `该 config type 不支持 YAML 载体。`。
+- `grokbuild`（prefixRequired=true）：仅 TOML（其他扩展名四操作报 `Grok Build config type 仅支持 TOML。`）；stdio/remote 用 `headers`、`command/args?/env?`、`url`；`timeout` 必须整秒（毫秒须为 1000 倍数，否则 `Grok Build MCP timeout 必须是整秒（毫秒值须为 1000 的倍数）。`），写整数 `tool_timeout_sec`；不写 enabled/type、不写 http_headers。
+- `dsh`（prefixRequired=false，无 prefix 概念）：Cordis patch YAML，认领 `name == "@deepseek-ai/dsh-mcp-client"` 且 `config.serverName == dshServerName(serverName)` 的 insert 条目；`serverName` 清洗：trim → 非 `[A-Za-z0-9_-]` 替换 `-` → 截断 32 字节；条目 `id: reins-{mcp}-{serverName}`、name 单引号样式；stdio config 键序 `serverName, transport:"stdio", command, args, env, cwd: UserHomeDir(), toolCallTimeoutMs: timeout ?? 60000, failOnStartupError:false`（无 HOME 报错 `无法解析 HOME 目录。`）；remote http/sse 都映射 `transport:"streamable-http"`，`serverName,url,headers?`；apply 命中原地替换 whole entry，否则追加 insert；保留其余用户操作（含 `!!js` 标签）不整文件重写；remove 删除命中 entry，insert list 变空则删该 op，删空仍写 `[]\n`；缺失文件 remove 为 noop 不创建文件；preview 返回操作序列 YAML 文本。
+- JSON 读写：读取缺失/空 → 空 map；容忍 JSONC 注释/尾逗号再严格解码（`JSON 配置解析失败：{path}`；根非 object → `JSON 配置根节点必须是 object：{path}`）；写入整文件 2 空格缩进、键字典序、尾部换行、不转义 HTML，`WriteAtomic` 自动建父目录临时文件 rename；错误 `写入 JSON 配置失败：{path}` 等。
+- TOML 读写：缺失/空 → 空 map；解析失败 `TOML 配置解析失败：{path}：{err}`；写入整文件重写（不保留注释），契约是合法 TOML + 语义往返 + 幂等。
+- YAML：缺失/空白/根 null → 空映射节点；根非映射报 `YAML 配置根节点必须是映射：{path}`；节点手术保留注释/键序。
+- 条目构造防御校验：stdio 缺 command → `stdio MCP 缺少 command`；远程缺 url → `远程 MCP 缺少 mcp 链接`；未知 transport。`previewEntry` 先确认目标文件可解析再构造条目——写不进的文件不参与预览（构造失败进 `failedCreates`）。
+- 配置视图 `McpPathView` **不含 configType**：包含 name、configPath(DisplayPath)、configPrefix、mcpFormatDescription、mcpFormatExamples、prefixRequired、sseUnsupported；按 pathId 字典序输出。
+- SSE 防呆知识在 `internal/agents`（当前 pi 的 `mcp.json` 不接受 legacy SSE），后端按**配置文件路径**判定（展开/项目相对路径后缀、大小写不敏感），与路径条目名无关，下发 `sseUnsupported`；矩阵禁用 SSE server 在该路径的格子并给出原因 `该工具不接受 SSE transport 的 MCP。`。
+- 巡检 `inspection.mcps`：每个解析得了的 server 对每条解析得了的路径按 writer 认领键查在场：存在 `present`（detail「目标配置里已经存在同名条目。」）；缺失 `missing`（detail「目标配置里还没有同名条目。」）；读取/解析失败 `error`（detail「读取目标配置失败：{err}」）。同一次巡检按路径缓存条目读取；只读不改文件。问题条目没有巡检。
+
+### 1.4 矩阵同步语义
+
+- 行 = 登记的 MCP server（解析形态），列 = MCP 路径。格子状态取巡检；勾选集合 = 期望态，**未传/未勾 = 未勾选**：每条路径收敛到该列勾选集合：
+  - 勾选 + 未装（missing）→ `create` 写入；
+  - 勾选 + 已装（present）→ `refresh` 刷新（覆盖为登记内容，纯刷新不进确认清单）；
+  - 未勾 + 已装 → `remove` 移除；
+  - 未勾 + 未装 → `none`。
+  只收敛**登记在册的 server 名**（writer 的 `entryKeyFor` 口径），工具配置文件里手工其他条目永不触碰；同时只处理解析得了的路径，读失败路径整列/格禁用并在预演 warning 记录跳过，不中断其他路径。
+- 梳理：`planMcpSync` 对输入 cells trim 后未知格子（空 server/path、server 不在 Mcp、path 不在 McpPaths）记 warning `跳过未知格子：{原值 server} → {原值 path}（登记里不存在）。`；重复 cell 合并。预演/执行在 store 锁内用同一份最新配置快照，执行严格要求配置整份可解析（`StrictConfig`，有任何问题条目整份拒绝报第一条）；预演 `PreviewMcpSync` 用 `store.Parse()` 严格入口同样整份拒绝；未知格子/坏路径 warning 进入预演/执行结果 warnings。
+- **预演 `PreviewMcpSync({cells})`**：只读；返回 `{items, failedCreates, warnings}`：
+  - items 只列状态会变化的格子：create（带 `configPath`、`format`、`content` 条目本体序列化文本、`detail:"条目不存在，将新建。"`）、remove（带 configPath、`detail:"条目已存在，将移除。"`）；refresh/none 不进清单（纯刷新 items 为空）。
+  - 创建项构造失败（含目标文件不可解析/格式不支持/超时不能整秒等）只进 `failedCreates`（带 action=create、detail 错误原因；ConfigPath 空、Format/Content nil），不进 items、不执行；预演阶段 path 读取失败 → warning `MCP 路径 {name} 读取失败，本次同步不涉及该路径：{err}。` 并跳过该路径。
+  - 预演返回的 `warnings` 旧前端在预演确认阶段**未展示**（见 §7 缺口），执行阶段重新计算的 warnings 会展示。
+- **执行 `SyncMcpsToPaths({cells})`**：严格配置校验后按路径字典序、server 字典序串行逐格原子写；一处失败不中断其余：成功 create/refresh → `Applied`（detail 含 `已写入 {DisplayPath}` 语义），成功 remove 且有实际移除 → `Removed`（detail 含 `已从 {path.Name} 移除 {server}`），remove 发现条目已不存在为 noop 不进 `Removed`；失败 create/refresh/remove → `Failed{server,path,detail=err.Error()}`；未知/坏路径/跳过 → `Warnings`。返回 `{applied, removed, failed, warnings}`。同步整批不自动取消/不抛半途中止；执行失败按格落回。
+- 同步完成后：status 表达成功（刷新后的矩阵），预演确认弹窗关闭，同步弹窗保持打开，用户勾选不重置；逐格失败/构造失败落回对应矩阵格子（标记与原因），无对象归属的整批 warnings 才显示在同步弹窗动作区结果文本。
+- 默认勾选（打开同步弹窗）= `present` 且可选格子全部勾选，因此默认动作纯刷新；错误格（路径状态 error）与 SSE 不支持格不可选、不参与行列全选/全选、不进勾选集合；disabled 格显示 `—` 与原因 title。
+
+## 2. MCP 顶层页主视图
+
+MCP 是模式栏顶层页（`mcp-page`）：单一页头左侧标题「MCP」+ 说明，右侧页头动作区 `mcp-panel-actions` 含同步/新增按钮与刷新 `mcp-refresh`；展示区 `mcp-panel-body` 内为两列小卡片列表（`mcp-columns`）。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
+
+- 页头动作区：**同步**（primary）、**新增 MCP 服务**（secondary）、**新增 MCP 路径**（secondary），均 `disabled=runningAction`；刷新 `mcp-refresh` 同在本页页头动作区内。
+- 展示区两列独立滚动；列标题直接放在页面背景上，**不再用外层 `Panel` 大卡片包住整列**；每个条目与问题条目都是独立小卡片（`mcp-card-N` / `mcp-path-card-N` / `config-problem-card`），卡片间以间距分隔：
+  - 左列「MCP 服务 · N 项」（N=解析形态 `config.mcps` 数量，问题条目不计数）：先渲染 `mcpProblems` 问题卡片，再渲染 `McpCard` 小卡片；无问题且无服务时「当前还没有 MCP 服务。」。
+  - 右列「MCP 路径 · N 项」（N=`config.mcpPaths` 数量）：先渲染 `mcpPathProblems`，再渲染 MCP 路径小卡片；空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」。
+  - 两列之前渲染文档级问题 `documentProblems`（kind `$zero`），hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。`，无删除按钮。
+  - 整页读取错误 `AppLoadError`（retrying=runningAction，重试 `retryWorkspaceState`）；`runningAction` 时显示「正在检查状态...」。
+- **MCP 服务卡片（McpCard，独立小卡片）**：
+  - 整卡（头部与详情区）均可点击（标题按钮 `aria-label="编辑 MCP 服务：{name}"`，`disabled=loading`）打开编辑弹窗，hover/active 高亮整卡表面；runningAction 时不可点；卡片上无编辑/删除按钮。
+  - 显示：行头为名称，有 `createdAt` 显示「新增于 {formatTimestamp(createdAt)}」；分隔线下方详情区显示摘要（stdio 为 `[command, ...args].filter(Boolean).join(" ").trim()` 空则 `stdio`，远程为 `url` 空则 `sse`（SSE）/ `http`（其他））、有 `homepage` 时 `主页 {homepage}`、「MCP 路径」状态区遍历巡检 `paths`，每个显示不可点击 pill `{pathId}`，title=`detail`，样式 present 高亮 / missing 中性 / error 置灰错误；无 paths 时不显示 pill。
+- **MCP 路径卡片**（独立小卡片）：整卡（头部与详情区）均可点击（`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）打开编辑弹窗，hover/active 高亮整卡表面；行头显示名称；分隔线下方显示 `配置 {configPath}`；仅 `configPrefix` 非空时显示 `前缀 {configPrefix}`；不显示 configType/格式说明；无删除按钮。
+- 问题条目：MCP 类（kind `mcp`）删除 → 打开删除 MCP 确认，`serverNames=[problem.id]`，`duplicate = config.mcps.some(name===problem.id)`；MCP 路径类（kind `mcpPath`）删除 → 打开路径删除确认，带问题原因作为 `cleanupBlockedReason`（跳过清理预演、只删登记）；无名字不可删；详见 §3、§4。
+
+## 3. MCP 服务创建 / 编辑 / 删除
+
+### 3.1 表单模型与回填
+
+`McpFormState`: `originalName string|null`、`name`、`transport`（默认 `stdio`）、`createdAt`、`homepage`、`command`、`args`（每行一个参数）、`env`（每行 `KEY=VALUE`）、`url`、`headers`（每行 `KEY=VALUE`）、`timeout`（文本）、`errors`。
+
+- 创建：重置为空表单（transport=stdio，其余空）。编辑：`formFromMcp`：originalName=name；`name`；transport；createdAt；`homepage/command/url` null→空串；`args` 用 `\n` 连接；`env/headers` 用 `KEY=VALUE\n` 连接（保持对象枚举顺序，值 `?? ""`）；`timeout` null→空串否则数字字符串；errors 清空。
+- 字段改动按字段清除错误；transport 切换旧实现未清错误（以功能语义为准：切换时可按 transport 清理对应字段错误，不保留过期错误，至少校验时重新一次算全）。
+- 逐字段校验 `buildMcpErrors`（提交时计算全部并展示）：
+  - 名称 trim 空 → `请填写 MCP 名称。`；trim 后新名 != `originalName` 且不匹配 `^[A-Za-z0-9_-]+$` → `MCP 名称只能包含字母、数字、- 和 _。`（存量名未改豁免）。
+  - stdio 且 command trim 空 → `stdio 模式需要填写 command。`。
+  - 非 stdio 且 url trim 空 → `远程模式需要填写 MCP 链接。`。
+  - timeout trim 非空且非有限数或 `< 0` → `timeout 需要是大于等于 0 的数字。`（**注意旧前端允许小数/科学计数，Go wire 为 `*uint64`；见 §7 重写需明确整数口径并统一校验与错误，不允许前端通过、后端拒绝的静默错配**）。
+  - stdio 校验 `env`（不校验 headers）；远程校验 `headers`（不校验 env）：逐行 `KEY=VALUE`，分隔取第一个 `=`（值内 `=` 保留）；空行忽略；trim 后行无 `=` 或 `=` 在首位 → `Env 第「{该行 trim 文本}」行缺少 “=”，每行需要写成 KEY=VALUE。`（Headers 同理，label 为 Headers/Env）；错误只报第一条坏行。
+  - 其余（homepage、args）无错误槽；不解析引号、不支持注释；`args` 按行 split、trim、去空行；env/headers 值 trim、重复 key 后者覆盖；空值解析为 `{}`。
+- Payload 组装（只带当前 transport 字段，提交前后端 normalize 也再做一次）：
+  - `name` trim；`transport`；`homepage` trim 空→null；
+  - stdio：`command` trim、`args` 行数组、`env` map、`url=null`、`headers={}`；
+  - 非 stdio：`command=null`、`args=[]`、`env={}`、`url` trim、`headers` map；
+  - `timeout`：trim 空→null 否则数字（Go wire `*uint64`）。
+- 弹窗 UI（McpCreateDialog）：标题 创建「新增 MCP 服务」/编辑「编辑 MCP 服务」；eyebrow MCP；确认「添加」/「保存」；编辑形态左下「删除 MCP 服务」危险按钮（disabled=loading），创建不显示；关闭 disabled=loading；顶部表单错误 `errors.form`；字段：
+  - 名称（必填 `*`，tip `唯一标识。会作为配置里的 MCP 名称，只能包含字母、数字、- 和 _。`，错误槽 `mcp-name-error`）；
+  - 主页（选填，tip `选填。用于记录作者主页、项目地址或文档地址，不参与连接。`，无错误槽）；
+  - 传输方式：三段 choice chips `stdio` / `http` / `sse`（`mcp-transport-stdio/http/sse`，`RoleButton` + `Pressed`；tip 说明 stdio 本地命令、http/sse 远程连接）；选中项 Accent tint 底 + Accent 边框/文字 + 实心点，未选中项 Surface 底 + Line 边框 + 空心点；
+  - stdio：`Command`（必填，tip 示例 npx/uvx/docker，错误槽 `mcp-command-error`）、`Args`（每行一个参数，按序写数组，空行忽略）、`Env`（每行 `KEY=VALUE`，错误槽 `mcp-env-error`）；
+  - 远程：`连接地址`（必填，tip http/sse 都填这里，错误槽 `mcp-url-error`）、`Headers`（每行 `KEY=VALUE`，错误槽 `mcp-headers-error`）；
+  - `Timeout`（选填，毫秒，留空不写，错误槽 `mcp-timeout-error`，输入 text）。
+  字段错误通过 `aria-invalid`/`aria-describedby` 与对应输入关联（错误 id 固定语义，可重设计改名但关联与可读性保留）；错误一次展示全部字段。
+
+### 3.2 保存与重命名确认
+
+- 提交：校验失败不调用后端、不置 loading；成功后置弹窗 loading + 整页 runningAction。
+- 编辑且**名字真的变化**（`payload.name != originalName`）且该旧名已安装到至少一条路径（`inspection.mcps[name].paths` 中 `state===present` 的 pathId 去重列表非空）→ 不立即保存，打开**重命名并同步确认弹窗**（叠在编辑弹窗之上）：
+  - eyebrow `MCP`；标题 `重命名并同步: {originalName} → {nextName}`；说明 `该 MCP 服务已安装到 {N} 条 MCP 路径，重命名后需要同步更新这些路径的配置。`；取消 `取消`；确认 `同步 {N} 条路径`（loading 时 `同步中...`）；loading/error 就地（失败留确认弹窗，可重试或取消；错误 fallback `更新 MCP 服务并同步已安装路径失败。`）。
+  - 确认调用**一次** `UpdateWorkspaceMCP(originalName, payload)`：后端锁内严格配置校验 → 对每个已装旧名的解析路径先 apply 新名条目再 remove 旧名条目（旧名按 writer `entryKeyFor` 判断已装；中途失败立即返回、登记仍保留旧名、已改路径不回滚，重试幂等）→ 全部成功才替换登记。成功后同时关闭重命名确认与编辑弹窗；取消只关确认弹窗，编辑弹窗与表单保留。
+  - 名字未变：即使已安装也直接 `UpdateWorkspaceMCP`（不弹确认）；内容变化不自动传播，由同步弹窗刷新。改名但未安装：直接保存不弹确认。
+- 创建直接 `CreateWorkspaceMCP(...)`；保存失败：错误写入 `form.errors.form`（替换所有字段错误）并留在编辑弹窗；fallback：创建 `添加 MCP 服务失败。` / 编辑 `更新 MCP 服务失败。`；loading 复位；成功后台 reload workspace（先重读再 onSuccess 关闭弹窗并重置状态）。保存/确认过程中按钮 loading 文案语义（「保存」可显示保存中，确认「同步中...」等）。
+- 删除入口：编辑弹窗左下「删除 MCP 服务」→ 先关闭编辑弹窗，再打开删除确认弹窗（不直接从编辑提交）。
+- 删除 MCP 确认：eyebrow `MCP`；标题 `删除 MCP 服务: {names.join(", ")}`；描述：基础 `删除后会一并移除各 MCP 路径配置文件里该 MCP 服务的条目。`；`duplicate=true` 时前缀 `这个名字下的登记不止一条，删除时全部移除。`；取消 + 危险确认按钮（loading「删除中...」/否则「确认删除」）；error 留弹窗；执行 `DeleteWorkspaceMCP(serverNames[0])`（后端按名字删除全部同名 raw + 清理解析得了路径），失败 fallback `删除 MCP 服务失败。`；成功后关闭并后台 reload（沿壳动作规则）；loading 中关闭/取消/确认禁用；成功/失败局部结果按 shared-ui。问题条目删除只传一个 id，duplicate 按当前可解析同名是否存在计算。
+
+## 4. MCP 路径创建 / 编辑 / 删除
+
+### 4.1 表单与校验
+
+`McpPathFormState`：`originalName string|null`、`name`、`configPath`、`configType`（仅创建可填）、`configPrefix`、`errors`。创建默认全空（不预填工具）；编辑回填 originalName/name/configPath(=path.configPath)/configType 置空（不传）/configPrefix/errors；configPrefix 必填取 `path.prefixRequired`，格式说明/示例取 path 视图。
+
+`buildMcpPathErrors(form, prefixRequired)`：
+
+- name trim 空 → `请填写条目名。`；
+- configPath trim 空 → `请填写 MCP 配置文件路径，或先选一个预设。`；
+- 创建模式（originalName===null）且 configType trim 空 → `请选择 MCP 配置格式。`（编辑不要求）；
+- `prefixRequired` 且 configPrefix trim 空 → `请填写 configPrefix。`。
+提交时计算全部错误展示；字段修改按字段清错；错误与输入关联。
+
+### 4.2 弹窗 UI 与字段
+
+标题 创建「新增 MCP 路径」/编辑「修改 MCP 路径」；eyebrow MCP 路径；确认「添加」/「保存」；编辑左下「删除 MCP 路径」危险按钮（disabled=loading），创建不显示；关闭 disabled=loading；顶部弹窗错误（`mcpPathDialog.error`）；内容：
+
+- 创建形态 `快捷填充`（badge 可选；tip `选工具预设或项目内路径，自动回填下方字段；所有值仍可修改。`）：
+  - 工具预设：loading「正在读取预设...」；错误 LoadError+重试（默认错误 `读取预设失败。`，不占整页）；预设按钮列表（名称；点击按 name 找预设，回填 `name/configPath/configType/configPrefix` 并清字段错误；找不到忽略）；
+  - 项目内路径（ProjectPathPresets，见 skills 文档 §7.2；hint `配置文件、格式与 configPrefix 会一并填入，仍可在下方修改。`）；应用工具时回填 name=`uniquePathName(suggestedName, existingMcpPathNames)`、configPath=`preset.mcpConfigPath`、configType=`preset.mcpConfigType`、configPrefix=`preset.mcpConfigPrefix`，清字段错误，清旧格式说明/示例。
+- 路径详情：
+  - 名称必填 `*`（tip 显示名；错误 `mcp-path-name-error`）；
+  - MCP 配置文件必填 `*`（tip 写进该配置文件；错误 `mcp-path-config-error`）+「选择配置」次按钮（`selectMcpPathConfigFile(currentPath.trim() || undefined)`；取消无变化；成功填 `workspaceDir` 并清 configPath 错误；失败落弹窗错误 fallback `选择 MCP 配置文件失败。`；只锁弹窗不占整页）；
+  - 配置格式（仅创建）必填 `*`（tip 条目形态由格式决定；创建后不可更换；示例按该格式约定前缀生成；错误 `mcp-path-type-error`）：loading「正在读取配置格式...」；错误 LoadError+重试（默认 `读取配置格式失败。`）；加载成功后选项与说明放在带边框的 Inset 面板（`mcp-path-format-panel`）内；格式选项（`info.configType`，`TestID mcp-path-format-<type>`，`RoleButton` + `Pressed` 选中语义，loading 禁用）选中态用 Accent tint 底 + Accent 边框 + Accent 文字 + 实心小圆点，未选中态用 Surface 底 + Line 边框 + 中性文字 + 空心小圆点，悬停保持选中态；选择区下方 Divider 后显示当前选中格式的说明（正文文本，不再用弱化说明）与示例（每个示例 = 弱化 label + 独立代码井：Surface 底 + Line 边框 + 圆角 + 等宽可复制代码正文），示例与说明都在格式面板内且不溢出；未选或找不到时面板只显示格式选项；
+  - `configPrefix` 输入（无条件显示，无必填星；tip 写入配置文件的节点路径，部分格式无前缀概念留空即可，预设回填为该工具固定约定；错误 `mcp-path-prefix-error`）；
+  - 编辑态若 `formatDescription` 非空在 `mcp-path-format-info` 独立 Inset 面板显示 `MCP 配置格式` 标题 + 正文说明 + 示例；每个示例同创建态用 label + 独立代码井（Surface + Line 边框 + 圆角 + 等宽可复制代码正文），与普通字段/裸文本明确分层；无描述时不渲染该面板；
+- 切换配置格式行为：设置 `form.configType`；取 `presets.find(item.configType===configType)` 为该格式代表；`currentPrefix = form.configPrefix.trim()`；若 `currentPrefix===""` 或它等于**其他格式**预设的约定前缀且非空 → 把 configPrefix 设为代表预设的 configPrefix（无代表则空）；用户手填自定义前缀**不覆盖**；路径/configPath 不改；不清字段错误（重写可改为清对应错误，但语义需保留：自定义前缀不被覆盖）。创建时 prefixRequired 由 `formatInfos.find(configType)?.prefixRequired` 决定；formatInfos 加载失败缺项时按已知格式兜底（除 `dsh` 外均要求前缀；`dsh` 允许空），编辑时用 `path.prefixRequired`，与后端 writer 校验保持一致。
+- 提交：校验失败停止；创建 `CreateMcpPath(name.trim, configPath.trim, configType.trim, configPrefix.trim)`；编辑 `UpdateMcpPath(originalName, name.trim, configPath.trim, configPrefix.trim)`（不传 configType，后端保留存量）；弹窗 loading + 整页 runningAction；失败 fallback `更新 MCP 路径失败。`/`添加 MCP 路径失败。` 显示在弹窗顶部，保留输入；成功后台 reload 并关闭弹窗、重置表单/预设/composer/错误。重名等后端错误原样显示。
+
+### 4.3 删除 MCP 路径（清理预演 + 确认）
+
+- 从编辑弹窗删除：先关闭编辑弹窗，再 `openMcpPathDeleteDialog(path.name)`（可解析路径 → 运行清理预演 `PreviewMcpPathCleanup(name)`）。
+- 从问题条目删除：`openMcpPathDeleteDialog(problem.id, problem.message)`（`cleanupBlockedReason=problem.message`，**不调用**清理预演）。
+- 打开删除确认弹窗时：open=true、loading=false、error=null、pathId、cleanupServerNames=null、cleanupBlockedReason 初始为传入原因或 null；若 `cleanupBlockedReason !== null` 直接返回；否则异步调 `previewMcpPathCleanup(name)`（**不占整页锁**）：成功 `cleanupServerNames = preview.serverNames ?? []`；失败写 `error`（fallback `读取清理预演失败。`），`cleanupServerNames` 仍为 null；预演中显示描述按空列表分支。
+- 确认弹窗：eyebrow MCP 路径；标题 `删除 MCP 路径: {pathId}`；取消 + 危险确认（loading `删除中...`/否则 `确认删除`）；描述三分支：
+  1. `cleanupBlockedReason !== null`：`这条路径解析不了，无法确定该清理哪个配置文件（{blockedReason}）删除只移除登记，不会改动任何配置文件。`；
+  2. `cleanupServerNames?.length > 0`：`将一并移除写入该路径的条目：{serverNames.join("、")}`；
+  3. 其他（含预演尚未返回/空/失败）：`该路径里没有 Reins 写入的条目，删除只移除登记。`。
+- 确认执行：`cleanup = cleanupBlockedReason === null`（即解析不了的路径 false、可解析 true；即使预演失败仍 true，后端会重新校验/清理）；调用 `DeleteMcpPath(pathId, cleanup)`；失败 fallback `删除 MCP 路径失败。` 留确认弹窗可重试；成功关闭并后台 reload；清理/登记顺序由后端保证；问题路径只删登记不动配置文件。取消/关闭清空全部删除弹窗状态。
+- 无清理开关：用户不能手动选择是否清理；由路径是否可解析决定。
+
+## 5. 矩阵同步弹窗（McpSyncDialog）与确认执行
+
+### 5.1 弹窗结构
+
+- 标题「同步 MCP 服务到 MCP 路径」；eyebrow MCP 同步；关闭 disabled=busy（busy=confirming || 父 loading，后者含预演/执行/整页 runningAction）；底部 actions：左侧结果区（无对象归属结果：`resultMessage`，有 text 时显示，failed 时红色语义；role=status 语义），右侧主按钮 `开始同步`（confirming 时 `同步中...`；disabled=`!canConfirm`，canConfirm=!busy && servers>0 && paths>0；**不要求至少勾一格**——空勾选同步会把所有已装登记 server 从所有路径移除，是明确收敛语义，前端确认流程需覆盖；如担心误操作可保留系统预演确认，见下）。
+- 空态：无 server → `还没有登记 MCP 服务。先「新增 MCP 服务」再回来同步。`；无 path → `还没有登记 MCP 路径。先「新增 MCP 路径」再回来同步。`。
+- 说明文案语义：勾选就是期望状态；每条路径收敛到该列勾选：勾选写入/刷新，取消勾选已装条目会在同步时移除；默认已装全勾（纯刷新）；读取失败的路径整列禁用。
+- 表格：行 = `configDocument.config.mcps`（解析形态），列 = `configDocument.config.mcpPaths`（按视图顺序 pathId 字典序）；行列头：
+  - 角格：select-all 复选框（`checked=allSelectableChecked`）+ 文本 `服务 \ 路径`；
+  - 列头：每 path 一个复选框（`checked=columnAllChecked(pathId)`，toggleColumn）+ 名称（单行尾省略）；列头 title 提示拼接完整 path 名 + `configPath` +（prefix 非空时 `\n前缀：{prefix}`）+ `\n{mcpFormatDescription}`；
+  - 行头：每 server 复选框（`checked=rowAllChecked(server.name)`，toggleRow）+ server 名称（单行尾省略）；行头 title 含完整 server 名 + `formatMcpTransport(transport)`（`本地命令（stdio）`/`HTTP`/`SSE`）。
+  - 单元格：可选时显示复选框（checked=isCellChecked，disabled=busy，title=pathItem.detail，toggleCell）；不可选时显示 `—` 与 title=禁用原因（error 格优先 `pathItem.detail || "读取目标配置失败。"`；否则 SSE 不支持原因 `该工具不接受 SSE transport 的 MCP。`）；格子 class 按巡检状态 present/missing/error（缺失默认 neutral），有执行结果时加失败样式。
+  - 列/行/全选只作用于**可选格子**；禁用格永不在勾选集合。旧实现列/行头复选框无 indeterminate（仅 checked 布尔）；重写可用三态显示部分选中但**行为必须一致**：点击行头/列头在全选当前可选集合时取消该集合，否则补齐该集合；全选角格同理（全部可选 server 的 rowAllChecked 驱动；若某 server 无可选路径，旧 `rowAllChecked` 恒 false，重写建议以“所有可选格全选”判断并保持可操作语义并补测试）；`toggleAll` 在 `!allSelectableChecked` 时把所有可选格勾上，否则全部取消；不禁用格。选中计数显示 `已勾选 N 格`。
+  - 每格执行/预演结果：若该格有 outcome（`mcpCellKey(server,path)=serverName\u0000pathId`），显示紧凑失败状态文本（`无法写入` 或 `同步失败`，role=status，可聚焦，aria-label `{label}：{detail}`，hover/focus 显示 detail tooltip）——旧实现为 span 文字 + Tooltip（默认 top，靠上避免矩阵底部裁剪）；重写可用等价错误标记组件必须可读。
+- 打开/关闭状态：每次 open 变为 true 时重置 `checked = defaultCheckedCells(servers, paths, cellStates)`（present 且可选全勾），清 `resultMessage` 与 `cellOutcomes`；关闭不作要求，下次打开重置；同步后 props/inspection 刷新但**不重置用户勾选**（勾选是期望态，保持编辑；若路径/服务集合变化重写可按新集合裁剪已不存在的勾选）。预演/执行期间 busy 锁关闭与全部复选框；`confirming` 在点击开始同步后置 true 并保持到流程结束（父通过 loading 兜住异步阶段）。
+
+### 5.2 纯逻辑规则（mcpSync.ts，迁 Go 单测+BDD）
+
+- `buildMcpCellStates(inspection)`：server name → pathId → `McpPathStateInspection`；无 inspection 为空。
+- `isCellSelectable(transport, sseUnsupported, pathItem)`：pathItem.state === error → false；transport === sse 且 sseUnsupported → false；否则 true。
+- `defaultCheckedCells(servers, paths, cellStates)`：只勾 present 且可选的格子；其他（missing/error/不可选）不勾。
+- `toggleCell`、`setCellsChecked` 均不可变返回新集合；`collectCheckedCells` 展开为 `[]McpSyncCell`：server 名字典序、每 server pathId 字典序。
+- `excludeCells(cells, excluded)`：按 `serverName + "\n" + pathId` 过滤（用于剔除预演 `failedCreates` 对应格子，保证确认清单即执行集合）；`countCheckedCells`；`mcpCellKey` 分隔符 `\u0000`。
+- `buildMcpFailureOutcomes(failed, failedCreates)`：先 `failedCreates` 映射 `{label:"无法写入", detail: item.detail || "条目构造失败，未执行。"}`，再 `failed` 映射 `{label:"同步失败", detail: item.detail || "同步失败。"}`（同格后者覆盖前者）；null/undefined 视为空。
+
+### 5.3 预演 → 确认 → 执行流程（useMcpSync）
+
+- 用户点击「开始同步」：收集当前 `checked` 过滤掉已不存在/不可选格 → `cells`；`mcpSyncDialog.loading=true`；调用 `PreviewMcpSync({cells})`：
+  - 成功：`items=preview.items ?? []`、`failedCreates=preview.failedCreates ?? []`；`executable = excludeCells(cells, failedCreates.map({serverName,pathId}))`。
+    - 若 `items.length === 0`（纯刷新/只有构造失败/无变化）：**不弹确认**，直接执行 `SyncMcpsToPaths({cells: executable})`（携带 `failedCreates` 用于最终格子标记），流程同下；
+    - 否则打开确认弹窗（叠在同步弹窗上方）：loading=false、error=null、items、failedCreates、pending=executable；
+  - 失败（例如严格配置校验拒绝、预演报错）：在同步弹窗动作区结果位 `reportResult({text: extractErrorMessage(error, "预演同步失败。"), failed:true, cellOutcomes:{}})`；不打开确认；弹窗不关；按钮解锁（finally `mcpSyncDialog.loading=false`）；**预演返回的 warnings 旧实现未显示**，重写应与执行 warnings 一致展示或至少不静默丢弃（验收优先遵循后端 warning 语义，见 §7 备注）。
+- 确认弹窗（ConfirmDialog 语义 + 自定义内容）：eyebrow `MCP 同步`；标题 `确认同步`；说明 `勾选集合就是期望状态：确认后按清单收敛，未列出的已装条目只做刷新。`（该说明措辞与“未勾选已装会移除”的单向一致；更准确表述可优化为“未勾选的已装条目将移除”，不改变行为）；取消 `取消`；确认 `确认同步`（loading `同步中...`）；loading + error 就地；内容按动作分组：
+  - **将写入 N 项**：`McpSyncActionCreate` items；每行 `{serverName} → {pathId}` + 折叠 `<details>`「写入内容」展示 `<pre>{item.content}</pre>`（条目本体序列化文本；构造失败的创建项不在本组）；
+  - **将移除 N 项**：`McpSyncActionRemove` items；每行 pair；
+  - **无法写入 N 项（已跳过）**：`failedCreates` 每行 pair + `{item.detail}` 错误文本（红色语义）；
+  - 某组无项不渲染。
+- 确认执行：`mcpSyncPreviewDialog.loading=true` + `mcpSyncDialog.loading=true`；调用 `SyncMcpsToPaths({cells: pending})`（注意：传入待执行的 executable，`failedCreates` 仅传给 UI 结果构造不入请求）；成功后：
+  - `warnings = result.warnings ?? []`；
+  - `reportResult({text: warnings.length ? warnings.join("\n") : null, failed: warnings.length>0, cellOutcomes: buildMcpFailureOutcomes(result.failed, failedCreates)})`（成功格子不逐条显示——刷新后的矩阵状态表达成功；只 `failed`/`failedCreates` 落格；无对象归属 warnings 放同步弹窗动作区结果文本）；
+  - 关闭确认弹窗（同步弹窗保持打开）；`reloadWorkspaceState({background:true})`（先/后按动作规则，不切整页 loading；矩阵刷新为新巡检状态，用户勾选不重置）；
+  - `mcpSyncDialog.loading` 复位。
+  - 执行失败（命令级异常，如严格配置校验/写前失败）：确认弹窗保持打开，`error = extractErrorMessage(error, "同步失败。")`（fallback），可重试/取消；两个 loading 复位。取消确认只关确认、不改盘、保留勾选；结果清空规则按打开/开始同步重置。
+- 结果关键语义：勾选集合是期望态；执行与预演各自面对当下盘面算动作（预演→执行间漂移不设重试；执行新出现冲突/不可写按失败或跳过回执；用户可重新发起）；只动登记 server 名；单格失败不中断；成功由刷新表达；失败/无法写入逐格原因可读；整批 warnings 放结果区。
+
+## 6. 后端入口映射
+
+| 功能 | 旧方法（WorkspaceService） | 说明 |
+|---|---|---|
+| MCP 路径预设/格式信息 | `GetMcpPathPresets`、`GetMcpFormatInfos` | env 解析后真实路径；格式描述/示例/prefixRequired |
+| 项目路径预填/选择 | `GetProjectPathPresets`、`SelectProjectDirectory`、`SelectMcpPathConfigFile` | 见 skills/项目 composer；文件选择取消 null |
+| 工作区状态（巡检） | `GetWorkspaceState` | document（config + problems）+ inspection（每个 server 各路径 present/missing/error、路径 sseUnsupported 等） |
+| MCP 服务 CRUD | `CreateWorkspaceMCP`、`UpdateWorkspaceMCP`、`DeleteWorkspaceMCP` | 创建填 created_at；更新改名锁内路径手术、内容不传播；删除先清理后提交登记 |
+| MCP 路径 CRUD | `CreateMcpPath`、`UpdateMcpPath`、`DeleteMcpPath` | 更新保留 config_type；删除 cleanup 可选（UI 按可解析性决定） |
+| 清理预演 | `PreviewMcpPathCleanup` | 解析不了报错；只读返回 serverNames 排序 |
+| 矩阵预演/执行 | `PreviewMcpSync`、`SyncMcpsToPaths` | 见 §1.4；执行锁内严格配置；返回 items/failedCreates/warnings 与 applied/removed/failed/warnings |
+
+后端域测试保留（`workspace_mcp_sync_test.go`、`mcp_formats_test.go`、`mcp_hermes_test.go`、`workspace_dsh_test.go`、`workspace_grokbuild_test.go`、`workspace_test.go`、`workspace_config_test.go`、`config_document_test.go`、`types_wire_test.go`、`service_test.go` 等；具体断言见矩阵）。UI 不重新实现格式/字段映射/判重/冲突判定。
+
+## 7. 错误、边界与重写需核对点
+
+- 错误文案契约（原文/语义保留）：`未知 transport：…`、`stdio MCP 必须提供 command。`、`远程 MCP 必须提供 mcp 链接。`、`mcp name 不能为空。`、`mcp name 只能包含字母、数字、- 和 _：…`、`mcp name 已存在：…`、`MCP not found: …`、`路径条目名不能为空。`、`MCP 路径 {name} 的 config_path 不能为空。`、`未知 config_type：…`、`MCP 路径 {name} 的 config_prefix 不能为空。`、`MCP 路径已存在：…`、`MCP 路径不存在：…`、`MCP 路径 {name} 无法解析，不能清理它的配置文件：… 可以不带清理、只删除登记。`、各 writer 错误（仅支持 TOML/整秒/必须是 object/table/map/无法从文件名推断格式/JSON/TOML/YAML 解析失败/写入失败/JSON 根 object 等）；前端 fallback：`读取预设失败。`、`读取配置格式失败。`、`选择 MCP 配置文件失败。`、`读取清理预演失败。`、`添加 MCP 服务失败。`、`更新 MCP 服务失败。`、`更新 MCP 服务并同步已安装路径失败。`、`删除 MCP 服务失败。`、`添加/更新/删除 MCP 路径失败。`、`预演同步失败。`、`同步失败。`、字段校验文案见 §3.1/§4.1；`timeout 需要是大于等于 0 的数字。`、`Env/Headers 第「…」行缺少 “=”，每行需要写成 KEY=VALUE。`、`请填写 MCP 名称。`、`MCP 名称只能包含字母、数字、- 和 _。`、`stdio 模式需要填写 command。`、`远程模式需要填写 MCP 链接。`、`请填写条目名。`、`请填写 MCP 配置文件路径，或先选一个预设。`、`请选择 MCP 配置格式。`、`请填写 configPrefix。`。
+- `enabled` 废弃：不展示开关，不写回工具配置；旧配置含 enabled 被忽略/丢弃。
+- 别名路径/SSE 防呆/格式只看扩展名/未知 config_type 整份拒绝/问题条目删除只删登记/删除先清理后提交/改名失败登记保留旧名/同步严格配置拒绝/勾选空集移除行为/默认纯刷新/构造失败不执行但标格/执行失败标格/单失败不中断/成功靠矩阵刷新/预演 warnings 丢落。
+- 现有实现遗留待重写修正（记录，不作为旧行为强制复刻的缺陷）：
+  1. 前端 `parseTimeoutText` 接受小数/科学计数等任意 finite 非负，Go wire 为 `*uint64`；需统一为整数毫秒（>=0）校验/文案并让前后端一致，避免前端通过后端拒绝；如选保留小数需改后端契约并新增决策（推荐整数与后端一致）。
+  2. OpenCode JSON 新建/空文件时 `$schema` 根注入依赖 `root==nil` 但 `readJSONConfig` 对缺失/空返回空 map；重写需核对新建 `opencode.json` 是否实际写入 `$schema` 并补测试。
+  3. `useMcpSync` 预演阶段丢弃 preview warnings；重写应纳入可观察结果（执行阶段 warnings 仍展示，语义不静默丢失）。
+  4. MCP 服务弹窗主页字段无错误槽；切换 transport/格式不清对应旧错误；创建时格式信息加载失败时 prefixRequired 前端拿不到（后端兜底）；以“一次算全字段错误、切换清理过期错误、前后端同规则”重写。
+  5. 同步弹窗行/列/全选复选框旧实现没有 indeterminate 显示；重写可用三态状态并保留点击批量语义。
+  6. 重复名 MCP 问题若所有同名条目皆不可解析时前端 `duplicate` 为 false 但后端仍按名字删全部 raw；确认文案可统一为“按名称删除所有同名登记，并清理解析得了路径的条目”。
+  7. 预演与执行之间盘面漂移不设重试；执行返回 warnings 可能覆盖预演 warnings。
+- 预演确认弹窗取消不执行；执行中禁止关闭确认与同步弹窗；同步完成后同步弹窗保持打开、勾选不重置。
+
+## 8. 测试与旧测试去向
+
+- `mcpForm.test.ts`（key-value 解析/错误/往返、args 行、name 字符集/存量豁免、transport 分支校验、timeout、一次收集全部错误、payload 组装/裁剪、`formFromMcp` 往返/timeout null）→ Go 表单纯逻辑测试 + BDD。
+- `mcpSync.test.ts`（可选性/禁用原因、默认勾选、toggle/set 不可变、collect 字典序、exclude、格子结果与 label/detail 兜底）→ Go 纯逻辑测试 + BDD。
+- `useMcpMutations.test.ts`（名字未变直接保存、改名且已装弹确认、改名未安装直接保存、确认只调一次更新并关两窗、失败确认弹窗留错、删除 duplicate 标记与关闭清）→ Go 控制器测试 + BDD。
+- `useMcpPathMutations.test.ts`（可解析路径删除预演/cleanup true、解析不了跳过预演/cleanup false、选文件只锁弹窗）→ Go 控制器测试 + BDD。
+- `model.test.ts` MCP 部分（默认表单、`buildMcpPathErrors` 含创建/编辑/prefixRequired、`uniquePathName`、`formatMcpTransport`）→ Go 单测 + BDD。
+- `configProblems.test.ts` 通用见 workspace BDD；`useProjectPathPresets.test.ts` 见 skills 文档；`useWorkspaceAction/State` 见 workspace BDD。
+- 旧组件无测试（McpPanel/McpCard/McpCreateDialog/McpPathCreateDialog/McpSyncDialog/useMcpSync 无单测）→ 必须由 BDD 场景补齐（见 bdd-workspace-mcp：MCP-01…MCP-18）。
+- 后端测试保留见 §6。
+
+## 9. 重设计自由度
+
+- 布局可完全重设计：双列/卡片样式、弹窗表单分组、matrix 表格（可使用 `base/datatable`/`base.Table` 或自定义 `core.List` 网格，必须保留虚拟化/滚动/固定表头能力或按数据量等价）、复选框样式（可用 NSGo Checkbox 三态）、格式说明折叠、预演确认清单分组展示方式；不要求复刻旧 DOM/CSS。
+- 必须保留：所有入口与字段、校验/错误语义、默认勾选与期望态收敛、只动登记 server 名、SSE/读取失败禁用、预演确认/纯刷新直执/构造失败标格、执行逐格结果回写、清理预演与删除顺序/文案含义、重命名确认与锁内改名手术、问题条目可删规则、矩阵同步弹窗保持打开与勾选保持、就地反馈（无 toast）。

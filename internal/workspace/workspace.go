@@ -438,7 +438,7 @@ func DefaultConfigTemplate() string {
 }
 
 // ---------------------------------------------------------------------------
-// 路径选择器（经 DialogPort 注入，由 Wails app.Dialog 实现）
+// 路径选择器（经 DialogPort 注入，生产由 NSGo 原生 picker 实现）
 // ---------------------------------------------------------------------------
 
 func SelectLocalSkillSourceDirectoryInner(dialog DialogPort, path *string) (*WorkspaceSelection, error) {

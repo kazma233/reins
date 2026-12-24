@@ -1,8 +1,7 @@
 // Package workspace：技能路径/MCP 路径/技能源/MCP server 分发域。wire 契约经
-// frontend/bindings/ 暴露给前端（wails 生成、不手改）：字段 camelCase、枚举
-// snake_case（SkillLinkState 是唯一 camelCase 例外）、Option 字段区分「省略」
-// （omitempty 指针）与「写 null」（裸指针）；本包的 JSON 结构与该口径逐字段
-// 核对（见 types_wire_test.go）。
+// JSON 形状保持字段 camelCase、枚举 snake_case（SkillLinkState 是唯一
+// camelCase 例外）、Option 区分「省略」（omitempty 指针）与「写 null」
+// （裸指针），由 types_wire_test.go 逐字段核对并由持久化/缓存复用。
 package workspace
 
 import (

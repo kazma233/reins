@@ -2,8 +2,8 @@
 // 持久化在独立的 providers.yaml（含明文 API Key），工具配置写入由本包的
 // 适配器层（apps*.go，对齐 Rust 版 providers/apps/）完成。
 //
-// wire 契约经 frontend/bindings/ 暴露给前端（wails 生成、不手改）：字段
-// camelCase、枚举 snake_case、Option 字段省略（omitempty 指针）。
+// JSON 字段保持 camelCase、枚举 snake_case 与 Option 指针形状，供持久化与
+// 缓存序列化；界面层直接使用 Go 类型。
 // providers.yaml 落盘键保持 Rust serde 拼写（snake_case；ProviderAppSetting
 // 是唯一 camelCase 例外，与 Rust 侧一致）。
 package providers
@@ -254,6 +254,7 @@ type ProviderAppState struct {
 	DefaultReasoningLevel    *ReasoningLevel        `json:"defaultReasoningLevel,omitempty"`
 	AppReasoningLevel        *ReasoningLevel        `json:"appReasoningLevel,omitempty"`
 	BehaviorNotes            []string               `json:"behaviorNotes"`
+	ApplyNotes               []string               `json:"applyNotes"`
 	Entries                  []ProviderAppEntry     `json:"entries"`
 	LoadError                *string                `json:"loadError,omitempty"`
 }
@@ -372,8 +373,8 @@ type FetchModelsAttempt struct {
 
 // FetchedModelsResult.URL 是最终成功的那一个候选路径，前端弹窗展示它以便
 // 确认实际请求打到哪里。候选全部失败时 Error 非空、URL/Models 为空，
-// Attempts 带出逐跳诊断——Wails 的 error 只能带一条字符串，失败信息要按
-// URI 逐条列举，所以请求失败也走返回值，error 只用于入参校验。
+// Attempts 带出逐跳诊断——error 只能带一条字符串，失败信息要按 URI 逐条
+// 列举，所以请求失败也走返回值，error 只用于入参校验。
 type FetchedModelsResult struct {
 	URL      string               `json:"url"`
 	Models   []FetchedModel       `json:"models"`

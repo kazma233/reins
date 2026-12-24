@@ -1,8 +1,7 @@
-// service.go：workspace 域的 Wails service 薄壳（对齐 Rust 版 workspace/
-// commands.rs 的命令面，2026-11-28 起为技能路径/MCP 路径散装模型）。职责
-// 与 Rust 命令层相同：诊断日志、来源拉取的取消槽登记、散参 → 域内 Input
-// 的组装；核心行为全部在 *Inner 与共享的 BuildSync* 里。错误经 error 返回
-// （Wails 转 Promise reject），文案由 inner 保证与 Rust 逐字一致。
+// service.go：workspace 域的进程内入口（命令面覆盖技能路径/MCP 路径/MCP 注册
+// 等散装模型）。职责：诊断日志、来源拉取的取消槽登记、散参 → 域内 Input 的
+// 组装；核心行为全部在 *Inner 与共享的 BuildSync* 里。错误经 error 返回，文案
+// 由 inner 保证与既有契约逐字一致。
 package workspace
 
 import (
@@ -13,7 +12,7 @@ import (
 	"reins/internal/support"
 )
 
-// WorkspaceService：工作区分发域的 Wails service。三个运行时状态（配置
+// WorkspaceService：工作区分发域的进程内入口。三个运行时状态（配置
 // store、发现快照缓存、单槽取消）与对话框端口都由应用层（main）注入。
 type WorkspaceService struct {
 	store       *WorkspaceConfigStore
@@ -22,7 +21,7 @@ type WorkspaceService struct {
 	dialog      DialogPort
 }
 
-// NewWorkspaceService 构造 service；dialog 用 Wails 对话框适配器实现。
+// NewWorkspaceService 构造入口；dialog 由 NSGo 原生 picker 适配器实现。
 func NewWorkspaceService(
 	store *WorkspaceConfigStore,
 	discovery *SkillDiscoveryState,
@@ -347,7 +346,7 @@ func (s *WorkspaceService) RefreshGitSkillSource(sourceID string) (*SkillSourceR
 }
 
 // CancelSkillSourceFetch 对齐 cancel_skill_source_fetch：无在途拉取时是
-// 空操作，无返回值（Wails 侧 CancellablePromise<void>）。
+// 空操作，无返回值。
 func (s *WorkspaceService) CancelSkillSourceFetch() {
 	s.fetchCancel.Cancel()
 }

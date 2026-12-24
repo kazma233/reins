@@ -1,0 +1,100 @@
+package shared
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+func TestResultBadgeAccessibilityAndTooltip(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Column, Padding: core.All(24), Gap: 8}), Children: []core.Node{
+			ResultBadge("已同步", ToneSuccess, "result-ok"),
+			ResultBadge("同步失败", ToneDanger, "result-fail"),
+		}}
+	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	for _, item := range []struct{ id, message string }{{"result-ok", "已同步"}, {"result-fail", "同步失败"}} {
+		view := app.Find("id:" + item.id)
+		if view == nil || view.Props.Role != core.RoleStatus || view.Props.Label != item.message {
+			t.Fatalf("result badge %s a11y = %+v", item.id, view)
+		}
+	}
+	app.Focus("id:result-ok")
+	app.WaitFor("id:result-ok-tooltip-bubble", time.Second)
+	app.Find("id:result-ok-tooltip-bubble >> text:已同步")
+}
+
+func TestConfirmDialogFlow(t *testing.T) {
+	var opened, confirmed, closed int
+	root := func(cx *core.Scope) core.Node {
+		return core.Func(func(cx *core.Scope) core.Node {
+			open := core.NewSignal(cx, false)
+			loading := core.NewSignal(cx, false)
+			errMsg := core.NewSignal(cx, "")
+			return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Column}), Children: []core.Node{
+				PageBody(
+					ui.Button{Text: "打开", TestID: "open-dialog", OnPress: func() { opened++; errMsg.Set(""); open.Set(true) }},
+				),
+				ConfirmDialog(ConfirmProps{
+					Open: open.Get,
+					OnOpenChange: func(v bool) {
+						if !v {
+							closed++
+						}
+						open.Set(v)
+					},
+					Title:        "删除确认",
+					Description:  "会删除条目。",
+					ConfirmLabel: "确认删除",
+					Loading:      loading.Get,
+					Error:        errMsg.Get,
+					Danger:       true,
+					OnConfirm: func() {
+						confirmed++
+						if confirmed == 1 {
+							errMsg.Set("删除失败")
+							return
+						}
+						open.Set(false)
+					},
+				}),
+			}}
+		})
+	}
+	app := nsgotest.Start(t, root, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+	app.Press("id:open-dialog")
+	if opened != 1 {
+		t.Fatalf("open count=%d", opened)
+	}
+	app.Find("text:删除确认")
+	app.Press("id:dialog-cancel")
+	app.WaitForGone("text:删除确认", time.Second)
+	if confirmed != 0 {
+		t.Fatalf("cancel must not confirm")
+	}
+	app.Press("id:open-dialog")
+	app.Press("id:dialog-confirm")
+	app.WaitFor("text:删除失败", time.Second)
+	if confirmed != 1 {
+		t.Fatalf("confirm count=%d", confirmed)
+	}
+	if !app.Exists("text:删除确认") {
+		t.Fatalf("dialog must stay open after failure")
+	}
+	app.Press("id:dialog-confirm")
+	app.WaitForGone("text:删除确认", time.Second)
+	if confirmed != 2 {
+		t.Fatalf("retry confirm count=%d", confirmed)
+	}
+	app.Press("id:open-dialog")
+	app.Press("id:dialog-confirm")
+	app.WaitForGone("text:删除确认", time.Second)
+	if app.Exists("text:删除失败") {
+		t.Fatalf("error must be cleared on reopen")
+	}
+}
