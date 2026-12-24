@@ -11,6 +11,10 @@ import (
 	domain "reins/internal/workspace"
 )
 
+// skillRowChildIndent 让技能描述与名称文字左缘对齐（勾选框 16 + 间距 8），
+// 描述另起整行时不会退回贴近勾选框。
+const skillRowChildIndent core.Points = 24
+
 type conflictEntry struct {
 	SourceID    string
 	SourceLabel string
@@ -845,14 +849,6 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		sectionLinksList := linksForSource(links, section.SourceID, sectionsOrder)
 		linkCount := len(sectionLinksList)
 		needsApply := sectionNeedsApply(section, links, sectionsOrder)
-		statusTone := shared.ToneNeutral
-		if section.Error != "" {
-			statusTone = shared.ToneDanger
-		} else if needsApply {
-			statusTone = shared.ToneWarn
-		} else if linkCount > 0 {
-			statusTone = shared.ToneAccent
-		}
 		linkLabel := "未关联"
 		if linkCount > 0 {
 			linkLabel = "已关联 " + itoa(linkCount) + " 项"
@@ -867,17 +863,29 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		}
 		failure, hasFailure := failures[section.SourceID]
 		statusAreaChildren := []core.Node{}
-		if hasFailure {
+		switch {
+		case hasFailure:
 			statusAreaChildren = append(statusAreaChildren, core.View{TestID: "skill-manage-section-failure", Label: failure.Label + "：" + failure.Text, Children: []core.Node{
 				shared.Badge(failure.Label, shared.ToneDanger),
 			}})
-		} else {
-			statusAreaChildren = append(statusAreaChildren, shared.Tooltip{Text: statusTooltip, Trigger: shared.Badge(linkLabel, statusTone)})
+		case section.Error != "":
+			statusAreaChildren = append(statusAreaChildren, shared.Tooltip{Text: statusTooltip, Trigger: shared.Badge(linkLabel, shared.ToneDanger)})
+		case needsApply:
+			statusAreaChildren = append(statusAreaChildren, shared.Tooltip{Text: statusTooltip, Trigger: shared.Badge(linkLabel, shared.ToneWarn)})
+		default:
+			// 正常状态是元信息而不是异常：用弱化文本 + 状态点，把彩色徽标留给
+			// 错误与未应用改动这两类需要被注意的例外。
+			statusAreaChildren = append(statusAreaChildren, shared.Tooltip{Text: statusTooltip, Trigger: shared.RowGap(5,
+				sectionStatusDot(c, linkCount > 0),
+				core.Text{Content: linkLabel, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+			)})
 		}
 		statusArea := ui.HStack{Gap: 6, Children: statusAreaChildren}
-		titleChildren := []core.Node{
-			core.Text{TestID: "skill-manage-section-title-" + section.SourceID, Content: title, Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
-		}
+		// 标题是描述时用正文比例字体；没有描述时标题就是 label（本地来源是路径、
+		// git 来源是 repo·分支），属于机器值：等宽、单行尾省略 + Tooltip，避免长
+		// 路径在标题位置换行成两行、把条目高度撑乱。
+		titleIsMachine := section.Source.Description == nil || strings.TrimSpace(*section.Source.Description) == ""
+		titleChildren := []core.Node{sourceSectionTitle(section.SourceID, title, titleIsMachine, c.Text)}
 		if subtitle != "" {
 			titleChildren = append(titleChildren, truncatedCodeLine(subtitle, c.Muted))
 		}
@@ -968,58 +976,49 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		for _, snapshotLink := range unmanaged {
 			link := snapshotLink
 			info := skillLinkStateLabel(link.State)
-			rowChildren := []core.Node{
-				shared.Tooltip{
-					Text: link.SkillName, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					Trigger: core.Text{
-						Content: link.SkillName, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-						StyleFunc: ui.Colored(c.Text),
-					},
-				},
-				shared.Badge(info.Label, shared.ToneNeutral),
-				fillStack(0, truncatedCodeLine(link.SourcePath, c.Muted)),
-			}
+			var action core.Node
 			if !readOnly {
 				linkCopy := link
-				rowChildren = append(rowChildren, ui.Button{
+				action = ui.Button{
 					Text: "移除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
 					TestID:   "skill-manage-unmanaged-remove-" + link.SkillName,
 					Disabled: func() bool { return d.busy() },
 					OnPress:  func() { d.askRemoveLink(linkCopy) },
-				})
+				}
 			}
-			rows = append(rows, withTestID("skill-manage-unmanaged-row", shared.Row(rowChildren...)))
+			rows = append(rows, skillEntryRow(
+				"skill-manage-unmanaged-row", link.SkillName, shared.Badge(info.Label, shared.ToneNeutral),
+				link.SourcePath, "", action,
+			))
 		}
 		sectionCards = append(sectionCards, shared.SectionCard(shared.SectionCardProps{
 			Title: "非受管链接", Meta: itoa(len(unmanaged)) + " 项",
-			Children: rows, TestID: "skill-manage-unmanaged-section",
-			Flat: true,
+			Children: append([]core.Node{shared.Muted("这些链接不属于任何已登记来源，可以按条移除。")}, rows...),
+			TestID:   "skill-manage-unmanaged-section",
+			Flat:     true,
 		}))
 	}
 	if len(content.ExternalSkills) > 0 {
 		rows := make([]core.Node, 0, len(content.ExternalSkills))
 		for _, snapshotSkill := range content.ExternalSkills {
 			skill := snapshotSkill
-			rowChildren := []core.Node{
-				fillStack(2,
-					shared.Tooltip{Text: skill.Name, Trigger: core.Text{
-						Content: skill.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-						Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text),
-					}},
-					truncatedCodeLine(skill.Path, c.Muted),
-				),
-			}
+			var action core.Node
 			if !readOnly {
 				skillCopy := skill
-				rowChildren = append(rowChildren, ui.Button{
+				action = ui.Button{
 					Text: "删除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
 					TestID:   "skill-manage-external-remove-" + skill.Name,
 					Disabled: func() bool { return d.busy() },
 					OnPress:  func() { d.askRemoveExternal(skillCopy) },
-				})
+				}
 			}
-			rows = append(rows, withTestID("skill-manage-external-row", shared.Row(rowChildren...)))
+			description := ""
+			if skill.Description != nil {
+				description = strings.TrimSpace(*skill.Description)
+			}
+			rows = append(rows, skillEntryRow(
+				"skill-manage-external-row", skill.Name, nil, skill.Path, description, action,
+			))
 		}
 		children := []core.Node{shared.Muted("这些是路径里直接存在的真实技能目录，不是 Reins 写入的链接。删除会移除目录内容。")}
 		children = append(children, rows...)
@@ -1095,21 +1094,20 @@ func (d *skillPathManageDialog) sectionBody(
 		for _, snapshotLink := range sectionLinksList {
 			link := snapshotLink
 			info := skillLinkStateLabel(link.State)
-			rowChildren := []core.Node{
-				core.Text{Content: link.SkillName, Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
-				shared.Badge(info.Label, shared.ToneNeutral),
-				fillStack(0, truncatedCodeLine(link.SourcePath, c.Muted)),
-			}
+			var action core.Node
 			if !readOnly && link.State == domain.LinkStateSourceMissed {
 				linkCopy := link
-				rowChildren = append(rowChildren, ui.Button{
+				action = ui.Button{
 					Text: "移除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
 					TestID:   "skill-manage-unloaded-remove-" + link.SkillName,
 					Disabled: func() bool { return d.busy() },
 					OnPress:  func() { d.askRemoveLink(linkCopy) },
-				})
+				}
 			}
-			children = append(children, shared.ToolbarRow(rowChildren...))
+			children = append(children, skillEntryRow(
+				"skill-manage-unloaded-row", link.SkillName,
+				shared.Badge(info.Label, shared.ToneNeutral), link.SourcePath, "", action,
+			))
 		}
 		return children
 	}
@@ -1154,132 +1152,311 @@ func (d *skillPathManageDialog) sectionBody(
 		}
 		relativePath := skill.RelativePath
 		disabled := func() bool { return d.busy() || readOnly }
-		rowChildren := []core.Node{
-			ui.Checkbox{
-				Checked:  func() bool { return d.skillChecked(section.SourceID, relativePath) },
-				Disabled: disabled,
-				OnChange: func(bool) { d.toggleSkillChecked(section.SourceID, relativePath) },
-				Label:    skill.Name,
-				Children: []core.Node{shared.Tooltip{
-					Text:  skill.Name,
-					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					Trigger: core.Text{
-						Content: skill.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-						StyleFunc: ui.Colored(c.Text),
-					},
-				}},
-				Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				TestID: "skill-manage-skill-" + section.SourceID + "-" + relativePath,
-			},
-			shared.Badge(label, tone),
+		checkbox := ui.Checkbox{
+			Checked:  func() bool { return d.skillChecked(section.SourceID, relativePath) },
+			Disabled: disabled,
+			OnChange: func(bool) { d.toggleSkillChecked(section.SourceID, relativePath) },
+			Label:    skill.Name,
+			Children: []core.Node{shared.Tooltip{
+				Text:  skill.Name,
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Trigger: core.Text{
+					Content: skill.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style:     ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					StyleFunc: ui.Colored(c.Text),
+				},
+			}},
+			Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			TestID: "skill-manage-skill-" + section.SourceID + "-" + relativePath,
+		}
+		stateBadge := shared.Tooltip{
+			Text:  skillStateTip(link),
+			Style: core.Style{FlexShrink: core.NoShrink},
+			Trigger: withTestID("skill-manage-skill-state-"+section.SourceID+"-"+relativePath,
+				shared.Badge(label, tone)),
 		}
 		// 技能名/状态占一行，描述另起一整行并限宽：描述作为同一行的弹性兄弟会把
 		// 勾选框压到只剩指示器宽度，文本溢出后和状态徽标重叠、撑乱弹窗。
-		lines := []core.Node{shared.Row(rowChildren...)}
+		lines := []core.Node{shared.Row(checkbox, stateBadge)}
 		if skill.Description != nil && strings.TrimSpace(*skill.Description) != "" {
 			desc := strings.TrimSpace(*skill.Description)
-			lines = append(lines, shared.Tooltip{
-				Text:  desc,
-				Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
-				Trigger: core.Text{
-					TestID:  "skill-manage-skill-description-" + section.SourceID + "-" + relativePath,
-					Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeCaption.Merge(core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Muted),
-				},
+			lines = append(lines, core.View{
+				Style: core.Style{Padding: core.Edges{Left: skillRowChildIndent}, MinWidth: core.Pt(0)},
+				Children: []core.Node{shared.Tooltip{
+					Text:  desc,
+					Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
+					Trigger: core.Text{
+						TestID:  "skill-manage-skill-description-" + section.SourceID + "-" + relativePath,
+						Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+						Style:     ui.TypeCaption.Merge(core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)}),
+						StyleFunc: ui.Colored(c.Muted),
+					},
+				}},
 			})
 		}
-		return withTestID("skill-manage-skill-row", shared.StackGap(2, lines...))
+		return withTestID("skill-manage-skill-row", core.View{
+			Style:    core.Style{Gap: 2, Padding: core.Symmetric(3, 0), CornerRadius: ui.RadiusSmall, MinWidth: core.Pt(0)},
+			Children: lines,
+		})
 	}
 	if len(visibleMatched) > 0 {
-		children = append(children, shared.StackGap(4,
-			ui.Checkbox{
+		children = append(children, skillGroup(skillGroupProps{
+			selectAll: ui.Checkbox{
 				Checked:       func() bool { return d.groupSelection(section.SourceID, true).Checked },
 				Indeterminate: func() bool { return d.groupSelection(section.SourceID, true).Indeterminate },
 				Disabled:      func() bool { return d.busy() || readOnly },
 				OnChange:      func(bool) { d.toggleGroup(section.SourceID, true) },
 				Text:          "全选当前已匹配技能",
 				TestID:        "skill-manage-select-matched-" + section.SourceID,
+				Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 			},
-		))
-		rows := make([]core.Node, 0, len(visibleMatched))
-		for _, skill := range visibleMatched {
-			rows = append(rows, renderSkillRow(skill))
-		}
-		children = append(children, shared.StackGap(4, rows...))
+			countText:   itoa(len(visibleMatched)) + " 项",
+			countTestID: "skill-manage-matched-count-" + section.SourceID,
+			rows: func() []core.Node {
+				rows := make([]core.Node, 0, len(visibleMatched))
+				for _, skill := range visibleMatched {
+					rows = append(rows, renderSkillRow(skill))
+				}
+				return rows
+			}(),
+		}))
 	}
 	if totalUnmatched > 0 {
-		open := unmatchedOpen[section.SourceID]
-		children = append(children, core.View{
-			TestID: "skill-manage-unmatched-toggle-" + section.SourceID, Role: core.RoleButton,
-			Expanded:      func() bool { return d.unmatchedIsOpen(section.SourceID) },
-			ShowsExpanded: true,
-			OnPress:       func(core.PressEvent) { d.toggleUnmatched(section.SourceID) },
-			StyleFunc:     pressableStateStyle(cx),
-			Children: []core.Node{shared.RowGap(6,
-				ui.IconOf(func() *core.SVG {
-					if open {
-						return lucide.ChevronDown()
-					}
-					return lucide.ChevronRight()
-				}, 12, c.Muted),
-				shared.Muted("未匹配 "+itoa(totalUnmatched)+" 项"),
-			)},
-		})
-		if open {
-			unmatchedNodes := []core.Node{}
-			if len(visibleUnmatched) > 0 {
-				unmatchedNodes = append(unmatchedNodes, ui.Checkbox{
-					Checked:       func() bool { return d.groupSelection(section.SourceID, false).Checked },
-					Indeterminate: func() bool { return d.groupSelection(section.SourceID, false).Indeterminate },
-					Disabled:      func() bool { return d.busy() || readOnly },
-					OnChange:      func(bool) { d.toggleGroup(section.SourceID, false) },
-					Text:          "全选当前未匹配技能",
-					TestID:        "skill-manage-select-unmatched-" + section.SourceID,
-				})
+		children = append(children, skillGroup(skillGroupProps{
+			selectAll: ui.Checkbox{
+				Checked:       func() bool { return d.groupSelection(section.SourceID, false).Checked },
+				Indeterminate: func() bool { return d.groupSelection(section.SourceID, false).Indeterminate },
+				Disabled:      func() bool { return d.busy() || readOnly },
+				OnChange:      func(bool) { d.toggleGroup(section.SourceID, false) },
+				Text:          "全选当前未匹配技能",
+				TestID:        "skill-manage-select-unmatched-" + section.SourceID,
+				Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+			},
+			countText:   itoa(len(visibleUnmatched)) + " 项",
+			countTestID: "skill-manage-unmatched-count-" + section.SourceID,
+			rows: func() []core.Node {
+				rows := make([]core.Node, 0, len(visibleUnmatched))
 				for _, skill := range visibleUnmatched {
-					unmatchedNodes = append(unmatchedNodes, renderSkillRow(skill))
+					rows = append(rows, renderSkillRow(skill))
 				}
-			}
-			children = append(children, core.View{
-				Style:    core.Style{Gap: 4, Padding: core.Edges{Left: 18}, MinWidth: core.Pt(0)},
-				Children: unmatchedNodes,
-			})
-		}
+				return rows
+			}(),
+			collapse: &skillGroupCollapse{
+				expanded:      func() bool { return d.unmatchedIsOpen(section.SourceID) },
+				onToggle:      func() { d.toggleUnmatched(section.SourceID) },
+				testID:        "skill-manage-unmatched-toggle-" + section.SourceID,
+				expandLabel:   "展开未匹配 " + itoa(totalUnmatched) + " 项",
+				collapseLabel: "收起未匹配 " + itoa(totalUnmatched) + " 项",
+			},
+		}))
 	}
 	missingLinks := sourceMissingLinks(links, section.SourceID, sourceOrder)
 	if len(missingLinks) > 0 {
 		rows := make([]core.Node, 0, len(missingLinks))
 		for _, snapshotLink := range missingLinks {
 			link := snapshotLink
-			rowChildren := []core.Node{
-				shared.Tooltip{
-					Text: link.SkillName, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					Trigger: core.Text{
-						Content: link.SkillName, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-						StyleFunc: ui.Colored(c.Text),
-					},
-				},
-				fillStack(0, truncatedCodeLine(link.SourcePath, c.Muted)),
-			}
+			var action core.Node
 			if !readOnly {
 				linkCopy := link
-				rowChildren = append(rowChildren, ui.Button{
+				action = ui.Button{
 					Text: "移除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
 					TestID:   "skill-manage-pending-remove-" + link.SkillName,
 					Disabled: func() bool { return d.busy() },
 					OnPress:  func() { d.askRemoveLink(linkCopy) },
-				})
+				}
 			}
-			rows = append(rows, withTestID("skill-manage-pending-row", shared.Row(rowChildren...)))
+			rows = append(rows, skillEntryRow(
+				"skill-manage-pending-row", link.SkillName,
+				shared.Badge("源已缺失", shared.ToneDanger), link.SourcePath, "", action,
+			))
 		}
 		children = append(children, withTestID("skill-manage-pending-section", shared.StackGap(4, append([]core.Node{
-			shared.Muted("待清理 " + itoa(len(missingLinks)) + " 项"),
+			core.Text{Content: "待清理 " + itoa(len(missingLinks)) + " 项", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(c.Muted)},
+			shared.Muted("链接还在，但来源里已经没有这个技能。移除只删链接，来源目录不受影响。"),
 		}, rows...)...)))
 	}
 	return children
+}
+
+// skillGroupCollapse 让一个技能组可折叠：组头左侧多一个 chevron 切换按钮，
+// 组头其余部分（全选、项数）与不可折叠组完全一致，展开后的行不变。未匹配组
+// 用它做到「与已匹配组同款 UI，只是默认收起」。
+type skillGroupCollapse struct {
+	expanded      func() bool
+	onToggle      func()
+	testID        string
+	expandLabel   string
+	collapseLabel string
+}
+
+type skillGroupProps struct {
+	selectAll core.Node
+	countText string
+	rows      []core.Node
+	// collapse 非空时组头尾部加 chevron，并只在展开时渲染 rows。
+	collapse *skillGroupCollapse
+	// countTestID 命名右侧项数，供布局测试对齐组头与行右缘。
+	countTestID string
+}
+
+// skillGroup 是区块内一组技能（已匹配 / 未匹配）的组头加行集合：组头左侧是
+// 全选勾选，右侧是组内项数与（可折叠组）chevron，下面用细线把组头与行分开。
+// chevron 放右侧，是为了让可折叠的未匹配组与已匹配组的勾选框落在同一列——
+// 放左侧会把未匹配组的全选整体右移一个图标宽度。
+func skillGroup(p skillGroupProps) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		c := ui.ColorsOf(cx)
+		headerChildren := []core.Node{
+			p.selectAll,
+			shared.Spacer(),
+			core.Text{TestID: p.countTestID, Content: p.countText, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Faint)},
+		}
+		if p.collapse != nil {
+			collapse := p.collapse
+			headerChildren = append(headerChildren, shared.Tooltip{
+				TextFunc: func() string { return skillGroupToggleLabel(collapse) },
+				Trigger: core.View{
+					TestID:        collapse.testID,
+					Role:          core.RoleButton,
+					LabelFunc:     func() string { return skillGroupToggleLabel(collapse) },
+					Expanded:      collapse.expanded,
+					ShowsExpanded: true,
+					OnPress:       func(core.PressEvent) { collapse.onToggle() },
+					HitSlop:       core.Edges{Top: 6, Right: 6, Bottom: 6, Left: 6},
+					Style:         core.Style{Width: core.Pt(14), Height: core.Pt(14), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusSmall},
+					StyleFunc:     pressableStateStyle(cx),
+					Children: []core.Node{ui.IconOf(func() *core.SVG {
+						if collapse.expanded() {
+							return lucide.ChevronDown()
+						}
+						return lucide.ChevronRight()
+					}, 12, c.Muted)},
+				},
+			})
+		}
+		children := []core.Node{shared.RowGap(6, headerChildren...)}
+		if p.collapse == nil || p.collapse.expanded() {
+			children = append(children,
+				core.View{Style: core.Style{Padding: core.Edges{Left: 2, Right: 2}}, Children: []core.Node{shared.Divider()}},
+				core.View{Style: core.Style{Gap: 0, MinWidth: core.Pt(0)}, Children: p.rows},
+			)
+		}
+		return core.View{Style: core.Style{Gap: 4, MinWidth: core.Pt(0)}, Children: children}
+	})
+}
+
+func skillGroupToggleLabel(collapse *skillGroupCollapse) string {
+	if collapse.expanded() {
+		return collapse.collapseLabel
+	}
+	return collapse.expandLabel
+}
+
+// skillEntryRow 是非勾选类技能条目的统一行：名称 + 可选状态徽标占首行，
+// 机器路径与说明（可选）占后续行，动作按钮固定在右缘。非受管链接、待清理
+// 链接与外部技能共用它，避免三种条目各写一份行结构。
+func skillEntryRow(testID, name string, badge core.Node, path, description string, action core.Node) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		c := ui.ColorsOf(cx)
+		line := []core.Node{shared.Tooltip{
+			Text:  name,
+			Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Trigger: core.Text{
+				Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+				StyleFunc: ui.Colored(c.Text),
+			},
+		}}
+		if badge != nil {
+			line = append(line, badge)
+		}
+		details := []core.Node{}
+		if description != "" {
+			details = append(details, shared.Tooltip{
+				Text:  description,
+				Style: core.Style{MinWidth: core.Pt(0)},
+				Trigger: core.Text{
+					Content: description, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+					Style:     ui.TypeCaption.Merge(core.Style{MinWidth: core.Pt(0)}),
+					StyleFunc: ui.Colored(c.Muted),
+				},
+			})
+		}
+		if path != "" {
+			details = append(details, truncatedCodeLine(path, c.Faint))
+		}
+		children := []core.Node{shared.Row(line...)}
+		if len(details) > 0 {
+			// 这一行没有勾选框，名称就从行左缘开始；说明/路径不能再额外缩进，
+			// 否则会相对名称右移一截，看起来像层级没对齐。
+			children = append(children, core.View{
+				Style:    core.Style{Gap: 2, MinWidth: core.Pt(0)},
+				Children: details,
+			})
+		}
+		row := core.View{
+			// FlexGrow/MinWidth 让长路径优先在行内省略，而不是把右侧动作按钮顶出弹窗；
+			// 不加水平内边距，条目标题与上方组头/区块标题左缘保持同一列。
+			Style:    core.Style{Gap: 2, Padding: core.Symmetric(3, 0), MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1)},
+			Children: children,
+		}
+		if action == nil {
+			return withTestID(testID, row)
+		}
+		return withTestID(testID, shared.Row(row, action))
+	})
+}
+
+// sectionStatusDot 是来源区块右侧正常态的弱化状态点：实心表示该来源在这个路径
+// 里已有关联，空心表示还没有。异常态仍走彩色徽标，因此这里不用语义色。
+func sectionStatusDot(c ui.Colors, associated bool) core.Node {
+	return core.View{
+		Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: ui.RadiusFull, BorderWidth: 1},
+		StyleFunc: func() core.Style {
+			if associated {
+				return core.Style{Background: c.Faint(), BorderColor: c.Faint()}
+			}
+			return core.Style{Background: core.Transparent, BorderColor: c.Faint()}
+		},
+	}
+}
+
+// sourceSectionTitle 渲染来源区块标题：人写的描述用控件标题字号并允许 2 行；
+// 机器值（路径/repo·分支）用等宽单行尾省略，避免长路径占两行撑高条目。
+func sourceSectionTitle(sourceID, title string, machine bool, color func() core.Color) core.Node {
+	if machine {
+		return shared.Tooltip{
+			Text:  title,
+			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+			Trigger: core.Text{
+				TestID: "skill-manage-section-title-" + sourceID, Content: title,
+				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style:     ui.TypeCode.Merge(core.Style{MaxWidth: core.Pct(100)}),
+				StyleFunc: ui.Colored(color),
+			},
+		}
+	}
+	return core.Text{
+		TestID: "skill-manage-section-title-" + sourceID, Content: title,
+		MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+		Style: ui.TypeLabel, StyleFunc: ui.Colored(color),
+	}
+}
+
+// skillStateTip 说明某个技能在该路径里的链接状态，供状态徽标 Tooltip 使用；
+// 未装（没有任何链接）时给出「勾选后应用才会装入」的下一步。
+func skillStateTip(link *domain.SkillLinkAssociation) string {
+	if link == nil {
+		return "未装：勾选并应用后会在这个路径里写入指向该技能的目录链接。"
+	}
+	switch link.State {
+	case domain.LinkStateLinked:
+		return "已装：路径里有 Reins 写入的目录链接。取消勾选并应用会移除它。"
+	case domain.LinkStateExcluded:
+		return "已排除：已装链接不再满足来源的匹配规则，应用后会被移除；重新勾选即本次保留。"
+	default:
+		return skillLinkStateLabel(link.State).Label + "：" + link.SourcePath
+	}
 }
 
 func (d *skillPathManageDialog) skillChecked(sourceID, relativePath string) bool {

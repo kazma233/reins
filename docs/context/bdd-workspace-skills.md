@@ -106,17 +106,19 @@
 ## SKILLS-12 路径侧来源区块加载队列、取消拉取与状态
 
 **Given** 两个来源区块未加载；`GetSyncSkillOptions` fake 支持 gate/失败/取消；`CancelSkillSourceFetch` fake。  
-**Then** 每来源一个可折叠区块：标题（description 优先否则 label）、副标题（description 存在时 label）、chevron/行可点击（aria-expanded/aria-controls），状态点/pill 规则：无失败时 tone 由 error/dirty/links/未关联决定；tooltip 文案按读取失败/未应用改动/已关联/未关联语义；有 sectionFailure 时红色 pill `应用失败`/`已跳过` role=status aria-label `label：text` 且隐藏状态点；区块行下显示失败原因文本。  
+**Then** 每来源一个可折叠区块：标题（description 优先否则 label）、副标题（description 存在时 label）、chevron/行可点击（aria-expanded/aria-controls），状态点/pill 规则：失败时红色 pill `应用失败`/`已跳过`（role=status、aria-label `label：text`）并隐藏状态点、区块行下显示失败原因；读取来源失败 danger pill、有未应用改动 warning pill；正常态「已关联 N 项 / 未关联」不使用彩色 pill，而是弱化状态点（实心=已关联、空心=未关联）+ `Muted` caption；tooltip 文案按读取失败/未应用改动/已关联/未关联语义。
+**And** 区块标题是机器值（来源没有 description，label 即路径或 repo·分支）时用 `TypeCode` 单行尾省略 + Tooltip，不换行成两行；有 description 时标题用 `TypeLabel`、最多 2 行尾省略。  
 **When** 展开未加载来源。  
 **Then** 仅一个来源加载（loadingSourceId 单槽；busy/当前 loading 时其他展开排队，前一个完成后自动接续 nextSectionToLoad；读失败区块不自动重试，可点重试/收起再展开）；加载中区块保持展开不能收起；body 显示「正在读取来源技能...」+「取消拉取」按钮（调 CancelSkillSourceFetch，失败不阻塞，结果按实际回写）；有缓存刷新被取消返回旧缓存正常展示、无缓存首次 clone 取消显示错误可重试；成功 loaded=true 计算默认勾选（已装且匹配）并清 error；失败 section.error 保留 fallback「读取来源技能失败。」；刷新技能按钮 disabled busy 或 dirty（有未应用勾选）；加载/刷新期间整窗关闭 disabled=busy。  
-**And** 展开未 loaded 区块显示该来源已存在的链接列表（状态 pill/源路径/sourceMissing 可移除）或空态「这个路径还没有该来源的技能。」；已 loaded 空技能「这个来源里没有发现技能。」；搜索无匹配「没有匹配的技能。」；展开 body 内容左缘与区块标题文字左缘对齐（不贴卡片或 chevron 左缘），未匹配子区展开项与「未匹配 N 项」文字左缘对齐。
+**And** 展开未 loaded 区块显示该来源已存在的链接列表（状态 pill/源路径/sourceMissing 可移除）或空态「这个路径还没有该来源的技能。」；已 loaded 空技能「这个来源里没有发现技能。」；搜索无匹配「没有匹配的技能。」；展开 body 内容左缘与区块标题文字左缘对齐（不贴卡片或 chevron 左缘），未匹配组与已匹配组同款组头（全选 + 右侧项数 + 右端 chevron），默认收起，展开后行与已匹配行同列。
 
 ## SKILLS-13 路径侧勾选、全选、搜索、待清理与提交范围
 
 **Given** 已加载来源技能集合（matched/unmatched、已装/已排除/未装/sourceMissing 链接、sourceRelatives 同名不同路径）。  
-**Then** 默认勾选规则：只勾 `matched` 且已装（`linked`）对应技能（relatives 优先相对路径、否则名称回退；已排除/未装不勾；sourceMissing 不在技能列表）；匹配组全选（仅当前搜索可见匹配行）与未匹配折叠区全选（仅当前可见未匹配行）各自独立；全选状态含 checked/indeterminate（三态可访问）；点击组内全选在“该可见组全选→清空该组、否则补齐该组”间切换且不改组外；单行勾选切换按 relativePath；搜索大小写不敏感匹配 name/relativePath/description；待清理区显示 sourceMissing 列表 N 项与逐行移除按钮；已排除链接默认不勾，若在未匹配区被同名自身技能行重新勾选=本次保留（同名的已匹配行勾选不算保留）；`sectionNeedsApply`= 已加载且（勾选≠初始 ∪ 有 sourceMissing ∪ 有未保留 excluded）；主按钮「应用更改」仅在非 busy、非只读、dirtySections 非空启用（顶部 `N 个来源有未应用改动` 或 applyError 互斥）；提交输入只含 dirtySections，每来源带选中 relativePaths（全不勾也保留 `[]` 表示收敛到空）；内容刷新时保留 dirty 区块当前勾选，仅重算非 dirty 已加载区块初始集合；勾选变化清 applyError 与该区块 sectionFailure。  
+**Then** 默认勾选规则：只勾 `matched` 且已装（`linked`）对应技能（relatives 优先相对路径、否则名称回退；已排除/未装不勾；sourceMissing 不在技能列表）；匹配组全选（仅当前搜索可见匹配行）与未匹配组全选（仅当前可见未匹配行，组头默认收起、点 chevron 展开）各自独立；全选状态含 checked/indeterminate（三态可访问）；点击组内全选在“该可见组全选→清空该组、否则补齐该组”间切换且不改组外；单行勾选切换按 relativePath；搜索大小写不敏感匹配 name/relativePath/description；待清理区显示 sourceMissing 列表 N 项与逐行移除按钮；已排除链接默认不勾，若在未匹配区被同名自身技能行重新勾选=本次保留（同名的已匹配行勾选不算保留）；`sectionNeedsApply`= 已加载且（勾选≠初始 ∪ 有 sourceMissing ∪ 有未保留 excluded）；主按钮「应用更改」仅在非 busy、非只读、dirtySections 非空启用（顶部 `N 个来源有未应用改动` 或 applyError 互斥）；提交输入只含 dirtySections，每来源带选中 relativePaths（全不勾也保留 `[]` 表示收敛到空）；内容刷新时保留 dirty 区块当前勾选，仅重算非 dirty 已加载区块初始集合；勾选变化清 applyError 与该区块 sectionFailure。  
 **And** 旧 `skillPathManage.test.ts` 13 组全部规则（归属/默认勾选/相对路径对应/dirty/set 不可变/提交输入/全选状态与切换/搜索/接续加载/已装链接对应/保留判定/提交范围）迁 Go 单测并在本场景/界面 fixture 覆盖。  
-**And** 技能行布局：勾选框 + 技能名（占剩余宽度、单行尾省略 + Tooltip）+ 状态徽标在同一行；description 在下方独立一行、最多 2 行尾省略 + 完整 Tooltip；超长描述不得挤压勾选框/名称或与徽标重叠，描述框保持在行/弹窗宽度内且高度不超过两行。
+**And** 技能行布局：勾选框 + 技能名（占剩余宽度、单行尾省略 + Tooltip）+ 状态徽标在同一行（状态徽标带 Tooltip 说明下一步）；description 在下方独立一行并缩进到技能名左缘（24pt）、最多 2 行尾省略 + 完整 Tooltip；超长描述不得挤压勾选框/名称或与徽标重叠，描述框保持在行/弹窗宽度内且高度不超过两行。
+**And** 组结构：已匹配组与未匹配组同款组头（左侧三态全选 + 右侧项数）、hairline 分隔，组内多行有稳定边界；未匹配组默认收起，chevron 在组头右端（放左端会把该组全选整体右移一个图标宽度）；待清理/非受管/外部条目复用同一行结构（名称+状态首行、路径/说明次行、动作固定右缘），长路径在行内省略而不是把动作按钮顶出弹窗；行内不加水平内边距，技能勾选框与组头全选同列、状态徽标右缘与项数右缘同列（`TestSkillManageSectionStatusAndEntryRowsStayCompact`）。
 
 ## SKILLS-14 路径侧应用更改：预演、冲突确认、执行与回执
 
