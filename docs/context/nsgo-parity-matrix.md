@@ -171,7 +171,7 @@
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| PROV-01 | 页面加载/搜索/空态/卡片字段/chips/同步按钮显示与禁用 | providers 面板 | `TestPROV01PanelLoadSearchAndCards` | 已覆盖 |
+| PROV-01 | 页面加载/搜索/空态/表格式列表行字段/chips/同步按钮显示与禁用/列对齐 | providers 面板 | `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns` | 已覆盖 |
 | PROV-02 | 卡片编辑入口、删除确认、后端错误透传、runningAction 守卫 | 卡片 + 删除确认 | `TestPROV02CardEditDeleteConfirmAndBackendError` | 已覆盖 |
 | PROV-03 | 新增两步（step1 元数据落库→step2 模型目录）、关闭不回滚、模型必填 | 提供商编辑弹窗 | `TestPROV03CreateProviderTwoSteps` | 已覆盖 |
 | PROV-04 | 元数据字段、ID 归一化、secret 显示/遮蔽/清空删 Key、明文不进日志/错误 | 编辑弹窗元数据区 | `TestPROV04ProviderMetadataAndSecretInput` | 已覆盖 |
@@ -558,7 +558,7 @@
     - workspace 两列条目的操作按钮放入条目行头（与标题同行），详情区横跨整行宽度；来源标题最多 2 行尾省略 + Tooltip，模式徽标超长截断 + Tooltip，别名说明最多 2 行 + Tooltip。
     - 工具配置抽屉去掉独立「操作」列：条目改为行头（提供商名/状态徽标/操作按钮组）+ 元信息（注册键/Base URL/notes/协议/模型），长内容单行/多行截断并带完整 Tooltip（同步更新 `features/providers.md` 与 `bdd-providers.md`）。
     - 长内容边界：provider 卡片标题改为最多 2 行尾省略 + Tooltip 的可聚焦标题，ID 单行省略 + Tooltip、Base URL 最多 3 行省略 + Tooltip；MCP 服务卡片标题/摘要最多 2 行 + Tooltip，MCP 路径标题单行 + Tooltip；弹窗标题最多 2 行 + Tooltip；MCP 同步矩阵行列头名称限制在单元格内单行省略 + Tooltip，确认弹窗条目换行截断；`LoadErrorBox` 错误文本可收缩换行，批量导入结果仓库名截断 + Tooltip，技能预览/管理条目长名称与描述截断/换行 + Tooltip。
-    - 用隔离 HOME 注入超长来源标题/模式、长 MCP 名称与参数、长提供商名称/URL、长会话标题/模型、长工具条目与多个弹窗逐页截图复查浅/深主题，确认无溢出组件；新增 `TestMCPSyncMatrixHeadersClampLongNames`、`TestPROVLongProviderCardContentStaysInsideCard` 并扩展 workspace 行/标题/操作几何断言；全量验收 **717 passed / 0 failed / 5 skipped**，`go tool nsgo check -target macos,windows,linux` 与 `go tool nsgo build -target macos_arm64 -installers=false` 通过。
+    - 用隔离 HOME 注入超长来源标题/模式、长 MCP 名称与参数、长提供商名称/URL、长会话标题/模型、长工具条目与多个弹窗逐页截图复查浅/深主题，确认无溢出组件；新增 `TestMCPSyncMatrixHeadersClampLongNames`、`TestPROVLongProviderRowContentStaysInsideRow` 并扩展 workspace 行/标题/操作几何断言；全量验收 **717 passed / 0 failed / 5 skipped**，`go tool nsgo check -target macos,windows,linux` 与 `go tool nsgo build -target macos_arm64 -installers=false` 通过。
   - 第九轮（2026-12-24 Skills/MCP 顶层化与条目小卡片信息架构）：
     - 应用壳去掉「配置与分发」聚合页与页内 skills/mcp tab：左侧模式栏改为 Skills（`rail-skills`，默认选中）与 MCP（`rail-mcp`）两个顶层入口 + 模型配置/历史会话/会话统计 + 底部关于；`app.mainPane` 直接挂载 `workspace.SkillsView` / `workspace.McpView`，两页各自页面 scope 独立加载工作区状态、刷新重挂面板、离开丢弃在途；移除 `ModeWorkspace`、`workspace-page`、`workspace-tabs`、`workspace-tab-*`、`workspace-refresh` 旧入口（参考实现见 [2026-12-24 决策](../decisions/2026-12-24-skills-mcp-toplevel-information-architecture.md)）。
     - Skills/MCP 页统一为「页头（标题/说明/页头刷新 `skills-refresh`/`mcp-refresh`）→ 独立动作区（工具栏色带 + 底部 hairline，`skills-panel-actions`/`mcp-panel-actions`）→ 展示区（`skills-panel-body`/`mcp-panel-body` 双列 `skills-columns`/`mcp-columns`）」。去掉包住整列的外层 `Panel` 大卡片，列标题直接放在页面背景；每个条目（`source-card-*`/`skill-path-card-*`/`mcp-card-*`/`mcp-path-card-*`）与问题条目都是独立小卡片（CardSurface + Border + RadiusCard + 紧凑内边距，卡片间距分隔）。Skills 条目行头放标题/状态/业务动作（管理关联/管理技能/查看技能），详情区在分隔线下方横跨整行；MCP 卡片的行头与详情区都可点击编辑；问题卡片与条目卡同列排前；长路径/标题/摘要截断与 Tooltip 契约保留。

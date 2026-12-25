@@ -7,16 +7,16 @@
 
 **Given** `GetProvidersState` 入口可返回固定状态（多个提供商、含 app 搜索词、configPath）/第一次失败/重试成功；整页 loading 状态。  
 **When** 进入模型配置页。  
-**Then** 首次调用一次读取，loading 显示「读取中…」底噪（可重设计文案），成功后按 provider.id 字典序渲染卡片；失败时面板原位显示 `AppLoadError`（fallback `读取模型配置失败。`）带重试，重试先清旧错误再读；成功清错误。  
+**Then** 首次调用一次读取，loading 显示「读取中…」底噪（可重设计文案），成功后按 provider.id 字典序渲染表格式列表；失败时面板原位显示 `AppLoadError`（fallback `读取模型配置失败。`）带重试，重试先清旧错误再读；成功清错误。  
 **When** 在搜索框输入名称/ID/BaseURL/协议中文关键字（大小写不敏感、trim）。  
-**Then** 只显示匹配卡片；无匹配显示「没有匹配的提供商。」；清空恢复全部；刷新/写后重读保留搜索词；无任何提供商显示空态新增引导。  
-**And** 每张卡片显示名称、模型数、已设/未设 Key 徽章、ID、协议中文、Base URL、应用状态 chips（已应用含 drifted，外部不算）或「尚未应用到任何工具」；「同步模型」按钮只在 appliedApps 非空时出现；「应用到工具」与同步按钮在 runningAction 时禁用。
+**Then** 只显示匹配行；无匹配显示「没有匹配的提供商。」；清空恢复全部；刷新/写后重读保留搜索词；无任何提供商显示空态新增引导。  
+**And** 列表为表格式行（表头 提供商/协议/Base URL/模型/Key/已应用/操作，无卡片表面/网格）：每行显示提供商名称（单行尾省略+Tooltip）、ID、协议（最多 2 行尾省略+Tooltip）、Base URL（等宽最多 3 行尾省略+Tooltip）、模型数、已设/未设 Key 徽章、应用状态 chips（已应用含 drifted，外部不算）或「尚未应用到任何工具」；「同步模型」按钮常驻（未应用也显示，仅禁用不隐藏）；「应用到工具」与同步按钮在 runningAction 时禁用；操作列右对齐且同步结果徽标占固定槽位，行高不因结果出现/消失或 chips 多少改变列对齐。  
 
-## PROV-02 卡片编辑入口与删除确认
+## PROV-02 列表行编辑入口与删除确认
 
-**Given** 有提供商卡片与 provider 详情。  
-**When** 点击卡片主体或标题按钮（aria-label 编辑提供商：名称）/键盘 Enter。  
-**Then** 打开编辑弹窗并回填该提供商（ID/label/protocol/baseUrl/apiKey/models/keyPresent）；动作 button（应用/同步）阻止冒泡不触发编辑；无 Key 时 Key 徽章与表单提示正确；runningAction 时卡片不能打开编辑。  
+**Given** 有提供商列表行与 provider 详情。  
+**When** 点击行主体或标题按钮（aria-label 编辑提供商：名称）/键盘 Enter。  
+**Then** 打开编辑弹窗并回填该提供商（ID/label/protocol/baseUrl/apiKey/models/keyPresent）；动作 button（应用/同步）阻止冒泡不触发编辑；无 Key 时 Key 徽章与表单提示正确；runningAction 时不能打开编辑。  
 **And** 编辑弹窗左下「删除提供商」打开 ConfirmDialog：标题「删除提供商」，描述说明删除元数据与明文 Key、已写入工具配置不自动清理、Claude 引用会拒绝；取消不删除；确认调用 `DeleteProvider(id)`，loading 时按钮禁用，失败错误留确认弹窗可重试，成功关闭并后台整页 **先重读后** 回调；删除按钮创建态不显示。  
 **And** 删除被 Claude 引用时后端错误文案透传，平台保留。
 
@@ -87,7 +87,7 @@
 ## PROV-09 应用到工具选择与阻断
 
 **Given** `state` 含多个工具（additive/single、applied/drifted/none、含替换对象、含 blockers：协议不兼容/无 Key/空目录）。  
-**When** 点击提供商卡片「应用到工具」。  
+**When** 点击提供商列表行「应用到工具」。  
 **Then** 若工具抽屉打开先关闭；打开目标选择弹窗（title 应用 X 到工具）；loading 显示读取中；每工具行按 state.apps 顺序：checkbox（禁用条件 loading 或 blockers 非空）、工具名、模式徽标、非 additive 且存在其他 provider 条目显示「将替换」+ tooltip 当前提供商列表、状态徽标、动作按钮（applied/drifted 调整，none 应用）、默认模型/配置路径/协议支持行；blocked 行按钮禁用且 Tooltip/aria-label 列出 blockers（协议不支持、未设 Key、空模型目录等）；说明/批量按钮计数为当前无阻断勾选数，勾选顺序按 targets 排序。  
 **When** 点击单工具动作按钮。  
 **Then** 打开 ProviderApplyDialog，目标选择弹窗保持在下层；关闭应用弹窗返回目标选择。  
@@ -112,18 +112,18 @@
 ## PROV-11 同步模型：候选/跳过、初始选择、逐工具预览与结果
 
 **Given** provider 有管理条目/漂移/无条目/外部无条目；state.apps 含协议阻断、无 Key 阻断、空目录；`providerSyncTargets` 计算。  
-**When** provider 卡片查看「同步模型」按钮。  
-**Then** 仅 appliedApps 非空时显示；disabled=runningAction 或无 targets；Tooltip 文案：runningAction「正在执行其他操作，请稍候。」、无 targets 时 buttonTitle（无 applied「尚未应用到任何工具。」；全部阻断 `无法同步：{skipLines.join("；")}。`）；skipLines 文案 `${appLabel}（${blockers joined 去整体尾句号}）`（内部句号保留）；目标候选仅 applied/drifted 管理条目，不含 external，不因空目录阻断。  
+**When** provider 列表行查看「同步模型」按钮。  
+**Then** 「同步模型」按钮常驻（未应用也显示，仅禁用，不隐藏）；disabled=runningAction 或无 targets（未应用 / 目标全部被阻断）；Tooltip 文案：runningAction「正在执行其他操作，请稍候。」、无 targets 时 buttonTitle（未应用「尚未应用到任何工具。」；全部阻断 `无法同步：{skipLines.join("；")}。`）；skipLines 文案 `${appLabel}（${blockers joined 去整体尾句号}）`（内部句号保留）；目标候选仅 applied/drifted 管理条目，不含 external，不因空目录阻断。  
 **When** 点击同步打开弹窗。  
 **Then** 标题「同步 X 的模型目录」、说明参与工具/未同步项/Codex 提示；初始选择=参与工具该 provider 已写模型并集∩目录，空则整目录顺序；ModelSelectionList；空选择显示阻断「至少选择一个模型。」；自动预览对 targetApps 顺序逐个调用 `PreviewProviderApply(providerSyncInput(...))`，每个输入默认模型沿用当前并顺延、默认档位沿用工具当前；预览展示多 app 分组、重新测算/过期丢弃/失败清空+重试；确认按钮仅 !loading && 选择非空 && previews 非空 && 预览完成。  
 **When** 点确认且逐工具结果部分成功/部分失败。  
-**Then** 按 targetApps 顺序串行 ApplyProviderToApp，每个工具 try/catch 不中断其他；写用 providerSyncInput（含各自默认/档位）；`reload` 整页状态先于 onSuccess；onSuccess 关闭同步弹窗、删旧 syncResults、写卡片结果徽标 `providerSyncResultText(synced, failures, skipLines, verb=sync)`（失败 tone danger）；结果句格式（仅成功/合成成功+跳过+失败/无成功动词/失败项 `${appLabel}：${error}`）；成功靠卡片状态与徽标表达、无全局 toast；全部成功 tone 非 danger；若外层 action 抛错则 syncError 留弹窗、选择/预览保留可重试。  
+**Then** 按 targetApps 顺序串行 ApplyProviderToApp，每个工具 try/catch 不中断其他；写用 providerSyncInput（含各自默认/档位）；`reload` 整页状态先于 onSuccess；onSuccess 关闭同步弹窗、删旧 syncResults、写列表行结果徽标 `providerSyncResultText(synced, failures, skipLines, verb=sync)`（失败 tone danger）；结果句格式（仅成功/合成成功+跳过+失败/无成功动词/失败项 `${appLabel}：${error}`）；成功靠列表行状态与徽标表达、无全局 toast；全部成功 tone 非 danger；若外层 action 抛错则 syncError 留弹窗、选择/预览保留可重试。  
 **And** 关闭重开同步弹窗重新取最新 targets/初始选择/预览；旧结果徽标在开始新同步前被清除。
 
 ## PROV-12 批量应用（apply 模式）
 
 **Given** 目标选择器勾选多个无阻断工具，点击批量应用打开同步弹窗（mode=apply）。  
-**Then** eyebrow/标题/按钮/说明/结果句动词为 apply 语义；skipLines 为空不显示未同步/未应用前缀；初始选择=整目录全部 ID（包括目录空则不可确认）；targetApps=所选工具；自动预览调用目标逐个 preview；无目标/无选择时清空预览；确认后 `runSync` 使用 verb=应用逐工具调用 providerSyncInput 并写卡片 danger/正常结果徽标格式 `已应用到 …`/`没有可应用的工具`；成功后目标选择器仍在后面（关闭批量弹窗返回）；失败/部分成功后行为同 PROV-11。
+**Then** eyebrow/标题/按钮/说明/结果句动词为 apply 语义；skipLines 为空不显示未同步/未应用前缀；初始选择=整目录全部 ID（包括目录空则不可确认）；targetApps=所选工具；自动预览调用目标逐个 preview；无目标/无选择时清空预览；确认后 `runSync` 使用 verb=应用逐工具调用 providerSyncInput 并写列表行 danger/正常结果徽标格式 `已应用到 …`/`没有可应用的工具`；成功后目标选择器仍在后面（关闭批量弹窗返回）；失败/部分成功后行为同 PROV-11。
 
 ## PROV-13 Key/协议/空目录/默认值后端阻断错误落点
 
@@ -133,8 +133,8 @@
 
 ## PROV-14 工具配置抽屉：打开、筛选搜索、空态、定位
 
-**Given** providers state 含各工具 entries（applied/drifted/external、notes、protocol/modelIds/configPaths、defaultModelId、loadError 等）；有 `focusApp` 来自卡片已应用 chip。  
-**When** 点击页头「工具配置」或 provider 卡片已应用 chip。  
+**Given** providers state 含各工具 entries（applied/drifted/external、notes、protocol/modelIds/configPaths、defaultModelId、loadError 等）；有 `focusApp` 来自列表行已应用 chip。  
+**When** 点击页头「工具配置」或 provider 列表行已应用 chip。  
 **Then** 抽屉以 DialogShell 打开（eyebrow 应用到工具/title 工具配置/关闭按钮）；带 focusApp 时打开后下一帧滚动到对应工具卡片（避开吸顶工具栏）且只首次挂载执行；说明段展示反读规则。  
 **When** state 存在时查看工具栏。  
 **Then** 搜索框与状态筛选组（全部/已应用/配置有偏差/外部配置）显示；输入关键字/切状态：匹配规则为工具名/路径/协议/entry provider label/key/label/baseUrl/defaultModelId/modelIds/notes/protocol；无筛选时保留工具名命中工具；激活筛选且无条目匹配的工具隐藏；计数显示匹配条目数 vs 条目数；空态按 hasActiveFilter 区分 `没有匹配的工具配置。`/`还没有可查看的工具配置。`；loading 显示读取中；state 空且非 loading/error 时工具栏不渲染；关闭后重开重置筛选/错误/焦点。  

@@ -10,21 +10,21 @@
 
 - **聚合平台（provider）**：除官方 OpenAI / Anthropic 外的一切模型平台/自建网关，由 `providers.yaml` 管理元数据与明文 API Key：`id`（保存后不可改；纯本地标识，只允许小写字母、数字、`-`，不能以 `reins-` 开头）、`label`、`protocol`（`openai_chat_completions` / `openai_responses` / `anthropic_messages`）、`baseUrl`、`apiKey`（可为空）、模型目录（每模型 `id`、`label`、`contextWindow`、`maxOutputTokens`、`supportsImages` 三态、`reasoning` 三态、`reasoningLevels` 多选 7 档）。
 - 工具（ProviderApp）：Codex、Claude Code、OpenCode、Pi、Grok Build、DeepSeek Harness、ZCode（来自 `internal/agents` 清单与产品名唯一来源；Hermes 不是 providers 应用）。每个工具有配置路径、支持协议、是否 additive（多提供商并存）、支持思考等级、不会写入的模型字段、方言映射（`reasoningLevelWrites`/protocol 拼写）、行为说明 `behaviorNotes` 与应用提醒 `applyNotes`（均由后端清单只读下发）。
-- 凭据红线（保留）：`providers.yaml` 为明文凭据边界；日志/错误/预览/diff 只允许 `******`；UI 仅在编辑表单持有明文，卡片仅显示「已设/未设 Key」，预览标题固定「变更预览（密钥已脱敏）」；预览在内存用真实当前平台 Key 生成新内容后，对旧文件与新内容用同一口径把当前平台 Key 明文替换为 `******` 再 diff（不把占位符提前塞进适配器，避免 YAML/TOML 引用或转义差异制造假变更）；后端拉取模型的响应体摘要与错误描述同样替换 Key。
+- 凭据红线（保留）：`providers.yaml` 为明文凭据边界；日志/错误/预览/diff 只允许 `******`；UI 仅在编辑表单持有明文，列表行仅显示「已设/未设 Key」，预览标题固定「变更预览（密钥已脱敏）」；预览在内存用真实当前平台 Key 生成新内容后，对旧文件与新内容用同一口径把当前平台 Key 明文替换为 `******` 再 diff（不把占位符提前塞进适配器，避免 YAML/TOML 引用或转义差异制造假变更）；后端拉取模型的响应体摘要与错误描述同样替换 Key。
 - `app_settings.defaultReasoningLevel`（providers.yaml，camelCase 唯一例外键）是旧工具级默认档设置；当前 UI 不再调用 `SetProviderAppReasoningLevel`，工具配置反读 `ProviderAppState.defaultReasoningLevel` 优先；旧设置只在配置反读不到默认档时作为 `AppReasoningLevel` 回退初值显示。前端状态存在 `defaultReasoningLevel` 与 `appReasoningLevel`，UI 只使用前者；`SetProviderAppReasoningLevel` 保留后端入口为兼容/测试面。
 - `ProviderAppState.applyNotes` 是应用/同步弹窗需要展示的工具行为提醒（Codex 后台守护进程缓存提示）；对应文案由领域能力表提供并同时并入 `behaviorNotes`，UI 不维护第二份提示常量。工具配置抽屉的「?」行为说明弹窗展示完整 `behaviorNotes`。
-- UI 结构：单页（无提供商/Agent 页签），页头右侧唯一「工具配置」入口；提供商为主，工具配置收进抽屉；应用从提供商卡片发起。
+- UI 结构：单页（无提供商/Agent 页签），页头右侧唯一「工具配置」入口；提供商为主，工具配置收进抽屉；应用从提供商列表行发起。
 
 ## 2. Providers 页面与面板
 
 ### 2.1 页头与加载
 
 - `shared.PageHeader`：标题「模型配置」，说明「集中管理聚合提供商的模型配置并一键应用到各工具」；右侧「工具配置」次按钮（打开抽屉，无焦点工具）。
-- 进入页面首次加载调用 `GetProvidersState`；`loadingState` 时面板显示「读取中…」；`runningAction` 时页面操作按钮/卡片编辑等按动作锁禁用。
+- 进入页面首次加载调用 `GetProvidersState`；`loadingState` 时面板显示「读取中…」；`runningAction` 时页面操作按钮/列表行编辑等按动作锁禁用。
 - 整页读取失败：`shared.LoadErrorBox` 就地显示错误（fallback `读取模型配置失败。`），retrying=loadingState；重试先清旧错误再重读。成功自动清 error。
 - 状态存根：
   - `state`（`ProvidersState`：configPath、providers 按 id 字典序、apps 按工具顺序）、`errorMsg`、`appErrors[app]`（单工具刷新失败）、`loadingState`、`runningAction`；
-  - 单工具定点刷新只调 `GetProviderAppState(app)`，**不进入整页 loading**，不动其他工具卡片；失败写 `appErrors[app]` 保留旧卡片；成功替换该工具卡片并清该工具错误。整页刷新失败/重读会清/替换所有 appErrors 对应状态。
+  - 单工具定点刷新只调 `GetProviderAppState(app)`，**不进入整页 loading**，不动其他工具卡片；失败写 `appErrors[app]` 保留旧卡片；成功替换该工具卡片并清该工具错误。整页刷新失败/重读会清/替换所有 appErrors 对应状态。工具配置抽屉内的工具卡片仍是 `shared.SectionCard`。
 - 动作包装 `runProvidersAction`：
   - 进入置 `runningAction=true`，结束后复位；
   - action 成功 → 先刷新（单工具优先，再整页；未声明则不读）→ 再 `onSuccess(result)`；刷新失败由状态存根自己记录（整页 `errorMsg` 或单卡 `appErrors[app]`），不阻止/不跳过 onSuccess；
@@ -36,17 +36,15 @@
 - 区块标题「聚合提供商」+ InfoTip：`提供商元数据与 API Key（明文）保存在 {configPath 或 providers.yaml}。官方 OpenAI / Anthropic 不在此纳管。`。
 - 搜索框（placeholder「搜索提供商」，Label「搜索提供商」）：按 `label / id / baseUrl / protocolLabel(protocol)` 拼接后小写 trim 包含匹配；搜索词为页面局部状态，刷新页面重置，切换顶层页后重新加载。
 - 主按钮「新增提供商」（runningAction 时禁用）；点击重置表单进入新增流程。
-- 列表卡片以 provider.id 为稳定键；过滤后无结果：`没有匹配的提供商。`；无任何提供商：`还没有聚合提供商。点击「新增提供商」添加 OpenRouter、自建网关等。`。
-- 卡片内容：
-  - 整卡可点击打开编辑（runningAction 忽略点击）；标题为可聚焦按钮语义（Label `编辑提供商：{label}`，disabled=runningAction，动作按钮阻止触发编辑），长标题最多 2 行尾省略并保留完整 Tooltip。
-  - 右侧 `{模型数} 个模型`；Key 徽章：「已设 Key」（`apiKey.trim()` 非空、applied 语义色）/「未设 Key」（muted）。
-  - 元数据：`ID：{id}`（等宽单行尾省略 + 完整 Tooltip）；`协议：{protocolLabel}`；`Base URL：{baseUrl}`（等宽、最多 3 行尾省略 + 完整 Tooltip）。
-  - 应用状态：`providerAppliedApps(state, provider.id)` 非空（已应用 + 配置有偏差的受管条目，外部不计）→「已应用」+ 每工具 chip（`appLabel`）；无 →「尚未应用到任何工具」；chip 点击阻止冒泡并打开工具配置抽屉并定位对应工具卡片（`Ref.ScrollTo` 滚动到该工具卡片，避开吸顶工具栏）。
-  - 动作条：
-    - 「应用到工具」次按钮（disabled=runningAction）：先关闭工具抽屉（若开），再打开「应用到工具选择」弹窗；
-    - 「同步模型」仅当该 provider 有受管条目（appliedApps 非空）时显示；disabled=runningAction 或无可用同步目标（`providerSyncTargets` 的 targets 为空）；Tooltip 内容：runningAction →「正在执行其他操作，请稍候。」；无 targets → buttonTitle（`尚未应用到任何工具。` / `无法同步：…。`）；有目标不显示；点击打开同步弹窗；
-    - 同步结果使用 `shared.ResultBadge`：按 provider 存 `syncResults[provider.id]`，success/danger + 图标 + 文案；message 为 `providerSyncResultText` 结果句；常驻直到下次同步/批量应用开始前清除；可聚焦，`RoleStatus` + Label 与 Tooltip 展示完整文本。
-- 卡片层不显示协议不兼容/无 Key 阻断；阻断在目标选择、应用、同步弹窗/按钮提示与后端错误中呈现；漂移工具计入「已应用」chip，需进工具配置看「配置有偏差」；外部条目只在工具配置抽屉出现，不计入 applied、不计入同步候选、不计入替换列表。
+- 列表表格以 provider.id 为稳定键；过滤后无结果：`没有匹配的提供商。`；无任何提供商：`还没有聚合提供商。点击「新增提供商」添加 OpenRouter、自建网关等。`。
+- 表格式列表（`providers-table`）：单行表头 `providers-table-header`（提供商 / 协议 / Base URL / 模型 / Key / 已应用 / 操作，caption 弱化）+ 每个 provider 一行（`provider-card-{id}`，保留原 TestID 供既有交互测试），行间 hairline，整行 hover/active 高亮；不渲染卡片表面/阴影/网格。列宽用 flex 分配（提供商与 Base URL 可伸缩、协议/模型/Key/操作固定列宽），长值在单元格内单行尾省略 + 完整 Tooltip。
+- 行内容：
+  - 整行可点击打开编辑（runningAction 忽略点击）；提供商列上行为标题按钮（Label `编辑提供商：{label}`，disabled=runningAction，动作按钮阻止触发编辑），标题单行尾省略 + 完整 Tooltip；下行为 `ID：{id}`（等宽单行尾省略 + 完整 Tooltip）。
+  - 协议列：`protocolLabel(protocol)`（caption 最多 2 行尾省略 + Tooltip）；Base URL 列：`{baseUrl}`（等宽最多 3 行尾省略 + Tooltip）。
+  - 模型列：`{模型数} 个模型`（caption）；Key 列：「已设 Key」（`apiKey.trim()` 非空、applied 语义色）/「未设 Key」（muted）徽章。
+  - 已应用列：`providerAppliedApps(state, provider.id)` 非空（已应用 + 配置有偏差的受管条目，外部不计）→ 每工具 chip（`appLabel`，按钮点击阻止冒泡并打开工具配置抽屉并定位对应工具卡片 `Ref.ScrollTo`，避开吸顶工具栏）；无 →「尚未应用到任何工具」；多 chip 在列内自动换行，整行仍保持对齐。
+  - 操作列（右对齐，固定宽）：「同步模型」按钮常驻（未应用也显示，仅禁用，不隐藏），disabled=runningAction 或该 provider 无可用同步目标（未应用 / 目标全部被阻断）；Tooltip：runningAction →「正在执行其他操作，请稍候。」；无可用目标 → buttonTitle（未应用 `尚未应用到任何工具。` / 全部阻断 `无法同步：…。`）；有目标不显示；点击打开同步弹窗。同步结果徽标（`shared.ResultBadge`，按 provider 存 `syncResults[provider.id]`，success/danger + 图标 + 文案；message 为 `providerSyncResultText` 结果句；常驻直到下次同步/批量应用开始前清除；可聚焦，`RoleStatus` + Label 与 Tooltip 展示完整文本；固定槽位避免出现/消失推动按钮）、「应用到工具」次按钮（disabled=runningAction，先关闭工具抽屉再打开目标选择弹窗）。
+- 列表层不显示协议不兼容/无 Key 阻断；阻断在目标选择、应用、同步弹窗/按钮提示与后端错误中呈现；漂移工具计入「已应用」chip，需进工具配置看「配置有偏差」；外部条目只在工具配置抽屉出现，不计入 applied、不计入同步候选、不计入替换列表。
 
 ### 2.3 协议兼容、阻断与状态判定（纯规则）
 
@@ -163,7 +161,7 @@
 ### 4.3 同步模型 / 批量应用
 
 - 入口：
-  - `sync` 模式：卡片「同步模型」→ `providerSyncTargets` 重算；targetApps=targets；skipLines；initialSelectedIds=`initialSyncSelection(state, provider, targets)`（仅参与工具中该 provider 管理条目 modelIds 并集 ∩ 目录；空则回退整目录顺序 ID）；
+  - `sync` 模式：列表行「同步模型」→ `providerSyncTargets` 重算；targetApps=targets；skipLines；initialSelectedIds=`initialSyncSelection(state, provider, targets)`（仅参与工具中该 provider 管理条目 modelIds 并集 ∩ 目录；空则回退整目录顺序 ID）；
   - `apply` 批量模式：目标选择器批量按钮 → targetApps=所选无阻断工具；skipLines 空；initialSelectedIds=provider.models 全部 ID。
 - eyebrow/标题：sync「同步到工具」/`同步 {provider.label} 的模型目录`；apply「应用到工具」/`应用 {provider.label} 到所选工具`；确认按钮 sync「确认同步」/apply「确认应用」（loading 同步中…/应用中…）；关闭 disabled=loading；错误显示在按钮旁。
 - 说明条：sync `参与同步：{targetsText}。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。` + skipLines 非空显示 `未同步：{skipLines 用「；」连接}。`；apply `参与应用：…。勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型与思考等级保持当前值。` + skipLines（空则不显示）；targetsText = targetApps 映射为 appLabel 后用 `、` 连接；每个目标工具的 `appState.applyNotes` 逐条显示（Codex 提示同理）；固定提示 `变更预览会自动生成；确认前请先核对与当前选择一致的 diff。`。
@@ -173,8 +171,8 @@
 - 确认可用性：`!loading && selectedIds 非空 && previews 非空 && !previewLoading`；点击确认：
   1. 取当前 provider/state；复制 targets 与 skipLines；verb = apply→应用，sync→同步；先清除该 provider 的旧 syncResults；
   2. worker 内按目标顺序串行 `ApplyProviderToApp(providerSyncInput(...))`；每个工具独立处理错误：成功记录 appLabel，失败记录 `${appLabel}：${ExtractErrorMessage(err, "${verb}失败。")}`；返回 `{synced, failures}`；
-  3. 整页重读在 onSuccess 之前；onSuccess：关闭 syncDialog；写入 `syncResults[providerId] = {message: providerSyncResultText(synced, failures, skipLines, verb), tone: failures 非空 ? danger : 正常}`（卡片 ResultBadge 常驻）；
-  4. onError（仅外层意外错误传出，如整体动作异常）：`syncError=message` 留在弹窗，保留选择与说明可重试；普通逐工具写入失败不走外层 error，而是汇总到结果句并关闭弹窗（部分失败仍关闭、卡片 danger 徽标）。
+  3. 整页重读在 onSuccess 之前；onSuccess：关闭 syncDialog；写入 `syncResults[providerId] = {message: providerSyncResultText(synced, failures, skipLines, verb), tone: failures 非空 ? danger : 正常}`（列表行操作列 ResultBadge 常驻）；
+  4. onError（仅外层意外错误传出，如整体动作异常）：`syncError=message` 留在弹窗，保留选择与说明可重试；普通逐工具写入失败不走外层 error，而是汇总到结果句并关闭弹窗（部分失败仍关闭、列表行 danger 徽标）。
 - `providerSyncResultText(synced, failures, skipLines, verb)`：done=已同步到/已应用到；none=没有可同步的工具/没有可应用的工具；skipped=未同步/未应用；parts 依次为：首个（synced 非空 → `「{done} {synced 用「、」连接}」` 否则 none）+ skipLines 非空 → `「{skipped}：{skipLines 用「；」连接}」` + failures 非空 → `「失败：{failures 用「；」连接}」`；最后用 `；` 连接各部分并加 `。`。结果示例：`已同步到 Codex、ZCode；未同步：Claude Code（未设 API Key）；失败：Grok Build：连接超时。`；`没有可同步的工具；未同步：…。`
 
 ### 4.4 工具配置抽屉
@@ -274,10 +272,10 @@
 - 边界/易漏：
   - 新增两步第一步已落库不可回滚；step1 不要求模型、step2 必须至少一个模型；删除按钮仅非创建态；
   - 编辑弹窗模型行编辑 ID 允许重复由后端报；稳定 rowKey 不用 id 防止改 id 重建行；展开状态仅本次弹窗内存；模型目录错误/空态/操作位置细节见 §3.3；
-  - Key 明文边界与显示：state `ProviderView.apiKey` 返回明文，卡片只显示有无；SecretInput 每次重开重置遮蔽；清空保存删 Key；预览/diff/错误/日志脱敏；旧文件中 Key 仅当前平台值可脱敏；
+  - Key 明文边界与显示：state `ProviderView.apiKey` 返回明文，列表行只显示有无；SecretInput 每次重开重置遮蔽；清空保存删 Key；预览/diff/错误/日志脱敏；旧文件中 Key 仅当前平台值可脱敏；
   - 应用弹窗默认模型/思考等级隐藏但回写；默认模型取消选择顺延第一项；additive 强制当前工具默认档；非 additive current 档位在候选集外追加保留；`providerApplyInput` 不校验选择在目录/默认在目录，后端校验；
   - 自动预览无按钮、旧预览在更新中保留文案、失败清空 preview、确认必须在非 loading 且 preview 完整；关闭重开作废旧请求；输入 key 变化防乱序；
-  - 同步/批量应用：sync 候选只 applied/drifted 管理条目、不含外部；skipLines 规则与去句号；批量 apply 目标来自目标选择器当前无阻断且勾选；逐工具串行、失败不中断、部分失败仍关闭弹窗写卡片徽标 danger；外层异常才留 syncError；结果句动词/无成功/失败格式；reload 先于 onSuccess；开始前清旧 syncResults；目标选择器保留下层；工具抽屉先关再开目标选择器；嵌套弹窗顺序；工具抽屉通过焦点定位滚动避开头部；
+  - 同步/批量应用：sync 候选只 applied/drifted 管理条目、不含外部；skipLines 规则与去句号；批量 apply 目标来自目标选择器当前无阻断且勾选；逐工具串行、失败不中断、部分失败仍关闭弹窗写列表行徽标 danger；外层异常才留 syncError；结果句动词/无成功/失败格式；reload 先于 onSuccess；开始前清旧 syncResults；目标选择器保留下层；工具抽屉先关再开目标选择器；嵌套弹窗顺序；工具抽屉通过焦点定位滚动避开头部；
   - 模型选择列表：搜索只影响可见/全选范围，清空清全部，计数按全部可选项、全选只加可见未禁，禁用项显示勾选+标注，结果按 items 顺序归一，空搜索无结果 vs 空数据文案，关闭重开重置搜索；
   - 手工新增/编辑模型：三态推理切换规则与空数组保留 levels、思考等级禁用条件；空提交/重复 ID 确认框；models.dev 只填空缺、对行找不到先关弹窗不回填；补全弹窗唯一匹配直接回填、多匹配单选、重试不强制刷新缓存；
   - 拉取弹窗用未保存表单值、空 key/URL 走 error、失败 attempts 展示、成功地址/空列表/重试、已有目录禁用标注、确认只返回新增且父层再判重 skipped 确认；
@@ -296,11 +294,11 @@
 
 - 纯逻辑测试：`internal/ui/providers/*_test.go` 中的 Go 表驱动单测覆盖协议兼容/思考等级/三态/归一化/derived targets/initial apply 选择/reasoning 候选/工具默认输入/同步输入与结果/validateProviderForm/formToInput/defaultModelInSelection/mergeFetchedModels 等全部规则（如 `TestProtocolCompatible`、`TestReasoningLevelOptions`、`TestValidateProviderForm`、`TestFormToInput`、`TestInitialApplySelection`、`TestProviderSyncInput`、`TestProviderSyncResultText` 等）；覆盖矩阵逐项登记实际 Go 测试函数。
 - 控制器测试：`internal/ui/providers` 的 action 包装与状态控制器测试（`TestPROV19...` 系列）守住单卡/整页刷新、先刷新后回调、失败仍 onSuccess、错误兜底与 runningAction 复位。
-- UI 行为测试：`nsgotest` + BDD `docs/context/bdd-providers.md` PROV-01…PROV-20 场景（如 `TestPROV01PanelLoadSearchAndCards`、`TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV07ManualModelDialogDuplicateAndMeta`、`TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode`、`TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge`、`TestPROV12BatchApplyModeResultTextAndTargetRemains`、`TestPROV17DiffPreviewPairingScrollAndSecrets`、`TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` 等）；旧前端测试去向只登记在覆盖矩阵 §2–§6，不再作为本功能说明的实现依据。
+- UI 行为测试：`nsgotest` + BDD `docs/context/bdd-providers.md` PROV-01…PROV-20 场景（如 `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns`、`TestPROVLongProviderRowContentStaysInsideRow`、`TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV07ManualModelDialogDuplicateAndMeta`、`TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode`、`TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge`、`TestPROV12BatchApplyModeResultTextAndTargetRemains`、`TestPROV17DiffPreviewPairingScrollAndSecrets`、`TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` 等）；旧前端测试去向只登记在覆盖矩阵 §2–§6，不再作为本功能说明的实现依据。
 - 后端 `internal/providers/*_test.go` 与进程内入口 `service_test.go` 保持全绿；parse helper 断言由入口测试守护，未知 app/protocol/reasoning 文案保留。后端断言含：providers.yaml 读写/冲突/权限/归一化/模型去重排序；各工具适配器 apply/inspect/remove/remove_external 幂等、漂移、保留其他键、默认引用清理、旧键清理、owner-only、错误文案（逐字）；Codex 目录/settings/active provider；Claude env/legacy key/外部拒绝/base_url 归属；OpenCode json/jsonc 优先级与 capabilities.reasoning；Pi 条目识别/baseURL 守卫/默认清空；Grok 思考菜单/拒绝默认档/max→xhigh/off→none/Anthropic /messages；DSH patch/credentials/权限；ZCode modelOrder/personalModelIds/协议未知；catalog 候选/重试/脱敏/models.dev 缓存匹配/推理选项；dialect 方言表往返。
 
 ## 9. 重设计自由度
 
-- 外观与布局可完全重设计：提供商卡片（网格→列表/表格/卡片均可）、搜索位置、编辑弹窗步骤布局（是否仍分两步可保留功能语义；第一步保存/第二步模型的副作用与提示必须保留）、模型行折叠/展开/摘要样式、三态控件（可用 NSGo Select/Radio/分段，但必须表达未设置/支持/不支持与联动规则）、目标选择列表/抽屉表格样式、diff 预览（可用 NSGo 原生滚动/自建两栏，必须保留按工具分组/文件折叠/左右配对/独立横向滚动/不折行/密钥脱敏提示/警告）、默认设置控件、行为说明弹窗、focus 滚动等。
+- 外观与布局可完全重设计：提供商列表（网格→列表/表格/卡片均可）、搜索位置、编辑弹窗步骤布局（是否仍分两步可保留功能语义；第一步保存/第二步模型的副作用与提示必须保留）、模型行折叠/展开/摘要样式、三态控件（可用 NSGo Select/Radio/分段，但必须表达未设置/支持/不支持与联动规则）、目标选择列表/抽屉表格样式、diff 预览（可用 NSGo 原生滚动/自建两栏，必须保留按工具分组/文件折叠/左右配对/独立横向滚动/不折行/密钥脱敏提示/警告）、默认设置控件、行为说明弹窗、focus 滚动等。
 - 必须保留：所有入口、字段、校验与错误文案语义、阻断与状态判定、两/三态转换与思考等级规则、默认模型/档位归属写入规则、自动预览/确认前置、同步/批量应用的部分成功与结果语义、工具抽屉全部条目操作与外部条目边界、密钥安全边界与脱敏、工具落盘路径/方言/键清理后端契约、就地反馈/弹窗嵌套/焦点语义、就地重读/单卡刷新语义。
 - 不新增：官方 OpenAI/Anthropic 纳管、按工具分别同步模型、写入前备份/回滚、全站对比度治理推进、复制 URL/模型 ID 按钮、diff 行号、强制刷新 models.dev 按钮等旧“未纳入”功能（除非另立需求）；保持无全局 toast、无 i18n。

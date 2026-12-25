@@ -156,14 +156,7 @@ func (w *workspace) buildPanel(cx *core.Scope) core.Node {
 		}
 		filtered := sortedProvidersFiltered(state, w.searchQuery.Get())
 		if len(filtered) > 0 {
-			cards := make([]core.Node, 0, len(filtered))
-			for _, provider := range filtered {
-				cards = append(cards, w.buildProviderCard(cx, provider, state))
-			}
-			return core.View{
-				TestID:   "providers-card-grid",
-				Children: []core.Node{shared.Grid(300, 16, cards...)},
-			}
+			return w.buildProviderTable(cx, filtered, state)
 		}
 		if len(state.Providers) > 0 {
 			return shared.EmptyState("没有匹配的提供商。", "providers-no-match")
@@ -184,7 +177,58 @@ func (w *workspace) buildPanel(cx *core.Scope) core.Node {
 	}}
 }
 
-func (w *workspace) buildProviderCard(cx *core.Scope, provider domain.ProviderView, state *domain.ProvidersState) core.Node {
+// providerTableColumns 是表头与每个提供商行共用的列模板：提供商 / 协议 / Base URL / 模型 / Key / 已应用 / 操作。
+// 表头与行用同一 GridTemplateColumns 才能保证不同内容的行保持列对齐；长值列允许收缩并在单元格内截断。
+const providerTableColumns = "minmax(150px, 1.3fr) minmax(120px, 0.85fr) minmax(140px, 1.6fr) 64px 68px minmax(120px, 1.25fr) 200px"
+
+func providerTableRowStyle() core.Style {
+	return core.Style{
+		Display:             core.DisplayGrid,
+		GridTemplateColumns: core.GridTracks(providerTableColumns),
+		AlignItems:          core.AlignCenter,
+		ColumnGap:           12,
+		MinWidth:            core.Pt(0),
+	}
+}
+
+func (w *workspace) buildProviderTable(cx *core.Scope, providers []domain.ProviderView, state *domain.ProvidersState) core.Node {
+	colors := ui.ColorsOf(cx)
+	headerCell := func(text string, style core.Style) core.Node {
+		return core.Text{
+			Content: text, Style: ui.TypeCaption.Merge(style),
+			StyleFunc: ui.Colored(colors.Muted),
+		}
+	}
+	headerLabel := ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium})
+	header := core.View{
+		TestID: "providers-table-header",
+		Style:  providerTableRowStyle().Merge(core.Style{Padding: core.Symmetric(6, 8), Borders: core.Edges{Bottom: 1}}),
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+		},
+		Children: []core.Node{
+			headerCell("提供商", headerLabel),
+			headerCell("协议", headerLabel),
+			headerCell("Base URL", headerLabel),
+			headerCell("模型", headerLabel),
+			headerCell("Key", headerLabel),
+			headerCell("已应用", headerLabel),
+			headerCell("操作", headerLabel.Merge(core.Style{TextAlign: core.TextAlignRight})),
+		},
+	}
+	rows := make([]core.Node, 0, len(providers)+1)
+	rows = append(rows, header)
+	for _, provider := range providers {
+		rows = append(rows, w.buildProviderRow(cx, provider, state))
+	}
+	return core.View{
+		TestID:   "providers-table",
+		Style:    core.Style{MinWidth: core.Pt(0)},
+		Children: rows,
+	}
+}
+
+func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderView, state *domain.ProvidersState) core.Node {
 	colors := ui.ColorsOf(cx)
 	providerID := provider.ID
 	label := provider.Label
@@ -206,7 +250,7 @@ func (w *workspace) buildProviderCard(cx *core.Scope, provider domain.ProviderVi
 		Role:   core.RoleButton, Label: "编辑提供商：" + label,
 		Disabled: func() bool { return w.runningAction.Get() },
 		OnPress:  func(core.PressEvent) { edit() },
-		Style:    core.Style{Padding: core.Symmetric(2, 4), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
+		Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			return core.Style{
 				Hover:        &core.Style{Background: colors.Hover()},
@@ -216,60 +260,73 @@ func (w *workspace) buildProviderCard(cx *core.Scope, provider domain.ProviderVi
 			}
 		},
 		Children: []core.Node{core.Text{
-			Content: label, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-			Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text),
+			Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(colors.Text),
 		}},
 	}
 	titleNode := shared.Tooltip{
-		Text: label, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Text: label, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Trigger: titleButton,
 	}
-	metaGroup := core.View{
-		Style: core.Style{
-			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-			Padding: core.Edges{Top: 4}, FlexShrink: core.NoShrink,
+	idLine := "ID：" + provider.ID
+	idNode := shared.Tooltip{
+		Text: idLine, Style: core.Style{Padding: core.Edges{Left: 3}, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Trigger: core.Text{
+			Content: idLine, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+			StyleFunc: ui.Colored(colors.Muted),
 		},
+	}
+	providerCell := core.View{
+		TestID:   "provider-cell-" + providerID,
+		Style:    core.Style{Direction: core.Column, Gap: 2, MinWidth: core.Pt(0)},
+		Children: []core.Node{titleNode, idNode},
+	}
+	protocolText := protocolLabel(provider.Protocol)
+	protocolCell := core.View{
+		TestID: "provider-protocol-" + providerID,
+		Style:  core.Style{MinWidth: core.Pt(0)},
+		Children: []core.Node{shared.Tooltip{
+			Text: protocolText, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Trigger: core.Text{
+				Content: protocolText, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+				Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+				StyleFunc: ui.Colored(colors.Muted),
+			},
+		}},
+	}
+	baseURL := provider.BaseURL
+	baseURLCell := core.View{
+		TestID: "provider-base-url-" + providerID,
+		Style:  core.Style{MinWidth: core.Pt(0)},
+		Children: []core.Node{shared.Tooltip{
+			Text: baseURL, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Trigger: core.Text{
+				Content: baseURL, MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
+				Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+				StyleFunc: ui.Colored(colors.Muted),
+			},
+		}},
+	}
+	modelsCell := core.View{
+		TestID: "provider-models-" + providerID,
+		Style:  core.Style{MinWidth: core.Pt(0)},
+		Children: []core.Node{core.Text{
+			ContentFunc: func() string { return modelCount }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+		}},
+	}
+	keyCell := core.View{
+		TestID: "provider-key-" + providerID,
+		Style:  core.Style{MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.Text{ContentFunc: func() string { return modelCount }, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
 			shared.BadgeTestID(keyText, keyTone, "provider-key-badge-"+providerID),
 		},
 	}
-	titleRow := core.View{
-		Style: core.Style{
-			Direction: core.Row, AlignItems: core.AlignStart, Gap: 8, MinWidth: core.Pt(0),
-		},
-		Children: []core.Node{titleNode, metaGroup},
-	}
-	idLine := "ID：" + provider.ID
-	baseURLLine := "Base URL：" + provider.BaseURL
-	meta := core.View{
-		TestID:  "provider-card-meta-" + providerID,
-		NoFocus: true,
-		OnPress: func(core.PressEvent) { edit() },
-		Children: []core.Node{shared.StackGap(4,
-			shared.Tooltip{
-				Text: idLine, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				Trigger: core.Text{
-					Content: idLine, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-					StyleFunc: ui.Colored(colors.Text),
-				},
-			},
-			core.Text{Content: "协议：" + protocolLabel(provider.Protocol), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-			shared.Tooltip{
-				Text: baseURLLine, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				Trigger: core.Text{
-					Content: baseURLLine, MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-					StyleFunc: ui.Colored(colors.Muted),
-				},
-			},
-		)},
-	}
 	appliedApps := providerAppliedApps(*state, providerID)
-	var appliedNode core.Node
+	var appliedCell core.View
 	if len(appliedApps) > 0 {
-		children := []core.Node{core.Text{Content: "已应用", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)}}
+		children := make([]core.Node, 0, len(appliedApps))
 		for _, app := range appliedApps {
 			appCopy := app
 			children = append(children, ui.Button{
@@ -278,13 +335,20 @@ func (w *workspace) buildProviderCard(cx *core.Scope, provider domain.ProviderVi
 				OnPress: func() { w.openToolsDrawer(appCopy) },
 			})
 		}
-		appliedNode = core.View{
+		appliedCell = core.View{
 			TestID:   "provider-applied-" + providerID,
-			Children: []core.Node{shared.Toolbar(children...)},
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4, MinWidth: core.Pt(0)},
+			Children: children,
 		}
 	} else {
-		appliedNode = core.Text{TestID: "provider-not-applied-" + providerID, Content: "尚未应用到任何工具",
-			Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
+		appliedCell = core.View{
+			TestID: "provider-not-applied-" + providerID,
+			Style:  core.Style{MinWidth: core.Pt(0)},
+			Children: []core.Node{core.Text{
+				Content: "尚未应用到任何工具", MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+				Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+			}},
+		}
 	}
 	syncBadge := core.Dynamic(func(cx *core.Scope) core.Node {
 		result, ok := w.syncResults.Get()[providerID]
@@ -301,13 +365,16 @@ func (w *workspace) buildProviderCard(cx *core.Scope, provider domain.ProviderVi
 			Text: result.Message,
 			Trigger: core.View{
 				TestID: "provider-sync-result-" + providerID, Role: core.RoleStatus, Label: result.Message,
-				Style:    core.Style{AlignSelf: core.AlignStart},
 				Children: []core.Node{shared.Badge(symbol, tone)},
 			},
 		}
 	})
+	syncSlot := core.View{
+		Style:    core.Style{Width: core.Pt(24), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		Children: []core.Node{syncBadge},
+	}
 	actions := []core.Node{
-		syncBadge,
+		syncSlot,
 		ui.Button{
 			Text: "应用到工具", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 			Disabled: func() bool { return w.runningAction.Get() },
@@ -315,47 +382,50 @@ func (w *workspace) buildProviderCard(cx *core.Scope, provider domain.ProviderVi
 			TestID:   "provider-apply-targets-" + providerID,
 		},
 	}
-	if len(appliedApps) > 0 {
-		targets := providerSyncTargets(providerSyncApps(*state, provider))
-		hasTargets := len(targets.Targets) > 0
-		buttonTitle := targets.ButtonTitle
-		tooltipText := func() string {
-			if w.runningAction.Get() {
-				return "正在执行其他操作，请稍候。"
-			}
-			if !hasTargets {
-				return buttonTitle
-			}
-			return ""
+	targets := providerSyncTargets(providerSyncApps(*state, provider))
+	hasTargets := len(targets.Targets) > 0
+	buttonTitle := targets.ButtonTitle
+	syncTooltip := func() string {
+		if w.runningAction.Get() {
+			return "正在执行其他操作，请稍候。"
 		}
-		actions = append(actions, shared.Tooltip{
-			TextFunc: tooltipText,
-			Trigger: ui.Button{
-				Text: "同步模型", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-				Disabled: func() bool { return w.runningAction.Get() || !hasTargets },
-				OnPress:  func() { w.openSyncForProvider(providerID) },
-				TestID:   "provider-sync-" + providerID,
-			},
-		})
+		if len(appliedApps) == 0 {
+			return buttonTitle
+		}
+		if !hasTargets {
+			return buttonTitle
+		}
+		return ""
 	}
-	actionRow := core.View{
-		TestID: "provider-actions-" + providerID,
-		Style: core.Style{
-			Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap,
-			JustifyContent: core.JustifyEnd, Gap: 8,
+	actions = append(actions, shared.Tooltip{
+		TextFunc: syncTooltip,
+		Trigger: ui.Button{
+			Text: "同步模型", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+			Disabled: func() bool { return w.runningAction.Get() || !hasTargets },
+			OnPress:  func() { w.openSyncForProvider(providerID) },
+			TestID:   "provider-sync-" + providerID,
 		},
+	})
+	actionsCell := core.View{
+		TestID:   "provider-actions-" + providerID,
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 8, MinWidth: core.Pt(0)},
 		Children: actions,
 	}
-	card := shared.SectionCard(shared.SectionCardProps{
-		Header:   []core.Node{titleRow},
-		Children: []core.Node{meta, shared.Divider(), appliedNode},
-		Footer:   []core.Node{shared.Spacer(), actionRow},
-	})
 	return core.View{
-		TestID:   "provider-card-" + providerID,
-		OnPress:  func(core.PressEvent) { edit() },
-		NoFocus:  true,
-		Children: []core.Node{card},
+		TestID:  "provider-card-" + providerID,
+		OnPress: func(core.PressEvent) { edit() },
+		NoFocus: true,
+		Style: providerTableRowStyle().Merge(core.Style{
+			Padding: core.Symmetric(10, 8), Borders: core.Edges{Bottom: 1},
+		}),
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Hover:        &core.Style{Background: colors.Hover()},
+				Active:       &core.Style{Background: colors.Pressed()},
+				BorderColors: core.EdgeColors{Bottom: colors.Line()},
+			}
+		},
+		Children: []core.Node{providerCell, protocolCell, baseURLCell, modelsCell, keyCell, appliedCell, actionsCell},
 	}
 }
 

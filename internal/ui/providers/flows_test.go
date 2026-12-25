@@ -2,6 +2,7 @@ package providers
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +29,7 @@ func entryFor(providerID string, status domain.ProviderAppEntryStatus, mut ...fu
 	return e
 }
 
-func TestPROVLongProviderCardContentStaysInsideCard(t *testing.T) {
+func TestPROVLongProviderRowContentStaysInsideRow(t *testing.T) {
 	longLabel := "超长聚合提供商显示名称" + strings.Repeat("用于布局验证", 8)
 	longBaseURL := "https://example.com/" + strings.Repeat("very-long-segment/", 14)
 	state := drawerState()
@@ -39,28 +40,101 @@ func TestPROVLongProviderCardContentStaysInsideCard(t *testing.T) {
 	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
 	app := startProvidersApp(t, api, defaultTestEnv())
 	app.WaitFor("id:provider-card-long-provider", 2*time.Second)
-	card := app.Find("id:provider-card-long-provider").WindowFrame()
+	row := app.Find("id:provider-card-long-provider").WindowFrame()
 	titleView := app.Find("id:provider-edit-long-provider")
 	titleText := app.Find("id:provider-edit-long-provider >> text:" + longLabel)
-	if titleText == nil || titleText.MaxLines != 2 {
-		t.Fatalf("long provider title should clamp to two lines with tooltip access: %+v", titleText)
+	if titleText == nil || titleText.MaxLines != 1 {
+		t.Fatalf("long provider title should clamp to one line with tooltip access: %+v", titleText)
 	}
-	if frame := titleView.WindowFrame(); frame.Origin.X < card.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > card.Origin.X+card.Size.Width+0.5 {
-		t.Fatalf("provider title overflows card: title=%+v card=%+v", frame, card)
+	if frame := titleView.WindowFrame(); frame.Origin.X < row.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > row.Origin.X+row.Size.Width+0.5 {
+		t.Fatalf("provider title overflows row: title=%+v row=%+v", frame, row)
 	}
-	idLine := app.Find("id:provider-card-meta-long-provider >> text:ID：long-provider")
+	idLine := app.Find("id:provider-cell-long-provider >> text:ID：long-provider")
 	if idLine == nil || idLine.MaxLines != 1 {
 		t.Fatalf("provider ID line must stay single-line: %+v", idLine)
 	}
-	baseURL := "Base URL：" + longBaseURL
-	baseLine := app.Find("id:provider-card-meta-long-provider >> text:" + baseURL)
+	baseLine := app.Find("id:provider-base-url-long-provider >> text:" + longBaseURL)
 	if baseLine == nil || baseLine.MaxLines != 3 {
 		t.Fatalf("provider Base URL should clamp to three lines with tooltip access: %+v", baseLine)
 	}
 	for _, view := range []*nsgotest.View{idLine, baseLine} {
-		if frame := view.WindowFrame(); frame.Origin.X < card.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > card.Origin.X+card.Size.Width+0.5 {
-			t.Fatalf("provider metadata overflows card: field=%+v card=%+v", frame, card)
+		if frame := view.WindowFrame(); frame.Origin.X < row.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > row.Origin.X+row.Size.Width+0.5 {
+			t.Fatalf("provider metadata overflows row: field=%+v row=%+v", frame, row)
 		}
+	}
+}
+
+func TestPROV01ProviderTableRowsAlignColumns(t *testing.T) {
+	short := makeProvider(func(p *domain.ProviderView) {
+		p.ID = "aaa-short"
+		p.Label = "Short"
+		p.BaseURL = "https://short.test/v1"
+	})
+	longURL := makeProvider(func(p *domain.ProviderView) {
+		p.ID = "bbb-long"
+		p.Label = "Long"
+		p.BaseURL = "https://very-long-host-for-column-alignment.test/anthropic/v1/very-long-path"
+	})
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml",
+		Providers:  []domain.ProviderView{short, longURL},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
+				s.Entries = []domain.ProviderAppEntry{
+					entryFor("bbb-long", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+						e.ModelIDs = []string{"model-a"}
+					}),
+				}
+			}),
+		},
+	}
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-aaa-short", 2*time.Second)
+	app.WaitFor("id:provider-card-bbb-long", 2*time.Second)
+
+	header := app.Find("id:providers-table-header").WindowFrame()
+	shortRow := app.Find("id:provider-card-aaa-short").WindowFrame()
+	longRow := app.Find("id:provider-card-bbb-long").WindowFrame()
+	if header.Origin.X < 0 || header.Origin.X+header.Size.Width > 1200.5 {
+		t.Fatalf("table header overflows window: %+v", header)
+	}
+	if shortRow.Origin.X != longRow.Origin.X || shortRow.Size.Width != longRow.Size.Width {
+		t.Fatalf("rows should share width and origin: short=%+v long=%+v", shortRow, longRow)
+	}
+	if longRow.Origin.Y < shortRow.Origin.Y+shortRow.Size.Height-0.5 {
+		t.Fatalf("rows should stack vertically: short=%+v long=%+v", shortRow, longRow)
+	}
+	for _, col := range []string{"cell", "protocol", "base-url", "models", "key", "actions"} {
+		shortCol := app.Find("id:provider-" + col + "-aaa-short").WindowFrame()
+		longCol := app.Find("id:provider-" + col + "-bbb-long").WindowFrame()
+		if math.Abs(float64(shortCol.Origin.X-longCol.Origin.X)) > 0.5 {
+			t.Fatalf("column %s should align across rows: short=%+v long=%+v", col, shortCol, longCol)
+		}
+	}
+	// 表头与数据列左缘对齐（操作列右对齐）。
+	for _, pair := range [][2]string{
+		{"providers-table-header >> text:提供商", "id:provider-cell-aaa-short"},
+		{"providers-table-header >> text:协议", "id:provider-protocol-aaa-short"},
+		{"providers-table-header >> text:Base URL", "id:provider-base-url-aaa-short"},
+		{"providers-table-header >> text:模型", "id:provider-models-aaa-short"},
+		{"providers-table-header >> text:Key", "id:provider-key-aaa-short"},
+	} {
+		head := app.Find("id:" + pair[0]).WindowFrame()
+		cell := app.Find(pair[1]).WindowFrame()
+		if math.Abs(float64(head.Origin.X-cell.Origin.X)) > 8.5 {
+			t.Fatalf("header %q should align with its column: header=%+v cell=%+v", pair[0], head, cell)
+		}
+	}
+	shortActions := app.Find("id:provider-actions-aaa-short").WindowFrame()
+	longActions := app.Find("id:provider-actions-bbb-long").WindowFrame()
+	if math.Abs(float64(shortActions.Origin.X-longActions.Origin.X)) > 0.5 {
+		t.Fatalf("action columns should share left edge: short=%+v long=%+v", shortActions, longActions)
+	}
+	shortSync := app.Find("id:provider-apply-targets-aaa-short").WindowFrame()
+	longSync := app.Find("id:provider-apply-targets-bbb-long").WindowFrame()
+	if math.Abs(float64(shortSync.Origin.X-longSync.Origin.X)) > 0.5 {
+		t.Fatalf("apply buttons should align across rows: short=%+v long=%+v", shortSync, longSync)
 	}
 }
 
@@ -148,16 +222,25 @@ func TestPROV01PanelLoadSearchAndCards(t *testing.T) {
 		app.Find("text:已设 Key")
 		app.Find("text:未设 Key")
 		app.Find("text:ID：alpha")
-		app.Find("text:协议：OpenAI Chat Completions")
-		app.Find("text:Base URL：https://alpha.test/v1")
+		app.Find("id:provider-protocol-alpha >> text:OpenAI Chat Completions")
+		app.Find("id:provider-base-url-alpha >> text:https://alpha.test/v1")
+		app.Find("id:providers-table-header")
+		app.Find("id:providers-table-header >> text:提供商")
+		app.Find("id:providers-table-header >> text:协议")
+		app.Find("id:providers-table-header >> text:Base URL")
+		app.Find("id:providers-table-header >> text:已应用")
 		app.Find("id:provider-applied-chip-alpha-codex")
 		app.Find("id:provider-applied-chip-alpha-claude")
 		if app.Exists("id:provider-applied-chip-alpha-opencode") {
 			t.Fatal("external entry must not count as applied")
 		}
 		app.Find("id:provider-sync-alpha")
-		if app.Exists("id:provider-sync-zeta") {
-			t.Fatal("sync button should only show for applied providers")
+		zetaSync := app.Find("id:provider-sync-zeta")
+		if zetaSync == nil {
+			t.Fatal("sync button should stay visible for providers not yet applied")
+		}
+		if !zetaSync.Props.Disabled {
+			t.Fatal("sync button must be disabled for providers not yet applied")
 		}
 
 		// 搜索按 label / id / baseUrl / 协议中文，大小写不敏感并 trim。
