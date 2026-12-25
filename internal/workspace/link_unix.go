@@ -11,14 +11,14 @@ import (
 
 // readPlatformDirectoryLinkTarget：非 Windows 没有 junction/reparse point，
 // 普通目录恒返回 nil。
-func readPlatformDirectoryLinkTarget(path string, metadata os.FileInfo) (*string, error) {
+func readPlatformDirectoryLinkTarget(path string, metadata os.FileInfo) (*resolvedDirectoryLink, error) {
 	_ = path
 	_ = metadata
 	return nil, nil
 }
 
 // readPlatformBrokenLinkTarget：非 Windows 断链没有可读数据。
-func readPlatformBrokenLinkTarget(path string) (*string, error) {
+func readPlatformBrokenLinkTarget(path string) (*resolvedDirectoryLink, error) {
 	_ = path
 	return nil, nil
 }

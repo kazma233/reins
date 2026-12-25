@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"reins/internal/support"
 	"reins/internal/testsupport"
 )
 
@@ -71,10 +72,14 @@ skill_sources:
     include_name_patterns: ["linked"]
 `, pathDir, aliasDir, sourceRoot))
 
-	overviews, err := BuildSkillPathOverview(store)
+	state, err := WorkspaceStateInner(store)
 	if err != nil {
-		t.Fatalf("BuildSkillPathOverview: %v", err)
+		t.Fatalf("WorkspaceStateInner: %v", err)
 	}
+	if state.SkillPathOverviewErr != "" {
+		t.Fatalf("摘要扫描不应失败：%s", state.SkillPathOverviewErr)
+	}
+	overviews := state.SkillPathOverviews
 	codex := overviewByName(t, overviews, "codex")
 	if !codex.DirExists || codex.DirLinkTarget != nil || codex.LinkedPathID != nil {
 		t.Fatalf("codex 元信息：%+v", codex)
@@ -88,6 +93,83 @@ skill_sources:
 	}
 	if alias.InstalledCount != 0 || alias.PendingCleanupCount != 0 || alias.ExternalCount != 0 {
 		t.Fatalf("别名路径不应重复计数：%+v", alias)
+	}
+	// 来源关联计数与来源更新预演同口径：别名路径不参与，src 只计 codex 一条。
+	if len(state.Document.Config.SkillSources) != 1 {
+		t.Fatalf("来源视图：%+v", state.Document.Config.SkillSources)
+	}
+	count := state.Document.Config.SkillSources[0].AssociatedPathCount
+	if count == nil || *count != 1 {
+		t.Fatalf("别名路径不应计入来源关联计数：%+v", count)
+	}
+}
+
+// 断链链接的目标带别名组件（解析出的原拼写与真实目录拼写不同）时，仍要按
+// 规范化后的祖先认出归属：State=SourceMissed、SourcePath 是真实目录拼写。
+// 守住枚举出口的那次断链回退规范化（决策记录
+// 2026-12-25-link-resolution-normalize-once）。规范化是否穿透祖先由平台的
+// EvalSymlinks 能力决定（macOS /var → /private/var 场景）；Windows 的
+// junction 组件 EvalSymlinks 不重写，场景不可表达，探测后跳过。
+func TestBrokenLinkThroughAliasAncestorClassifiesAsSourceMissed(t *testing.T) {
+	root := testsupport.TestDir(t, "broken-link-alias-ancestor")
+	realRoot := filepath.Join(root, "real")
+	sourceRoot := filepath.Join(realRoot, "source")
+	aliasRoot := filepath.Join(root, "alias")
+	pathDir := filepath.Join(root, "target", "skills")
+
+	writeTestSkill(t, sourceRoot, "alpha")
+	if err := os.MkdirAll(filepath.Dir(pathDir), 0o777); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	mustSymlink(t, realRoot, aliasRoot)
+	mustSymlink(t, filepath.Join(sourceRoot, "alpha"), filepath.Join(pathDir, "alpha"))
+	// 断链：alias/source/gone 不存在（alias 本身是指向 real 的 junction）。
+	mustSymlink(t, filepath.Join(aliasRoot, "source", "gone"), filepath.Join(pathDir, "gone"))
+
+	resolvedAlias, err := support.Canonicalize(aliasRoot)
+	if err != nil {
+		t.Fatalf("canonicalize alias: %v", err)
+	}
+	if strings.EqualFold(resolvedAlias, aliasRoot) {
+		t.Skipf("平台不解析该链接形态的祖先（resolved=%q），规范化穿透场景不可表达", resolvedAlias)
+	}
+
+	store, _ := newTestStore(t, "broken-link-alias-store")
+	writeSkillPathsConfig(t, store, fmt.Sprintf(`skill_paths:
+  codex:
+    dir: %s
+skill_sources:
+  - id: src
+    type: local
+    root_path: %s
+`, pathDir, sourceRoot))
+
+	state, err := WorkspaceStateInner(store)
+	if err != nil {
+		t.Fatalf("WorkspaceStateInner: %v", err)
+	}
+	codex := overviewByName(t, state.SkillPathOverviews, "codex")
+	if codex.InstalledCount != 1 || codex.PendingCleanupCount != 1 || codex.ExternalCount != 0 {
+		t.Fatalf("存活链接计已装、断链接认归属计待清理：%+v", codex)
+	}
+
+	content, err := BuildSkillPathContent(store, "codex")
+	if err != nil {
+		t.Fatalf("BuildSkillPathContent: %v", err)
+	}
+	byName := map[string]SkillLinkAssociation{}
+	for _, link := range content.Links {
+		byName[link.SkillName] = link
+	}
+	gone, ok := byName["gone"]
+	if !ok {
+		t.Fatalf("断链应在内容里：%+v", content.Links)
+	}
+	if gone.State != LinkStateSourceMissed {
+		t.Fatalf("断链应认出归属（SourceMissed）而不是未受管：%+v", gone)
+	}
+	if gone.SourcePath != support.DisplayPath(joinPath(joinPath(resolvedAlias, "source"), "gone")) {
+		t.Fatalf("SourcePath 应是真实目录拼写：%+v", gone)
 	}
 }
 

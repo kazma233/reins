@@ -20,22 +20,39 @@ import (
 // App state loading
 // ---------------------------------------------------------------------------
 
-// WorkspaceStateInner：全量状态 = 配置文档 + 盘面巡检。巡检覆盖解析得了的
-// 条目；只有 YAML 读不出来（没有条目可显示）时才没有巡检。
+// WorkspaceStateInner：全量状态 = 配置文档 + 盘面巡检 + 路径摘要，三者共享
+// 同一次技能路径扫描（决策记录 2026-12-25-workspace-state-single-scan）。
+// 巡检与摘要覆盖解析得了的条目；只有 YAML 读不出来（没有条目可显示）时才
+// 都没有。摘要扫描失败不让整份状态失败：计数按未知处理，原因随状态返回。
 func WorkspaceStateInner(store *WorkspaceConfigStore) (*WorkspaceState, error) {
 	env := store.Env()
 	document, err := store.LoadDocument()
 	if err != nil {
 		return nil, err
 	}
-	var inspection *WorkspaceInspection
-	if document.Config != nil {
-		inspection, err = inspectAppStateDocument(document.RawContent, store.ConfigPath(), env)
-		if err != nil {
-			return nil, err
-		}
+	state := &WorkspaceState{Document: document}
+	if document.Config == nil {
+		return state, nil
 	}
-	return &WorkspaceState{Document: document, Inspection: inspection}, nil
+	// 解析形态从同一份原文再开一次文档（与 inspectAppStateDocument 同款），
+	// 不为扫描再读一遍 config.yaml。
+	resolvedDoc, err := openConfigDocument(document.RawContent, store.ConfigPath(), env)
+	if err != nil {
+		return nil, err
+	}
+	scan, scanErr := buildWorkspaceSkillScan(store, resolvedDoc.Config())
+	if scanErr == nil {
+		applySourceAssociatedCounts(document.Config, scan.sourceCounts)
+		state.SkillPathOverviews = scan.overviews
+	} else {
+		state.SkillPathOverviewErr = scanErr.Error()
+	}
+	inspection, err := inspectAppStateDocument(document.RawContent, store.ConfigPath(), env)
+	if err != nil {
+		return nil, err
+	}
+	state.Inspection = inspection
+	return state, nil
 }
 
 func documentFromContent(store *WorkspaceConfigStore, configPath string, rawContent string) *WorkspaceConfigDocument {
@@ -74,7 +91,6 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 		SkillSources: make([]SkillSourceConfigView, 0, len(config.SkillSources)),
 		Mcps:         make([]McpConfigView, 0, len(config.Mcps)),
 	}
-	associatedCounts := sourceAssociatedPathCounts(store, config)
 	for _, name := range sortedKeys(config.SkillPaths) {
 		path := config.SkillPaths[name]
 		view.SkillPaths = append(view.SkillPaths, SkillPathView{
@@ -96,8 +112,9 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 				Description:         source.Description,
 				IncludeNamePatterns: cloneStrings(source.IncludeNamePatterns),
 				IncludePathPatterns: cloneStrings(source.IncludePathPatterns),
-				AssociatedPathCount: associatedCounts[id],
-				Label:               formatLocalSkillSourceLabel(source.RootPath),
+				// associatedPathCount 来自盘面扫描，由 applySourceAssociatedCounts
+				// 在 WorkspaceStateInner 里回填；这里保持 nil（未知不禁用）。
+				Label: formatLocalSkillSourceLabel(source.RootPath),
 			})
 		case rawSourceKindGit:
 			lastFetched := gitCacheLastFetchedAtMs(store, source.Repo)
@@ -110,7 +127,6 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 				Description:         source.Description,
 				IncludeNamePatterns: cloneStrings(source.IncludeNamePatterns),
 				IncludePathPatterns: cloneStrings(source.IncludePathPatterns),
-				AssociatedPathCount: associatedCounts[id],
 				Label:               formatGitSkillSourceLabel(source.Repo, source.Ref),
 			})
 		}
@@ -132,44 +148,13 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 	return view
 }
 
-// sourceAssociatedPathCounts：来源 → 已关联路径数（≥1 条链接归属该来源的
-// 受管路径数，与来源更新预演的「已关联」同口径）。归属判定复用
-// scanPathSkillLinks 的关联分类：纯本地磁盘读取，不做来源发现、不碰 git。
-// 仅服务列表展示（「管理关联」入口的禁用态），沿用 gitCacheLastFetchedAtMs
-// 的展示侧口径：任一路径目录读不出来就整体放弃（返回 nil，前端按未知处理
-// 不禁用），不让 workspace state 失败，也不用残缺计数误导禁用。
-func sourceAssociatedPathCounts(
-	store *WorkspaceConfigStore,
-	config *ResolvedManagerConfig,
-) map[string]*int {
-	linkSources, err := buildSkillLinkSources(store, config)
-	if err != nil {
-		return nil
+// applySourceAssociatedCounts：把单次扫描得出的来源 → 已关联路径数回填进
+// 配置视图（[2026-12-25 决策记录] 计数与路径摘要同源）。计数缺失（nil）时
+// 前端按未知处理不禁用「管理关联」，保持与摘要扫描失败同口径。
+func applySourceAssociatedCounts(view *WorkspaceConfigView, counts map[string]*int) {
+	for i := range view.SkillSources {
+		view.SkillSources[i].AssociatedPathCount = counts[view.SkillSources[i].ID]
 	}
-	totals := make(map[string]int, len(config.SkillSources))
-	for _, path := range config.SkillPaths {
-		associations, err := scanPathSkillLinks(path.Dir, linkSources)
-		if err != nil {
-			return nil
-		}
-		// 同一来源在同一路径里有多条链接也只计一次路径。
-		seenPerSource := make(map[string]bool)
-		for _, association := range associations {
-			for _, sourceID := range association.MatchedSourceIDs {
-				if seenPerSource[sourceID] {
-					continue
-				}
-				seenPerSource[sourceID] = true
-				totals[sourceID]++
-			}
-		}
-	}
-	counts := make(map[string]*int, len(totals))
-	for sourceID, count := range totals {
-		value := count
-		counts[sourceID] = &value
-	}
-	return counts
 }
 
 func mcpPathToView(path *ResolvedMcpPath) McpPathView {

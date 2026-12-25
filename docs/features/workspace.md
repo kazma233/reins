@@ -41,15 +41,17 @@ workspace 业务域的管理界面包含两个**平级顶层页面**，直接进
 `GetWorkspaceState` 返回（等价新域入口）：
 
 - **配置文档**：解析成功的 `config` 视图（技能来源、技能路径、MCP 服务、MCP 路径等）以及 `validation.problems` 问题条目清单；
-- **巡检 `inspection`**：技能路径目录状态（七态）、MCP 路径/服务在场巡检（哪些条目已写入 / 存在）等，均由后端探测。
+- **巡检 `inspection`**：技能路径目录状态（七态）、MCP 路径/服务在场巡检（哪些条目已写入 / 存在）等，均由后端探测；
+- **路径摘要 `skillPathOverviews`**：全部技能路径的卡片计数（已装/待清理/外部）与别名归属，与配置文档、巡检出自同一次盘面扫描（决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）。摘要扫描失败时为空，原因随 `skillPathOverviewErr` 返回，不让整页状态失败（见 §2.2）。
 
 状态所有权：**Skills 页与 MCP 页各自持有自己的页面状态**（配置文档/巡检、加载/刷新/动作锁、面板局部状态与弹窗），挂在各自顶层页的 scope 上。两页不共享页面状态或 tab：进入任一页时由该页发起一次工作区加载；切到另一顶层页会卸载旧页并挂载新页，新页重新加载；离开再进入同样重新加载。写入操作完成后通过本页状态上下文静默重读工作区状态，保证界面拿到最新配置/巡检。
 
 ### 2.2 首次加载与加载态
 
-- 进入 Skills 或 MCP 顶层页时，该页只发起一次工作区加载（Skills 面板另按需加载 `getSkillPathOverview`；MCP 无需额外）；请求在途页面显示加载状态（`skills-loading` / `mcp-loading` 文案「正在读取配置...」）。
+- 进入 Skills 或 MCP 顶层页时，该页只发起一次工作区加载（配置文档、巡检与路径摘要同一次返回）；请求在途页面显示加载状态（`skills-loading` / `mcp-loading` 文案「正在读取配置...」）。
 - 加载成功：应用配置文档与巡检，清除 `loadError`。
 - 加载失败：记录并常驻整页读取错误文案（默认「读取配置失败。」，来自错误 message 优先），错误条由页面就地渲染并提供「重试」（`workspace-load-error` / `workspace-load-error-retry`）；重试在加载中时忽略，不重复发请求；下次成功读取（重试或写操作后的后台重读）清除错误。有旧数据时失败保留旧数据并显示错误条，不清空为空白。
+- 路径摘要扫描失败不整页失败：`skillPathOverviews` 为空、`skillPathOverviewErr` 带原因，Skills 页路径列头显示「计数读取失败」（tooltip 带原因），来源卡「管理关联」按未知处理不禁用；下次工作区重读成功即清除。
 - 页面无配置文档时（尚未加载/失败）不显示具体条目卡片；有文档但无条目时显示各列空态（见子文档）；只有 `validation.problems` 的文档（YAML 不可读）按 §4 展示。
 
 ### 2.3 动作编排（runWorkspaceAction / scoped action）

@@ -123,7 +123,7 @@
 |---|---|---|---|---|
 | SKILLS-01 | 动作区/展示区分区、按钮、来源搜索 200ms、导出集合受过滤影响且仅 git、条目小卡片无外层大卡片 | Skills 面板 | `TestWorkspaceItemCardsActionAndDisplayAreas`、`TestWorkspaceToplevelPagesFitWindowWithIndependentScrolls`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS07ImportDialogModesAndDebounce` | 已覆盖 |
 | SKILLS-02 | 来源卡标题/描述/分支拉取/patterns、编辑入口、管理关联禁用与提示 | 来源卡 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWorkspaceItemCardsActionAndDisplayAreas` | 已覆盖 |
-| SKILLS-03 | 路径卡计数（纯数字/tooltip/可访问名）/别名按钮/目录七态/overview 失败只列头提示 | 路径卡 + overview 加载器 | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
+| SKILLS-03 | 路径卡计数（纯数字/tooltip/可访问名）/别名按钮/目录七态/摘要扫描失败只列头提示 | 路径卡 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
 | SKILLS-04 | 路径创建/编辑表单校验、预设加载回填、选择目录只锁弹窗、提交重读 | 路径创建弹窗 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestSKILLS04SkillProjectComposerUsesUniqueName` | 已覆盖 |
 | SKILLS-05 | 项目内路径 composer：校验/按需加载/竞态/选择/清除/applyAgent | 共享项目路径 composer（workspace） | `TestSKILLS04SkillProjectComposerUsesUniqueName`、`TestProjectPathPresetsComposeFromProjectRoot`、`TestProjectPathPresetsRejectRelativeRoot` | 已覆盖 |
 | SKILLS-06 | 删除技能路径只删登记保留内容、无清理预演、问题条目可删、失败留弹窗 | 路径删除确认 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestDeleteSkillPathInnerKeepsManagedLinksAndForeignContent`、`TestDeleteSkillPathRemovesInvalidEntry` | 已覆盖 |
@@ -455,7 +455,7 @@
 | 27 | `DeleteWorkspaceMCP` | 删除 MCP 服务（先盘面清理） | 保留 |
 | 28 | `DeleteSkillSource` | 删除来源（先清理链接/缓存，后提交登记） | 保留 |
 | 29 | `DeleteSkillSources` | 批量删除来源（无 UI 入口，API 保留） | 保留 |
-| 30 | `GetSkillPathOverview` | 技能路径计数概览 | 保留 |
+| 30 | `GetSkillPathOverview` | 技能路径计数概览 | 已移除（2026-12-25 并入 `GetWorkspaceState` 单次扫描，见决策记录 2026-12-25-workspace-state-single-scan） |
 | 31 | `GetSkillPathContent` | 路径内容/链接/外部技能 | 保留 |
 | 32 | `RemoveSkillPathEntry` | 移除链接/外部技能 | 保留 |
 | 33 | `PreviewSourceAssociatedUpdate` | 来源关联更新预演 | 保留 |

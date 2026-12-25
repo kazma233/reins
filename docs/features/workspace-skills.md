@@ -62,7 +62,7 @@ Skills 是模式栏顶层页（`skills-page`）：单一页头左侧标题「Ski
   - 目录文本 `path.dir`，按 inspection `dirState` 着色（见 §3）并有 `dirStateDetail` tooltip（未读到 inspection 时 muted，detail 兜底「正在读取目录状态。」）；
   - 别名路径显示落点 `place`（`dirLink.linkTarget`）与归属说明（目录是软链接，内容由链接另一端负责，归属于技能路径 `linkedPathId` 若有；在管理弹窗里只读提示）；
   - 有 `pendingCleanupCount > 0` 显示「待清理 N」胶囊（正常路径且非别名），与名称/计数同在标题行。
-- 路径摘要 `getSkillPathOverview`：组件挂载时加载全部路径计数（独立 latest-wins，失败只显示「计数读取失败」不挡面板；configDocument/inspection 变化触发重读；无 configDocument 时作废并清空）。overview 按 path name 配对；别名路径 `dirLinkTarget` 有值时计数不显示（interface 归零），动作变「查看技能」。
+- 路径摘要：随 `GetWorkspaceState` 同一次扫描返回（不再有独立的 `getSkillPathOverview` 加载通道，见决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）；摘要扫描失败只显示「计数读取失败」（tooltip 带原因）不挡面板，写操作后的后台重读与页头「刷新」天然带出最新摘要。overview 按 path name 配对；别名路径 `dirLinkTarget` 有值时计数不显示（interface 归零），动作变「查看技能」。
 - 路径卡片与来源卡片共用「整卡点击编辑、hover/active 高亮整卡、删除在编辑弹窗、标题是无障碍按钮、动作按钮 stopPropagation」约定（见 shared-ui）。
 
 ### 2.5 技能路径目录七态（后端判定，UI 映射）
@@ -271,12 +271,12 @@ Skills 是模式栏顶层页（`skills-page`）：单一页头左侧标题「Ski
 
 | 功能 | 旧 API 方法（WorkspaceService） | 用途/说明 |
 |---|---|---|
-| 读取工作区 | `GetWorkspaceState` | 配置文档（含 problems）+ inspection（含目录七态、链接/来源匹配、MCP 巡检） |
+| 读取工作区 | `GetWorkspaceState` | 配置文档（含 problems）+ inspection（含目录七态、链接/来源匹配、MCP 巡检）+ skillPathOverviews（路径摘要与来源关联计数，单次扫描，见决策记录 2026-12-25-workspace-state-single-scan） |
 | 技能路径预设 / 创建 / 更新 / 删除 | `GetSkillPathPresets`、`CreateSkillPath`、`UpdateSkillPath`、`DeleteSkillPath` | 预设按 env 解析；创建/更新必填校验与同组唯一由后端；删除只删登记不移内容 |
 | 来源目录/文件选择 | `SelectLocalSkillSourceDirectory`、`SelectSkillBatchImportFile`、`SelectSkillPathDirectory`、`SelectProjectDirectory` | 取消返回 null；目录选择用于导入/技能路径/项目根目录；批量导入文件返回 path+content |
 | 导入来源/发现/过滤 | `DiscoverGitSkills`、`DiscoverLocalSkills`、`FilterDiscoveredSkills`、`ImportDiscoveredSkills`、`ImportBatchGitSkills` | 发现可触发 git clone/fetch（不受取消槽？注意旧限制：导入 discover 不参与取消）；导入只写 config；批量按 JSON 逐来源导入并逐项结果 |
 | 来源更新/删除/刷新/取消 | `UpdateSkillSource`、`DeleteSkillSource`、`DeleteSkillSources`（无 UI）、`RefreshGitSkillSource`、`CancelSkillSourceFetch` | 更新只改 config 不自动同步；删除先清理链接/共享 cache 再写登记（清理在前提交在后）；刷新返回 cancelled 标志；取消单槽（当前拉取） |
-| 路径摘要与内容 | `GetSkillPathOverview`、`GetSkillPathContent` | 摘要计数/别名信息；内容 links（分类 + matchedSourceIds/sourceRelatives）+ externalSkills |
+| 路径摘要与内容 | `GetSkillPathContent`（摘要并入 `GetWorkspaceState`，2026-12-25） | 摘要计数/别名信息随工作区状态返回；内容 links（分类 + matchedSourceIds/sourceRelatives）+ externalSkills |
 | 路径侧管理 | `GetSyncSkillOptions`、`PreviewSkillPathChanges`、`ApplySkillPathChanges`、`RemoveSkillPathEntry` | 预演/执行共享分发计划；单条移除 link/externalSkill |
 | 来源关联 | `PreviewSourceAssociatedUpdate`、`PreviewSourceAssociatedRemoval`、`UpdateSourceAssociated`、`RemoveSourceSync` | 双预演只读本地（update 带 cacheState/降级）；执行只扫本地缓存；移除只删链接并返回 removed |
 

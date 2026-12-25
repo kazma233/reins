@@ -575,10 +575,8 @@ func TestSKILLS11SkillPathManageApplyConflictAndRemoval(t *testing.T) {
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
 	state.Inspection.SkillPaths = []domain.SkillPathInspection{{Name: "codex", DirExists: true, DirState: domain.SkillPathDirReady, DirStateDetail: "目录存在。"}}
+	state.SkillPathOverviews = []domain.SkillPathOverview{{Name: "codex", Dir: "/codex/skills", InstalledCount: 1, PendingCleanupCount: 1, ExternalCount: 2}}
 	api := newFakeAPI(state)
-	api.onGetOverview = func() ([]domain.SkillPathOverview, error) {
-		return []domain.SkillPathOverview{{Name: "codex", Dir: "/codex/skills", InstalledCount: 1, PendingCleanupCount: 1, ExternalCount: 2}}, nil
-	}
 	contentCalls := 0
 	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
 		contentCalls++
@@ -1582,13 +1580,17 @@ func TestSKILLS03OverviewErrorAliasReadOnly(t *testing.T) {
 	owner := "owner"
 	state.Inspection.SkillPaths = []domain.SkillPathInspection{{Name: "alias", DirExists: true, DirState: domain.SkillPathDirAlias, DirStateDetail: "目录是软链接。", DirLink: &domain.SkillDirLinkView{LinkedPathID: &owner, LinkTarget: target}}}
 	api := newFakeAPI(state)
-	overviewCalls := 0
-	api.onGetOverview = func() ([]domain.SkillPathOverview, error) {
-		overviewCalls++
-		if overviewCalls == 1 {
-			return nil, errString("计数磁盘错")
+	// 摘要随工作区状态返回（2026-12-25 单次扫描）：首次读取扫描失败只带原因，
+	// 刷新后带出完整摘要。
+	api.onGetWorkspaceState = func(call int) (*domain.WorkspaceState, error) {
+		if call == 1 {
+			failed := *state
+			failed.SkillPathOverviewErr = "读取技能路径目录失败：/alias-skills"
+			return &failed, nil
 		}
-		return []domain.SkillPathOverview{{Name: "alias", Dir: "/alias-skills", DirExists: true, LinkedPathID: &owner, DirLinkTarget: &target, InstalledCount: 0, PendingCleanupCount: 0, ExternalCount: 0}}, nil
+		recovered := *state
+		recovered.SkillPathOverviews = []domain.SkillPathOverview{{Name: "alias", Dir: "/alias-skills", DirExists: true, LinkedPathID: &owner, DirLinkTarget: &target, InstalledCount: 0, PendingCleanupCount: 0, ExternalCount: 0}}
+		return &recovered, nil
 	}
 	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
 		return &domain.SkillPathContent{Name: pathName, Dir: "/alias-skills", DirExists: true, LinkedPathID: &owner, DirLinkTarget: &target, Links: []domain.SkillLinkAssociation{

@@ -14,13 +14,18 @@ import (
 	"reins/internal/support"
 )
 
-// BuildSkillPathOverview：全部技能路径的卡片摘要。链接归类复用同步扫描的
-// 同一份状态机；外部技能只数直接子目录里自身含 SKILL.md 的真实目录。
-func BuildSkillPathOverview(store *WorkspaceConfigStore) ([]SkillPathOverview, error) {
-	config, err := store.Parse()
-	if err != nil {
-		return nil, err
-	}
+// workspaceSkillScan：技能路径单次盘面扫描的产物（决策记录
+// 2026-12-25-workspace-state-single-scan）：逐路径卡片摘要与来源 → 已关联
+// 路径数出自同一次链接枚举，GetWorkspaceState 的所有消费方都从这份结果取，
+// 不再有第二条扫盘路径。
+type workspaceSkillScan struct {
+	overviews    []SkillPathOverview
+	sourceCounts map[string]*int
+}
+
+// buildWorkspaceSkillScan：链接归类复用同步扫描的同一份状态机；外部技能只
+// 数直接子目录里自身含 SKILL.md 的真实目录。
+func buildWorkspaceSkillScan(store *WorkspaceConfigStore, config *ResolvedManagerConfig) (*workspaceSkillScan, error) {
 	sources, err := buildSkillLinkSources(store, config)
 	if err != nil {
 		return nil, err
@@ -63,7 +68,32 @@ func BuildSkillPathOverview(store *WorkspaceConfigStore) ([]SkillPathOverview, e
 		}
 		overviews = append(overviews, overview)
 	}
-	return overviews, nil
+
+	// 来源 → 已关联路径数：≥1 条链接归属该来源的受管路径数，与来源更新
+	// 预演的「已关联」同口径——别名路径不参与分发，也不计入（scanSkillPathOptions
+	// 已跳过别名目录的链接归类，别名与它的所有者不会各计一次）。
+	// 任一路径读不出来就整体放弃（返回错误，调用方按未知计数处理），不让
+	// workspace state 失败，也不用残缺计数误导禁用。
+	totals := make(map[string]int, len(config.SkillSources))
+	for _, option := range options {
+		// 同一来源在同一路径里有多条链接也只计一次路径。
+		seenPerSource := make(map[string]bool)
+		for _, association := range option.Links {
+			for _, sourceID := range association.MatchedSourceIDs {
+				if seenPerSource[sourceID] {
+					continue
+				}
+				seenPerSource[sourceID] = true
+				totals[sourceID]++
+			}
+		}
+	}
+	counts := make(map[string]*int, len(totals))
+	for sourceID, count := range totals {
+		value := count
+		counts[sourceID] = &value
+	}
+	return &workspaceSkillScan{overviews: overviews, sourceCounts: counts}, nil
 }
 
 // BuildSkillPathContent：单条技能路径的完整内容（管理弹窗）。别名路径也

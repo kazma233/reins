@@ -42,7 +42,6 @@ type API interface {
 	CreateSkillPath(name, dir string) (*domain.WorkspacePathMutationResult, error)
 	UpdateSkillPath(currentName, name, dir string) (*domain.WorkspacePathMutationResult, error)
 	DeleteSkillPath(name string) (*domain.WorkspacePathMutationResult, error)
-	GetSkillPathOverview() ([]domain.SkillPathOverview, error)
 	GetSkillPathContent(pathName string) (*domain.SkillPathContent, error)
 	RemoveSkillPathEntry(pathName, entryName string, kind domain.SkillPathEntryKind) (*domain.SkillSyncItem, error)
 
@@ -144,10 +143,6 @@ func (a *serviceAPI) UpdateSkillPath(currentName, name, dir string) (*domain.Wor
 
 func (a *serviceAPI) DeleteSkillPath(name string) (*domain.WorkspacePathMutationResult, error) {
 	return a.svc.DeleteSkillPath(name)
-}
-
-func (a *serviceAPI) GetSkillPathOverview() ([]domain.SkillPathOverview, error) {
-	return a.svc.GetSkillPathOverview()
 }
 
 func (a *serviceAPI) GetSkillPathContent(pathName string) (*domain.SkillPathContent, error) {

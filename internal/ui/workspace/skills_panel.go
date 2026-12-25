@@ -20,10 +20,6 @@ type skillsPanel struct {
 	searchDebounced *core.Signal[string]
 	searchTimerStop func() bool
 
-	overview      *core.Signal[[]domain.SkillPathOverview]
-	overviewErr   *core.Signal[string]
-	overviewGuard shared.Guard
-
 	pathDialog   *skillPathDialog
 	importDialog *skillImportDialog
 	sourceEdit   *skillSourceEditDialog
@@ -33,14 +29,12 @@ type skillsPanel struct {
 }
 
 func newSkillsPanel(cx *core.Scope, vm *workspaceVM) *skillsPanel {
-	p := &skillsPanel{
+	return &skillsPanel{
 		cx:              cx,
 		vm:              vm,
 		api:             vm.api,
 		searchInput:     core.NewSignal(cx, ""),
 		searchDebounced: core.NewSignal(cx, ""),
-		overview:        newAnySignal[[]domain.SkillPathOverview](cx, nil),
-		overviewErr:     core.NewSignal(cx, ""),
 		pathDialog:      newSkillPathDialog(cx, vm),
 		importDialog:    newSkillImportDialog(cx, vm),
 		sourceEdit:      newSkillSourceEditDialog(cx, vm),
@@ -48,12 +42,6 @@ func newSkillsPanel(cx *core.Scope, vm *workspaceVM) *skillsPanel {
 		manageDialog:    newSkillPathManageDialog(cx, vm),
 		assocDialog:     newSourceAssociatedDialog(cx, vm),
 	}
-	cx.Effect(func() {
-		state := vm.state.Get()
-		hasDocument := state != nil && state.Document != nil
-		p.loadOverview(hasDocument)
-	})
-	return p
 }
 
 func (p *skillsPanel) stopSearchTimer() {
@@ -73,31 +61,6 @@ func (p *skillsPanel) setSearchInput(value string) {
 			p.searchTimerStop = nil
 			p.searchDebounced.Set(deferred)
 		})
-	})
-}
-
-func (p *skillsPanel) loadOverview(hasDocument bool) {
-	if !hasDocument {
-		p.overviewGuard.Invalidate()
-		p.overview.Set(nil)
-		p.overviewErr.Set("")
-		return
-	}
-	seq := p.overviewGuard.Next()
-	api := p.api
-	scopedAction(p.cx, func() ([]domain.SkillPathOverview, error) {
-		return api.GetSkillPathOverview()
-	}, func(overview []domain.SkillPathOverview, err error) {
-		if !p.overviewGuard.Is(seq) {
-			return
-		}
-		if err != nil {
-			p.overview.Set(nil)
-			p.overviewErr.Set(shared.ExtractErrorMessage(err, "读取技能路径状态失败。"))
-			return
-		}
-		p.overview.Set(overview)
-		p.overviewErr.Set("")
 	})
 }
 
@@ -209,7 +172,7 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 		config := doc.Config
 		inspection := state.Inspection
 		search := p.searchDebounced.Get()
-		overviewList := p.overview.Get()
+		overviewList := state.SkillPathOverviews
 		overviewByPath := map[string]*domain.SkillPathOverview{}
 		for i := range overviewList {
 			overviewByPath[overviewList[i].Name] = &overviewList[i]
@@ -475,7 +438,7 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 		pathHeaderChildren := []core.Node{
 			shared.SectionTitle("技能路径 · " + itoa(len(config.SkillPaths)) + " 项"),
 		}
-		if errDetail := p.overviewErr.Get(); errDetail != "" {
+		if errDetail := state.SkillPathOverviewErr; errDetail != "" {
 			pathHeaderChildren = append(pathHeaderChildren, shared.Tooltip{
 				Text: errDetail,
 				Trigger: core.View{TestID: "skill-path-overview-error", Label: "计数读取失败", Children: []core.Node{

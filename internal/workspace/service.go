@@ -277,12 +277,6 @@ func (s *WorkspaceService) DeleteSkillSources(sourceIDs []string) error {
 	return DeleteSkillSourcesInner(s.store, sourceIDs)
 }
 
-// GetSkillPathOverview：技能路径卡片摘要（2026-12-04 路径优先重构新增；
-// 旧 get_sync_path_options 的读模型拆成 overview + content）。
-func (s *WorkspaceService) GetSkillPathOverview() ([]SkillPathOverview, error) {
-	return BuildSkillPathOverview(s.store)
-}
-
 // GetSkillPathContent：单条技能路径的管理弹窗内容（链接 + 外部技能）。
 func (s *WorkspaceService) GetSkillPathContent(pathName string) (*SkillPathContent, error) {
 	return BuildSkillPathContent(s.store, pathName)

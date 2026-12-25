@@ -131,9 +131,14 @@ const (
 // ---------------------------------------------------------------------------
 
 // WorkspaceState：应用级状态（document/inspection 均为「写 null」的 Option）。
+// skillPathOverviews 与 document/inspection 出自同一次盘面扫描（决策记录
+// 2026-12-25-workspace-state-single-scan）；扫描失败时为 nil，原因在
+// skillPathOverviewErr，不让整份状态失败。
 type WorkspaceState struct {
-	Document   *WorkspaceConfigDocument `json:"document"`
-	Inspection *WorkspaceInspection     `json:"inspection"`
+	Document             *WorkspaceConfigDocument `json:"document"`
+	Inspection           *WorkspaceInspection     `json:"inspection"`
+	SkillPathOverviews   []SkillPathOverview      `json:"skillPathOverviews"`
+	SkillPathOverviewErr string                   `json:"skillPathOverviewErr"`
 }
 
 // WorkspaceSelection：通用路径选择器的返回。

@@ -29,8 +29,30 @@ func readSkillDirLink(path string) (*string, error) {
 	return readDirectoryLinkTarget(path)
 }
 
+// resolvedDirectoryLink：目录链接的一次解析结果。canonical 告诉消费方 target
+// 是否已经过 canonicalize：成功时为 true（可直接用于路径比对）；断链回落原
+// 拼写时为 false（比对前需逐级祖先回退规范化，见 normalizeLinkPath）。
+type resolvedDirectoryLink struct {
+	target    string
+	canonical bool
+}
+
 // readDirectoryLinkTarget：软链接/junction 的目标路径；不是链接返回 nil。
+// 对外契约保持「断链回落解析出的原目标路径」；需要 canonical 状态的消费方
+// 走 resolveDirectoryLink。
 func readDirectoryLinkTarget(path string) (*string, error) {
+	resolved, err := resolveDirectoryLink(path)
+	if err != nil || resolved == nil {
+		return nil, err
+	}
+	return &resolved.target, nil
+}
+
+// resolveDirectoryLink：readDirectoryLinkTarget 的核心。三个分支都在成功时
+// canonicalize（软链接 / 在场 junction / 断链 junction 的 reparse 数据），
+// 失败回落原拼写并标 canonical=false——规范化是否已完成只有解析点知道，
+// 消费方据此决定要不要补逐级回退，而不是无差别再做一次 EvalSymlinks。
+func resolveDirectoryLink(path string) (*resolvedDirectoryLink, error) {
 	metadata, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -46,16 +68,17 @@ func readDirectoryLinkTarget(path string) (*string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取 %s 的软链接失败：%v", path, err)
 		}
-		resolved := resolveSymlinkTargetPath(path, raw)
-		return &resolved, nil
+		resolved, canonical := resolveSymlinkTargetPath(path, raw)
+		return &resolvedDirectoryLink{target: resolved, canonical: canonical}, nil
 	}
 	return readPlatformDirectoryLinkTarget(path, metadata)
 }
 
-// resolveSymlinkTargetPath：软链接目标解析（相对链接基于链接所在目录），并
-// canonicalize（失败回落原路径）。与 skill_install.go 的同名函数不同：那
-// 一份不做 canonicalize（分类时保留拼写），这份用于展示与归属表键。
-func resolveSymlinkTargetPath(destination string, linkTarget string) string {
+// resolveSymlinkTargetPath：软链接目标解析（相对链接基于链接所在目录）。
+// canonicalize 成功返回 true；失败（断链）回落原路径并返回 false，与 junction
+// 分支的回落口径一致。用于展示与归属表键的那份（不做 canonicalize 的变体
+// 在 skill_install.go）。
+func resolveSymlinkTargetPath(destination string, linkTarget string) (string, bool) {
 	resolved := linkTarget
 	if filepath.IsAbs(linkTarget) {
 		resolved = linkTarget
@@ -63,9 +86,9 @@ func resolveSymlinkTargetPath(destination string, linkTarget string) string {
 		resolved = joinPath(filepath.Dir(destination), linkTarget)
 	}
 	if canonical, err := support.Canonicalize(resolved); err == nil {
-		return canonical
+		return canonical, true
 	}
-	return resolved
+	return resolved, false
 }
 
 // ---------------------------------------------------------------------------

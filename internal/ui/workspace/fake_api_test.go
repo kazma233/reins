@@ -34,7 +34,6 @@ type fakeWorkspaceAPI struct {
 	onCreateSkillPath func(name, dir string) (*domain.WorkspacePathMutationResult, error)
 	onUpdateSkillPath func(current, name, dir string) (*domain.WorkspacePathMutationResult, error)
 	onDeleteSkillPath func(name string) (*domain.WorkspacePathMutationResult, error)
-	onGetOverview     func() ([]domain.SkillPathOverview, error)
 	onGetPathContent  func(pathName string) (*domain.SkillPathContent, error)
 	onRemovePathEntry func(pathName, entryName string, kind domain.SkillPathEntryKind) (*domain.SkillSyncItem, error)
 
@@ -229,13 +228,6 @@ func (f *fakeWorkspaceAPI) DeleteSkillPath(name string) (*domain.WorkspacePathMu
 		return f.onDeleteSkillPath(name)
 	}
 	return &domain.WorkspacePathMutationResult{PathID: name}, nil
-}
-func (f *fakeWorkspaceAPI) GetSkillPathOverview() ([]domain.SkillPathOverview, error) {
-	f.record("GetSkillPathOverview")
-	if f.onGetOverview != nil {
-		return f.onGetOverview()
-	}
-	return nil, nil
 }
 func (f *fakeWorkspaceAPI) GetSkillPathContent(pathName string) (*domain.SkillPathContent, error) {
 	f.record("GetSkillPathContent", pathName)

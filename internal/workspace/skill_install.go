@@ -260,8 +260,10 @@ func (s *skillInstall) removeAt(pathID string, skillDir string, destination stri
 	return removedItem(pathID, destination, *resolved), nil
 }
 
+// linksIntoSource：resolved 是否指进本来源。resolved 由 enumerateLinks 保证
+// 已规范化（枚举出口契约），这里不再 normalizeLinkPath。
 func (s *skillInstall) linksIntoSource(resolved string) bool {
-	_, ok := relativeToSourceRoot(normalizeLinkPath(resolved), s.normalizedRoot)
+	_, ok := relativeToSourceRoot(resolved, s.normalizedRoot)
 	return ok
 }
 
@@ -322,6 +324,8 @@ func (s *skillInstall) classify(sourceDir string, destination string) (destinati
 // linkState：恰好指到要装的那个 skill = 已安装（幂等 noop）；指进本来源但
 // 指到别的 skill = 位置不对，算冲突；指向本来源之外 = 非受管路径，同样冲突。
 func (s *skillInstall) linkState(resolved string, sourceDir string, kindLabel string) destinationState {
+	// 输入可能来自 resolveSymlinkTargetPathNoCanonicalize（刻意保留原拼写
+	// 的分支），不能假定已规范化，这里必须自己做一次。
 	normalized := normalizeLinkPath(resolved)
 	if s.sameSkill(normalized, sourceDir) {
 		return destinationState{kind: stateLinkedHere, kindLabel: kindLabel}
@@ -456,6 +460,9 @@ type enumeratedLink struct {
 
 // enumerateLinks：列出一个 skills 目录里的目录链接：(落点, 链接目标)。目录
 // 不存在 = 没有链接；其他读取错误必须上报，否则调用方会把部分成功当成成功。
+// resolved 的契约（决策记录 2026-12-25-link-resolution-normalize-once）：
+// 一律已规范化——canonicalize 成功的原样保留，断链回落原拼写时在这里做逐级
+// 祖先回退（成本只付一次）；消费方不得再对它 normalizeLinkPath。
 func enumerateLinks(skillDir string) ([]enumeratedLink, error) {
 	entries, err := os.ReadDir(skillDir)
 	if err != nil {
@@ -473,14 +480,18 @@ func enumerateLinks(skillDir string) ([]enumeratedLink, error) {
 	links := make([]enumeratedLink, 0, len(entries))
 	for _, entry := range entries {
 		destination := joinPath(skillDir, entry.Name())
-		resolved, err := readDirectoryLinkTarget(destination)
+		resolved, err := resolveDirectoryLink(destination)
 		if err != nil {
 			return nil, fmt.Errorf("读取 target skills 目录项失败：%s：%w", skillDir, err)
 		}
 		if resolved == nil {
 			continue
 		}
-		links = append(links, enumeratedLink{destination: destination, resolved: *resolved})
+		target := resolved.target
+		if !resolved.canonical {
+			target = normalizeLinkPath(target)
+		}
+		links = append(links, enumeratedLink{destination: destination, resolved: target})
 	}
 	return links, nil
 }

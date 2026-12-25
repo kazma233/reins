@@ -34,7 +34,7 @@ const (
 
 // readPlatformDirectoryLinkTarget：目录带 reparse point 属性时读 junction
 // 目标；普通目录返回 nil。
-func readPlatformDirectoryLinkTarget(path string, metadata os.FileInfo) (*string, error) {
+func readPlatformDirectoryLinkTarget(path string, metadata os.FileInfo) (*resolvedDirectoryLink, error) {
 	attributes := windowsFileAttributes(metadata)
 	if attributes&fileAttributeReparsePoint == 0 {
 		return nil, nil
@@ -44,13 +44,14 @@ func readPlatformDirectoryLinkTarget(path string, metadata os.FileInfo) (*string
 
 // readPlatformBrokenLinkTarget：断链 junction 的 Lstat 会报 NotFound，但
 // reparse 数据还在，直接读可以保留原目标路径。
-func readPlatformBrokenLinkTarget(path string) (*string, error) {
+func readPlatformBrokenLinkTarget(path string) (*resolvedDirectoryLink, error) {
 	return readWindowsJunctionTarget(path)
 }
 
 // readWindowsJunctionTarget：读 junction 的目标路径（canonicalize，失败回落
-// 原值）。不是 junction、或路径不存在时返回 nil；其他读取错误上报。
-func readWindowsJunctionTarget(path string) (*string, error) {
+// 原值并标 canonical=false）。不是 junction、或路径不存在时返回 nil；其他
+// 读取错误上报。
+func readWindowsJunctionTarget(path string) (*resolvedDirectoryLink, error) {
 	tag, data, err := readReparsePoint(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -72,9 +73,9 @@ func readWindowsJunctionTarget(path string) (*string, error) {
 		return nil, nil
 	}
 	if canonical, err := support.Canonicalize(target); err == nil {
-		return &canonical, nil
+		return &resolvedDirectoryLink{target: canonical, canonical: true}, nil
 	}
-	return &target, nil
+	return &resolvedDirectoryLink{target: target, canonical: false}, nil
 }
 
 // errNotReparsePoint：目标不是 reparse point（junction 读取按无链接处理）。

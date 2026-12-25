@@ -148,7 +148,8 @@ func scanPathSkillLinks(skillDir string, sources []skillLinkSource) ([]SkillLink
 }
 
 func classifySkillLink(destination string, sourcePath string, sources []skillLinkSource) SkillLinkAssociation {
-	sourcePath = normalizeLinkPath(sourcePath)
+	// sourcePath 来自 enumerateLinks，已按枚举出口契约规范化（断链也已做
+	// 逐级祖先回退），可直接与来源根比对。
 	skillName := filepath.Base(destination)
 	if skillName == "" || skillName == "." || skillName == string(filepath.Separator) {
 		skillName = "skill"
