@@ -180,7 +180,7 @@
 | PROV-07 | 手工新增模型弹窗校验/重复确认/models.dev 空白补全 | 模型弹窗 | `TestPROV07ManualModelDialogDuplicateAndMeta` | 已覆盖 |
 | PROV-08 | models.dev 唯一/多候选/未找到/错误重试/迟到丢弃/删行不回填 | models.dev 补全弹窗 | `TestPROV08ModelsDevCompletionDialog` | 已覆盖 |
 | PROV-09 | 应用目标弹窗列表、阻断、替换提示、勾选计数、嵌套层级 | 应用目标弹窗 | `TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode`、`TestPROV09NestedDialogsEscapeCloseOrder` | 已覆盖 |
-| PROV-10 | 单工具应用初始选择/默认顺延/最新预览/确认参数/先单卡刷新再关/失败留弹窗 | 单工具应用弹窗 | `TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins`、`TestPROV10AdditiveHintsAndSyncPreviewRetry` | 已覆盖 |
+| PROV-10 | 单工具应用初始选择/默认顺延/最新预览/确认参数/先单卡刷新再关/失败留弹窗 | 单工具应用弹窗 | `TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins`、`TestPROV10AdditiveHintsAndSyncPreviewRetry`、`TestTOMLWriterKeepsNestedTablesAtColumnZero`、`TestDshPreviewMasksBothSidesWithoutSpuriousCredentialDiff` | 已覆盖 |
 | PROV-11 | 同步候选/跳过/初始选择/逐工具预览/串行部分成功/卡片结果徽标 | 同步模型弹窗 | `TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge`、`TestPROV11SyncClearsOldResultWhileRunningAndAllBlockedButton` | 已覆盖 |
 | PROV-12 | 批量应用 apply 语义、词句、目标与结果回写 | 同步弹窗 apply 模式 | `TestPROV12BatchApplyModeResultTextAndTargetRemains` | 已覆盖 |
 | PROV-13 | 前后端阻断/错误落点、Grok 等专属校验、能力 warnings 不阻断 | 应用/同步弹窗错误区 | `TestPROV13ApplyBlockersAndEmptyCatalog`、`TestApplyBlockers`、`TestProtocolCompatible`、`TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins` | 已覆盖 |

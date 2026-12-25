@@ -397,11 +397,15 @@ func readTOML(path string) (map[string]any, error) {
 
 func serializeTOML(value map[string]any) (string, error) {
 	// 错误上下文不能嵌入文档内容：TOML 里可能带明文密钥。
-	serialized, err := toml.Marshal(value)
-	if err != nil {
+	var builder strings.Builder
+	encoder := toml.NewEncoder(&builder)
+	// BurntSushi v1.6 默认按表层级缩进（Indent="  "），Rust toml 不缩进；
+	// 置空让表头与键值都在行首，和 workspace 的 marshalTOML 同口径。
+	encoder.Indent = ""
+	if err := encoder.Encode(value); err != nil {
 		return "", errors.New("TOML 序列化失败")
 	}
-	return string(serialized), nil
+	return builder.String(), nil
 }
 
 // ---------------------------------------------------------------------------

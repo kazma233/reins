@@ -277,6 +277,52 @@ func TestRegistrationKeyUsesReinsPrefix(t *testing.T) {
 	}
 }
 
+// TOML 落盘不按表层级缩进：BurntSushi v1.6 Encoder 默认 Indent="  " 会把
+// Codex/Grok 整个 config.toml 的表头与键值按嵌套深度缩进，连带未改动段也
+// 被重排；Rust toml 输出所有表头/键都在行首。
+func TestTOMLWriterKeepsNestedTablesAtColumnZero(t *testing.T) {
+	cases := []struct {
+		app      ProviderApp
+		protocol ProviderProtocol
+		expected []string
+	}{
+		{agentsCodex, ProtocolOpenaiResponses, []string{
+			"[model_providers.reins-p1]",
+			`base_url = "https://p1.test/v1"`,
+		}},
+		{agentsGrokbuild, ProtocolOpenaiResponses, []string{
+			"[model.reins-p1--model-a]",
+			"[[model.reins-p1--model-a.reasoning_efforts]]",
+			`value = "low"`,
+		}},
+	}
+	for _, testCase := range cases {
+		home := newIsolated(t)
+		home.seedProviderWithModels(t, "p1", testCase.protocol, "https://p1.test/v1", []string{"model-a"})
+		home.apply(t, "p1", testCase.app, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+
+		var path string
+		if testCase.app == agentsCodex {
+			path = mustCodexConfigPath(t, home.env)
+		} else {
+			path = mustGrokConfigPath(t, home.env)
+		}
+		content := mustRead(t, path)
+		lines := map[string]bool{}
+		for _, line := range strings.Split(content, "\n") {
+			if line != "" && (line[0] == ' ' || line[0] == '\t') {
+				t.Fatalf("%s TOML 行首不应缩进：%q\n%s", testCase.app, line, content)
+			}
+			lines[line] = true
+		}
+		for _, expected := range testCase.expected {
+			if !lines[expected] {
+				t.Fatalf("%s config.toml 缺少行首原文 %q：\n%s", testCase.app, expected, content)
+			}
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // External entries
 // ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@
 
 - **聚合平台（provider）**：除官方 OpenAI / Anthropic 外的一切模型平台/自建网关，由 `providers.yaml` 管理元数据与明文 API Key：`id`（保存后不可改；纯本地标识，只允许小写字母、数字、`-`，不能以 `reins-` 开头）、`label`、`protocol`（`openai_chat_completions` / `openai_responses` / `anthropic_messages`）、`baseUrl`、`apiKey`（可为空）、模型目录（每模型 `id`、`label`、`contextWindow`、`maxOutputTokens`、`supportsImages` 三态、`reasoning` 三态、`reasoningLevels` 多选 7 档）。
 - 工具（ProviderApp）：Codex、Claude Code、OpenCode、Pi、Grok Build、DeepSeek Harness、ZCode（来自 `internal/agents` 清单与产品名唯一来源；Hermes 不是 providers 应用）。每个工具有配置路径、支持协议、是否 additive（多提供商并存）、支持思考等级、不会写入的模型字段、方言映射（`reasoningLevelWrites`/protocol 拼写）、行为说明 `behaviorNotes` 与应用提醒 `applyNotes`（均由后端清单只读下发）。
-- 凭据红线（保留）：`providers.yaml` 为明文凭据边界；日志/错误/预览/diff 只允许 `******`；UI 仅在编辑表单持有明文，卡片仅显示「已设/未设 Key」，预览标题固定「变更预览（密钥已脱敏）」；预览时旧文件内容中的当前平台 Key 明文替换为 `******` 后再 diff；后端拉取模型的响应体摘要与错误描述同样替换 Key。
+- 凭据红线（保留）：`providers.yaml` 为明文凭据边界；日志/错误/预览/diff 只允许 `******`；UI 仅在编辑表单持有明文，卡片仅显示「已设/未设 Key」，预览标题固定「变更预览（密钥已脱敏）」；预览在内存用真实当前平台 Key 生成新内容后，对旧文件与新内容用同一口径把当前平台 Key 明文替换为 `******` 再 diff（不把占位符提前塞进适配器，避免 YAML/TOML 引用或转义差异制造假变更）；后端拉取模型的响应体摘要与错误描述同样替换 Key。
 - `app_settings.defaultReasoningLevel`（providers.yaml，camelCase 唯一例外键）是旧工具级默认档设置；当前 UI 不再调用 `SetProviderAppReasoningLevel`，工具配置反读 `ProviderAppState.defaultReasoningLevel` 优先；旧设置只在配置反读不到默认档时作为 `AppReasoningLevel` 回退初值显示。前端状态存在 `defaultReasoningLevel` 与 `appReasoningLevel`，UI 只使用前者；`SetProviderAppReasoningLevel` 保留后端入口为兼容/测试面。
 - `ProviderAppState.applyNotes` 是应用/同步弹窗需要展示的工具行为提醒（Codex 后台守护进程缓存提示）；对应文案由领域能力表提供并同时并入 `behaviorNotes`，UI 不维护第二份提示常量。工具配置抽屉的「?」行为说明弹窗展示完整 `behaviorNotes`。
 - UI 结构：单页（无提供商/Agent 页签），页头右侧唯一「工具配置」入口；提供商为主，工具配置收进抽屉；应用从提供商卡片发起。
@@ -229,7 +229,7 @@
 - 输入 `previews: ProviderApplyPreview[]`（应用弹窗 1 个；同步/批量按 targetApps 顺序多个）。按 `preview.app` 分组 header `appLabel(app)`；组内每个 `file` 一个可折叠文件行（TestID `diff-file-toggle-<preview>-<file>`，默认可展开/折叠），summary 显示路径（等宽、sticky 吸顶）。
 - `sideBySideRows(file.diff)` 配对：后端 diff 行顺序为 context/add/remove；遇到 context 生成左右同文本 row（left/right context）；遇到连续非 context 段，分别按出现顺序收集 remove 与 add，行数 = max(len)，第 offset 行左取 removed[offset] 或 nil、右取 added[offset] 或 nil；`file.diff` 空当空；不完全按“删前后加”严格配对，只按收集顺序配对。
 - 渲染：两栏标题「当前」「应用后」；文件折叠展开表格从文件名标题文字左缘开始缩进（左 34 / 右 8，对齐 `ui.ListRow` 标题：8 + 18 + 8），不贴文件行/chevron 左缘；cell kind remove/add/context/空样式：empty 无文本；add/remove 使用语义 tint 背景与 `+ `/`- ` 前缀；cell 等宽不折行、溢出显示完整文本 Tooltip；无行号（后端只给 kind/text）；两栏各自独立横向滚动（每列独立 `core.Scroll` 横向），不设内部纵向滚动，高度交给弹窗唯一滚动区；文件路径 header 使用 sticky 吸顶；应用/同步弹窗宽可重设计。
-- 密钥脱敏：后端 preview 将生成的新内容中 Key 写 `******`，把旧文件内容中当前平台 Key 明文全量替换 `******` 后再算 diff；前端标题固定含「（密钥已脱敏）」，不自行处理 Key；旧文件读取失败区分为预览失败（`Failed to read <path>`），不当作空文件展示全量新增；不存在的新目标文件 `exists=false` 左栏留空，不显示读取失败。
+- 密钥脱敏：后端 preview 在内存用真实当前平台 Key 生成新内容，再把旧文件内容与新内容按同一规则将当前平台 Key 明文全量替换 `******` 后算 diff（两侧都不直接生成占位符，避免 YAML/TOML 引用差异把未变更行算成增删；新内容保留的既有同值凭据也一并脱敏）；前端标题固定含「（密钥已脱敏）」，不自行处理 Key；旧文件读取失败区分为预览失败（`Failed to read <path>`），不当作空文件展示全量新增；不存在的新目标文件 `exists=false` 左栏留空，不显示读取失败。
 - `previews[*].warnings`: 每条非空渲染列表（warning 语义色）；来源后端 `ValidatePlan` 能力警告（如 `模型 X 未填写上下文窗口。`、`模型 X 未填写最大输出。`）；不阻断 apply。
 
 ## 6. 后端入口映射与关键约束
@@ -245,7 +245,7 @@
 | `DeleteProvider(id)` | 只做 Claude Code 引用检查（Claude 配置反读失败也阻断并透传错误；任一 Claude 条目 providerId == id → `Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。`）；不存在 `平台不存在：{id}`；删 providers.yaml 条目且不动任何工具配置（其他工具条目下次反读 drifted「平台已删除。」）；返回 details「平台 X 已删除。」 |
 | `FetchProviderModelsDirect(protocol, baseURL, apiKey)` | 用表单当前值拉取（不读已存 yaml）；协议未知 `未知协议：…`；空 Key/URL error 见 §3.4；请求失败返回 `{error, attempts}`（不 reject），成功返回 `{models, url, attempts}`；超时 10s；候选/解析/脱敏规则见 §3.4 |
 | `FetchModelsdevCatalog(providerID, modelID, forceRefresh?)` | 查 models.dev（缓存 TTL 24h/超时 45s/可选强制刷新）；返回 `{status, meta, candidates}`（exact/not_found/candidates）；错误文案见 §3.4；forceRefresh nil=false |
-| `PreviewProviderApply(input)` | 计算各工具写入计划（不写盘）；返回 `{app, files: [{path, exists?, diff: DiffLine[]}], warnings}`；校验错误（provider 不存在/app 未知/协议不兼容/空选择/模型不在目录/默认模型不在选择/默认思考等级工具不支持/Grok 专属菜单校验/缺 Key `请先设置平台 X 的 API Key。`）通过 error 返回；旧文件读取失败 error；新内容 Key 脱敏、旧文件当前 Key 脱敏；diff 行 kind context/add/remove |
+| `PreviewProviderApply(input)` | 计算各工具写入计划（不写盘）；返回 `{app, files: [{path, exists?, diff: DiffLine[]}], warnings}`；校验错误（provider 不存在/app 未知/协议不兼容/空选择/模型不在目录/默认模型不在选择/默认思考等级工具不支持/Grok 专属菜单校验/缺 Key `请先设置平台 X 的 API Key。`）通过 error 返回；旧文件读取失败 error；新内容在内存用真实 Key 生成后与旧文件同口径脱敏当前 Key（两侧格式一致、无占位符引用假 diff）；diff 行 kind context/add/remove |
 | `ApplyProviderToApp(input)` | 同 plan + 实际原子写文件；只更新所选工具、只写本 provider 的管理条目（additive 保留其他、single 替换旧 provider 配置）；写文件后同锁内确保；敏感文件 owner-only 权限；返回 `{app, providerId, action:"apply", detail:"已写入：…（N 条能力警告）"}`；中途失败不回滚已写文件（幂等重试 + 预览收敛） |
 | `RemoveProviderFromApp(providerId, app)` | app 未知 `未知的工具：…`；adapter.Remove 生成移除后文件内容再 restricted 写；识别规则（手工改过的条目拒绝 `条目 reins-x 已被手工修改，无法自动识别，请手动处理。`；找不到 `{app} 中没有可识别的 {name} 条目。`；Claude base_url 归属校验与元数据缺失拒删；移除同时清指向该条目的默认引用，Codex model 裸名不属于条目保留不动）；Claude 清理 env 中 base/auth token/legacy api key/max tokens 与匹配 model/effortLevel，保留其他键；detail `已从 %s 移除：…` |
 | `RemoveExternalEntry(app, entryKey)` | app 未知；跳过内容识别校验，按原样 key 结构化删外部条目；Claude 固定 `Claude 的外部配置不支持按条目删除。`；找不到 `{app} 中没有外部条目 {key}。`；同时清指向被删条目的默认引用（Codex active provider、OpenCode default model、Pi defaultProvider、Grok models/default）；不自动恢复；返回 providerId nil + action remove_external；写入 owner-only |
@@ -255,6 +255,7 @@
 ### 6.2 后端工具适配器与状态边界（保留）
 
 - 配置解析：`providers.yaml` 固定在应用数据目录 `reins/providers.yaml`（`support.ConfigDirInApp`），不得改到 NSGo ConfigDir；不存在/空内容按空；读取失败 `Failed to read <path>`；YAML/枚举解析失败统一 `providers.yaml 解析失败：<path>`（不泄露内容）；`ProviderProtocol`/`ReasoningLevel` 未知值解析失败；写入 `support.WriteAtomic`；文件锁 mutex 覆盖 load/settings/upsert/delete；`WriteAtomic` 失败 `Failed to write <path>`。
+- TOML 落盘（Codex/Grok）：整文件重写，表头与键值都在行首、不按表层级缩进（对齐 Rust `toml::to_string_pretty`；BurntSushi v1.6 默认 `Indent="  "` 必须显式置空），尾部换行；落盘契约是合法 TOML + 语义往返 + 幂等（空父表头等拼版差异不追求逐字节一致）。
 - 方言表（`dialect.go`）和 agent 清单是唯一来源：identityReasoning（off→none）、piAIReasoning（off→off）、grokReasoning（off→none）、zcodeReasoning（off→disabled）；协议 spelling 各工具不同（例如 Codex responses、Pi/dsh openai-responses/openai-completions/anthropic-messages、Grok responses/chat_completions/messages、ZCode openai-responses/openai-chat-completions/anthropic-messages、OpenCode 包名/别名反读）；规则不复制，UI 消费 `reasoningLevelWrites`/supported 列表/notes。
 - 各工具落盘路径/格式/默认键清理/owner-only：
   - Codex：`CODEX_HOME/config.toml`（`model_providers`），额外写 `$CODEX_HOME/reins-models.json`（`model_catalog_json` 指针，整文件替换语义；移除平台时只在属于 Reins 时清理）；model 裸名默认；不写 max_output_tokens（能力警告）；默认 provider 被删清 active；

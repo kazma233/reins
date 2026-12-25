@@ -176,9 +176,11 @@ func deleteProviderInner(store *ProviderConfigStore, env *support.Environment, p
 }
 
 // computeApply：生成应用产物，随产物一并带回平台的 StoredAPIKey——preview
-// 的旧文件脱敏与 apply 的写入共用同一次 Load，消除双读之间的配置漂移窗口。
-// preview=true 时产物内容里的密钥用脱敏占位符，真实密钥只用于旧文件脱敏。
-func computeApply(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput, preview bool) ([]FileOutput, []string, string, error) {
+// 的旧/新内容脱敏与 apply 的写入共用同一次 Load，消除双读之间的配置漂移
+// 窗口。产物一律用真实密钥生成（仅内存）：preview 在算 diff 前再把旧、新
+// 内容按同一规则替换成掩码，避免把占位符塞进适配器后因 YAML/TOML 引用或
+// 转义差异把未变更行算成增删，也保证新内容保留的既有同值凭据同样脱敏。
+func computeApply(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) ([]FileOutput, []string, string, error) {
 	providers, err := store.Load()
 	if err != nil {
 		return nil, nil, "", err
@@ -203,12 +205,7 @@ func computeApply(store *ProviderConfigStore, env *support.Environment, input *A
 	if !hasKey {
 		return nil, nil, "", fmt.Errorf("请先设置平台 %s 的 API Key。", input.ProviderID)
 	}
-	apiKey := storedKey
-	if preview {
-		apiKey = MaskedKey
-	}
-
-	files, err := adapter.Apply(env, provider, input, apiKey)
+	files, err := adapter.Apply(env, provider, input, storedKey)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -229,13 +226,14 @@ func writeAndRenderPaths(files []FileOutput, restricted []string) ([]string, err
 	return written, nil
 }
 
-// PreviewApplyInner：diff 的 Context/Remove 行只允许出现掩码：旧文件可能
-// 带着上次 apply 写入的真实密钥，用当前密钥值替换。密钥轮换后的历史旧值
-// 无从得知，超出此处的能力边界。
+// PreviewApplyInner：diff 的 Context/Remove/Add 行只允许出现掩码：旧文件
+// 可能带着上次 apply 写入的真实密钥，新内容由适配器保留的既有同值凭据也
+// 可能是它；旧、新两侧都按当前密钥值全量替换成掩码后再算 diff。密钥轮换后
+// 的历史旧值无从得知，超出此处的能力边界。
 func previewApplyInner(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) (*ProviderApplyPreview, error) {
 	// secret 与产物来自同一份 providers.yaml 快照：二次 Load 会引入「生成时
 	// 与脱敏时密钥不同」的一致性窗口。
-	files, warnings, secret, err := computeApply(store, env, input, true)
+	files, warnings, secret, err := computeApply(store, env, input)
 	if err != nil {
 		return nil, err
 	}
@@ -252,13 +250,15 @@ func previewApplyInner(store *ProviderConfigStore, env *support.Environment, inp
 			}
 			oldContent = string(raw)
 		}
+		newContent := file.Content
 		if secret != "" {
 			oldContent = strings.ReplaceAll(oldContent, secret, MaskedKey)
+			newContent = strings.ReplaceAll(newContent, secret, MaskedKey)
 		}
 		previews = append(previews, ProviderFilePreview{
 			Path:   support.DisplayPath(file.Path),
 			Exists: exists,
-			Diff:   DiffLines(oldContent, file.Content),
+			Diff:   DiffLines(oldContent, newContent),
 		})
 	}
 	return &ProviderApplyPreview{
@@ -272,7 +272,7 @@ func previewApplyInner(store *ProviderConfigStore, env *support.Environment, inp
 // 靠预览 + 幂等重试收敛，不做跨文件回滚。敏感文件（如 dsh 凭据）强制
 // owner-only 权限，按 adapter 的声明分发。
 func applyProviderInner(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) (ProviderMutationResult, error) {
-	files, warnings, _, err := computeApply(store, env, input, false)
+	files, warnings, _, err := computeApply(store, env, input)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}

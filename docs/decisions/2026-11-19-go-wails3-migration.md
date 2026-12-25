@@ -47,8 +47,10 @@ session 约 200），断言行为不复述实现；域内包级测试天然串�
 - **YAML**：yaml.v3 + `yaml.Node` 保序（serde_yaml Mapping 保插入序、`!!js` 标签是文件
   语义，Go map 会重排丢标签）；dsh cordis patch 操作经 `internal/support/dsh_patch.go`
   （Rust 同名 support 模块的上提）。
-- **TOML**：BurntSushi。落盘排版与 serde 系有逐字节差异（空父表头、缩进），落盘契约
-  （合法格式+语义往返+幂等）有测试守卫，不追求字节级一致。
+- **TOML**：BurntSushi。落盘排版与 serde 系有逐字节差异（如空父表头），
+  BurntSushi v1.6 的 Encoder 默认按表层级缩进，workspace/providers 的落盘助手都
+  显式 `Indent = ""` 对齐 Rust 不缩进；落盘契约（合法格式+语义往返+幂等）有测试
+  守卫，不追求字节级一致。
 
 ### 行为变更（唯一一处）
 

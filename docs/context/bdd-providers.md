@@ -106,7 +106,8 @@
 **When** 后端 Apply 失败。  
 **Then** 弹窗保持 open，错误显示按钮旁红字，可重试/取消；关闭清 error；重开重新初始化。  
 **When** 预览失败但 blockers 为空。  
-**Then** 确认仍禁用，错误在预览区就地展示并可重试。
+**Then** 确认仍禁用，错误在预览区就地展示并可重试。  
+**And** Codex 与 Grok 落盘的 `config.toml` 整文件重写时表头与键都不缩进（所有行从行首开始），嵌套表与 `[[...]]` 数组表同样对齐列 0。
 
 ## PROV-11 同步模型：候选/跳过、初始选择、逐工具预览与结果
 
@@ -161,7 +162,8 @@
 
 **Given** 后端 previews 含多个 app、多文件、diff 行序列含 context/连续 remove/add（含 add 先于 remove/多出 remove 或 add 的情况）、warnings、旧文件含明文 Key / 新内容脱敏。  
 **When** 打开单工具应用或同步/批量应用预览（或直接对 ProviderDiffPreview 组件 fixture 测试）。  
-**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 吸顶；展开表格从文件名标题文字左缘开始缩进（不贴文件行/chevron 左缘）；左右两栏标题「当前」「应用后」；context 行左右同文本；连续非 context 段按出现顺序将 removed 与 added 分别配对到行 offset，多出侧留空；add/remove 有 `+ `/`- `/语义 tint；cell 不折行、完整文本在 tooltip/title；两栏各自独立横向滚动且不产生内部纵向滚动，高度交给 DialogShell 唯一滚动区；无行号；warnings 在 preview 块下方列出；标题含「（密钥已脱敏）」，页面任何位置不出现明文 Key（预览由后端脱敏，前端不二次拼接）；旧文件读取错误使预览失败显示错误并允许重试，不展示伪造全量新增。
+**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 吸顶；展开表格从文件名标题文字左缘开始缩进（不贴文件行/chevron 左缘）；左右两栏标题「当前」「应用后」；context 行左右同文本；连续非 context 段按出现顺序将 removed 与 added 分别配对到行 offset，多出侧留空；add/remove 有 `+ `/`- `/语义 tint；cell 不折行、完整文本在 tooltip/title；两栏各自独立横向滚动且不产生内部纵向滚动，高度交给 DialogShell 唯一滚动区；无行号；warnings 在 preview 块下方列出；标题含「（密钥已脱敏）」，页面任何位置不出现明文 Key（预览由后端脱敏，前端不二次拼接）；旧文件读取错误使预览失败显示错误并允许重试，不展示伪造全量新增。  
+**And** 同一平台 Key 在「当前」旧文件与「应用后」新内容中按同一规则脱敏：两侧不出现明文，且因占位符引用/转义差异产生的伪增删不出现（如 DSH `.credentials.yaml` 无实际变化时两栏同值掩码行是 context）；
 
 ## PROV-18 模型选择列表共享组件
 
