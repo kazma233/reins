@@ -104,7 +104,7 @@
 
 ### 7.1 绘制几何/规则
 
-- 图例（绘图区上方，常驻）：`legend` 由 series 计算 total（values 求和），过滤 total>0，按 total 降序；每项 color 圆点 + label + `formatTokenCount(total)`；图例是颜色常驻对照（tooltip 一次只读一个时间点不能替代）；图例基于筛选后 chartSeries，来源下拉基于全来源总量，两者筛选时集合/顺序可能不同（不要统一成同一口径）。
+- 图例（绘图区上方，常驻）：`legend` 由 series 计算 total（values 求和），过滤 total>0，按 total 降序；每项 color 圆点 + label + `formatTokenCount(total)`；图例项紧凑排列在一行，放不下自动换行，每个 agent 的圆点/名称/消耗绑定为不可拆分的整体（一起换行或保持同一行，不撑满整行宽度）；图例是颜色常驻对照（tooltip 一次只读一个时间点不能替代）；图例基于筛选后 chartSeries，来源下拉基于全来源总量，两者筛选时集合/顺序可能不同（不要统一成同一口径）。
 - 画布固定高度 260，宽度随容器（最小 320；旧 `useElementSize` 测容器），viewBox 与渲染像素 1:1；padding `{top:16,right:16,bottom:30,left:60}`；innerHeight=214；innerWidth=viewWidth-76；y 轴量程 `niceCeil(max(0,各序列值max))`。
 - 网格/刻度：y 比例 `[0,0.25,0.5,0.75,1]`，label `formatTokenCount(maxY*ratio)`，水平线从 left 到 right，y 轴标签 x=left-8、文本右对齐/垂直居中；x 轴标签 y=高度-8 居中对齐。
 - 折线：

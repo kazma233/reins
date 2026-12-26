@@ -5,27 +5,27 @@
 
 ## SKILLS-01 动作区、来源搜索与导出集合
 
-**Given** Skills 顶层页（`id:skills-page`，页头 Skills + `id:skills-refresh`）已加载固定来源（local/git，含 label、description、patterns、associatedPathCount 0/null/非 0）与路径；展示区 `id:skills-columns` 两列直接以页面背景承载列标题与独立滚动卡片列表（无外层 `Panel` 大卡片）。  
-**Then** 页头右侧动作区 `id:skills-panel-actions` 按钮（与标题同处单一页头栏，无第二道顶栏）：来源搜索输入（placeholder「按来源搜索...」）、「新增来源」主按钮、「新增技能路径」次按钮、「导出 JSON」次按钮（disabled=runningAction 或无可见 git 来源）；runningAction 时按钮按规则禁用。  
-**When** 输入来源搜索关键字（大小写不敏感、按 label/description 子串，200ms 防抖）。  
-**Then** 来源列只显示匹配来源且列头计数显示过滤后数量；空结果显示「当前没有匹配的来源。」；路径列仍显示全部路径（计数总数）；无描述时标题取 label，有描述时标题取描述并显示 label 副标题；搜索词重置/刷新清空。  
+**Given** Skills 顶层页（`id:skills-page`，页头 Skills + `id:skills-refresh`）已加载固定来源（local/git，含 label、description、patterns、associatedPathCount 0/null/非 0）与路径；首页只放技能路径表（`skills-paths-table`），来源通过页头「管理来源」进入技能来源子页（`PageHeaderWithBack` + `skills-sources-back` + `skills-sources-table`）。  
+**Then** 首页页头动作区 `id:skills-panel-actions` 只保留管理来源（进入来源子页）；技能路径表头动作区 `skills-paths-actions` 放新增技能路径（主按钮）与刷新；来源子页页头只放返回按钮/标题/说明，技能来源表头上方动作区 `skills-sources-actions` 放来源搜索（placeholder「按来源搜索...」）、新增来源（主按钮）、导出 JSON（disabled=runningAction 或无可见 git 来源）、刷新；runningAction 时按钮按规则禁用；进入/返回子页不重新读取工作区状态，刷新保持当前子页并清空搜索。  
+**When** 在来源子页输入来源搜索关键字（大小写不敏感、按 label/description 子串，200ms 防抖）。  
+**Then** 来源表只显示匹配来源且表头计数显示过滤后数量；空结果显示「当前没有匹配的来源。」；技能路径首页不受来源搜索影响；无描述时标题取 label，有描述时标题取描述并在来源列第二行显示 label 副标题。  
 **And** 「导出 JSON」只导出当前可见（过滤后）的 git 来源（不导 local），可见 git 来源为空时按钮禁用。
 
-## SKILLS-02 来源卡片显示、编辑入口与管理关联入口
+## SKILLS-02 来源表行显示、编辑入口与管理关联入口
 
 **Given** 各种来源：git 有 ref/上次拉取时间为 0 或时间戳、local 无 ref、有/无 description、有 patterns（name/path 各自含）或无 patterns（「匹配全部」）；associatedPathCount 分别 0、正数、null。  
-**When** 渲染来源小卡片（按后端创建顺序，不分组；每个条目独立卡面 `source-card-N`，卡片间有间距）。  
-**Then** git 显示 `分支：<ref ?? main> · 上次拉取：<时间/尚未拉取>`；local 不显示该 meta；patterns 有则按 name/path 分组 chips，无则「匹配全部」；整卡（点击卡片行头或详情区，aria-label `编辑来源：<标题>`，loading 时 disabled）打开来源编辑弹窗，整卡 hover/active 高亮覆盖行头与详情区（行头不再单独画 hover 块）；行头右侧「管理关联」动作按钮独立可点不触发编辑。  
+**When** 在技能来源子页渲染来源表行（按后端创建顺序，不分组；列模板 `来源 | 分支 / 上次拉取 | 匹配规则 | 操作`，行 TestID `source-card-N` 无卡片表面、表头对齐、hairline 分隔）。  
+**Then** git 来源「分支 / 上次拉取」列分两行显示 `分支：<ref ?? main>` 与 `上次拉取：<时间/尚未拉取>`（每行单行截断），local 显示「本地来源」；patterns 有则按 name/path 分组 chips，无则「匹配全部」；标题与 Tooltip 单行截断；整行（aria-label `编辑来源：<标题>`，loading 时 disabled）或标题按钮打开来源编辑弹窗，整行 hover/active 高亮；操作列「管理关联」按钮独立可点不触发编辑。  
 **And** 「管理关联」按钮（aria-label `管理关联：<标题>`）位于卡片行头右侧：loading 或 count===0 时禁用；count===0 且非 loading 时 tooltip「这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。」；count 为 null 时不禁用（未知≠无关联）；点击打开管理关联弹窗；卡片无独立编辑/删除按钮。
 
-## SKILLS-03 技能路径卡片、计数与目录七态
+## SKILLS-03 技能路径表行、计数与目录七态
 
 **Given** 技能路径配置与 inspection（dirState 各值/ dirStateDetail / dirLink.target+linkedPathId）、overview（installedCount/pendingCleanupCount/externalCount/dirLinkTarget）。  
-**When** 渲染路径小卡片（独立卡面 `skill-path-card-N`，卡片间有间距）。  
-**Then** 标题按钮 aria-label：overview 存在且非别名时 `编辑技能路径：<name>，已装 N 个技能`，否则 `编辑技能路径：<name>`；整卡（标题/详情）可点（runningAction 禁用）打开创建/编辑弹窗，整卡 hover/active 高亮覆盖行头与详情区（行头不再单独画 hover 块）；行头右侧动作按钮「管理技能」/别名「查看技能」（runningAction 禁用）独立可点不触发编辑；点击整卡打开编辑。  
-**And** 显示：名称、已装数、外部数与待清理徽标在标题行同一行（外部数紧挨已装数右侧）；已装数与外部数只渲染为彩色纯数字（已装绿色 Success 等宽 Semibold + tooltip「已装 N 个技能：…」与可访问名称「已装 N 个技能」；外部数 Danger 红色同款仅 externalCount > 0 时显示 + tooltip 外部技能语义与可访问名称「外部/非受管 N 个技能」；行头不出现字面标签文案）；目录文本按七态着色（ready/$zero muted、missing warning、alias info、brokenLink/notDirectory/inaccessible/unreadable danger）并带 dirStateDetail tooltip（无 inspection 时 muted/detail 兜底「正在读取目录状态。」）；别名路径显示落点（linkTarget）与归属 id；非别名且 pendingCleanup>0 显示「待清理 N」pill；overview 未返回/缺失时仍渲染卡片（无计数，动作默认管理技能，aria-label 无已装数）。  
+**When** 在 Skills 首页渲染技能路径表行（列模板 `名称 | 已装 | 外部 | 待清理 | 技能目录 | 操作`，行 TestID `skill-path-card-N` 无卡片表面、表头对齐、hairline 分隔）。  
+**Then** 标题按钮 aria-label：overview 存在且非别名时 `编辑技能路径：<name>，已装 N 个技能`，否则 `编辑技能路径：<name>`；整行或标题按钮可点（runningAction 禁用）打开创建/编辑弹窗，整行 hover/active 高亮；操作列「管理技能」/别名「查看技能」（runningAction 禁用）独立可点不触发编辑。  
+**And** 显示：已装数、外部数与待清理徽标在各自独立列中同一行对齐；已装数与外部数只渲染为彩色纯数字（已装绿色 Success 等宽 Semibold + tooltip「已装 N 个技能：…」与可访问名称「已装 N 个技能」；外部数 Danger 红色同款仅 externalCount > 0 时显示 + tooltip 外部技能语义与可访问名称「外部/非受管 N 个技能」；行内不出现字面标签文案，缺失/为 0/别名显示弱化 `—`）；目录文本按七态着色（ready/$zero muted、missing warning、alias info、brokenLink/notDirectory/inaccessible/unreadable danger）并带 dirStateDetail tooltip（无 inspection 时 muted/detail 兜底「正在读取目录状态。」）；别名路径第二行显示落点（linkTarget）与归属 id；非别名且 pendingCleanup>0 显示「待清理 N」pill；overview 未返回/缺失时仍渲染行（无计数，动作默认管理技能，aria-label 无已装数）。  
 **When** overview 读取失败。  
-**Then** 不阻塞面板/卡片操作；路径列头显示「计数读取失败」（title 含错误原因）；成功/刷新后恢复计数；configDocument/inspection 变化自动重读 overview（无 configDocument 时不请求并清空计数）。
+**Then** 不阻塞面板/表格行操作；路径表头显示「计数读取失败」（title 含错误原因）；成功/刷新后恢复计数；configDocument/inspection 变化自动重读 overview（无 configDocument 时不请求并清空计数）。
 
 ## SKILLS-04 新增/编辑技能路径（预设、项目 composer、校验、选择目录）
 
@@ -54,7 +54,7 @@
 **When** 确认且失败。  
 **Then** 弹窗保持、error 留弹窗（fallback「删除技能路径失败。」）、loading 复位可重试。  
 **When** 确认成功。  
-**Then** 先后台 reload 工作区状态后关闭确认；路径卡片消失；磁盘链接/目录不被动（后端保证只删 raw 登记；不解析全配置，问题条目也可删；不存在报 `技能路径不存在：<name>`）。  
+**Then** 先后台 reload 工作区状态后关闭确认；路径行消失；磁盘链接/目录不被动（后端保证只删 raw 登记；不解析全配置，问题条目也可删；不存在报 `技能路径不存在：<name>`）。  
 **And** 确认弹窗无取消按钮（旧实现 ConfirmDialog 未传 cancel-label，关闭用右上 X/Esc/遮罩；重设计可提供取消按钮但取消语义必须保留）。
 
 ## SKILLS-07 新增来源导入弹窗（三形态、扫描、本地目录、批量 JSON、确认条件）
@@ -82,7 +82,7 @@
 **When** 保存（按钮「保存并同步」；loading「保存中...」）。  
 **Then** 调用 UpdateSkillSource({sourceId, ref: git? trim 后显式回写（空串=清空）: null, description: trim||null, includeNamePatterns, includePathPatterns})；不改 source type/repo/root、不 clone 不同步、不改旧链接；提交整页锁+background reload，成功关闭；失败留弹窗 error fallback「更新导入来源失败。」；清空 git ref 保存后后端落盘 null、后续拉取/发现走仓库默认分支（旧「清空不生效」语义撤销，补测试）；local 来源不传 ref。  
 **When** 编辑弹窗点击「删除来源」。  
-**Then** 先关闭编辑弹窗再打开删除确认（无取消回编辑）。删除确认 eyebrow Source/标题 `删除来源: <label>`/取消+危险确认（loading 文案 删除中.../确认删除，loading=runningAction）；描述三分支：来源在解析视图中找不到（问题条目）→`这条来源解析不了，删除只移除登记：不会移除任何软链接，也不会删除来源目录里的任何内容。`；duplicate=true→`这个名字下的来源登记不止一条：删除会把它们一并移除，并移除技能路径中指向该来源的软链接；不会删除来源目录里的原始 skills。`；正常→`删除后会移除技能路径中指向该来源的软链接，但不会删除来源目录里的原始 skills。`；确认后调用 DeleteSkillSource(id)，失败 error 留弹窗 fallback `删除来源 <label> 失败。`；成功关闭+reload；后端先盘面清理（解析得了来源的指向链接）再提交登记、失败登记保留；问题来源只删登记；git cache 仅无其他引用时删除；local 原目录不删；重复 id 一并移除；来源卡片编辑删除与问题卡片删除统一计算 duplicate：同 id 存在重复登记问题条目时传 true 并显示多条登记警告（补测试）。  
+**Then** 先关闭编辑弹窗再打开删除确认（无取消回编辑）。删除确认 eyebrow Source/标题 `删除来源: <label>`/取消+危险确认（loading 文案 删除中.../确认删除，loading=runningAction）；描述三分支：来源在解析视图中找不到（问题条目）→`这条来源解析不了，删除只移除登记：不会移除任何软链接，也不会删除来源目录里的任何内容。`；duplicate=true→`这个名字下的来源登记不止一条：删除会把它们一并移除，并移除技能路径中指向该来源的软链接；不会删除来源目录里的原始 skills。`；正常→`删除后会移除技能路径中指向该来源的软链接，但不会删除来源目录里的原始 skills。`；确认后调用 DeleteSkillSource(id)，失败 error 留弹窗 fallback `删除来源 <label> 失败。`；成功关闭+reload；后端先盘面清理（解析得了来源的指向链接）再提交登记、失败登记保留；问题来源只删登记；git cache 仅无其他引用时删除；local 原目录不删；重复 id 一并移除；来源行编辑删除与问题行删除统一计算 duplicate：同 id 存在重复登记问题条目时传 true 并显示多条登记警告（补测试）。  
 **When** 问题条目删除（来自 ConfigProblemCard）。  
 **Then** 只传 `{id, label:id, duplicate: configSkillSources 含同 id}`；成功/失败同上。
 
@@ -98,7 +98,7 @@
 ## SKILLS-11 路径侧管理技能：打开/加载内容/别名只读
 
 **Given** 技能路径 `p1`（非别名）与非别名内容 links/externalSkills；`GetSkillPathContent`/`GetSyncSkillOptions` fake 可延迟/失败；别名路径内容含 `dirLinkTarget` 与可选 linkedPathId。  
-**When** 从路径卡片打开「管理技能」/别名「查看技能」。  
+**When** 从技能路径表行打开「管理技能」/别名「查看技能」。  
 **Then** 标题 `管理技能: <name>`；关闭 disabled=busy；打开清状态并调用 GetSkillPathContent（latest-wins；loading 且无内容显示「正在读取技能路径内容...」；失败显示错误文本 fallback「读取技能路径内容失败。」，无内联重试按钮，可通过关闭重开/刷新重试；重写可加显式重试但不隐藏错误）；成功渲染工具栏、状态与区块；切换路径/关闭 invalidate 在途并清确认/冲突弹窗/错误。  
 **And** 别名路径（dirLinkTarget 非空）：顶部只读提示 `该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 <id> 若存在）。这里只读展示，请到所有者路径管理。`；不显示加载/刷新/移除/删除/勾选/应用按钮；不触发 loadSource；仍可展开查看已加载内容/链接状态、待清理/非受管/外部技能只读展示；后端写操作对别名同样拒绝。  
 **And** 非别名工具栏提示 + InfoTip 语义（期望态、失败不影响其他来源、单路径移除非永久排除会被来源更新装回）；有来源区块时显示搜索框 placeholder「搜索技能名、路径或描述」；非别名无来源且无外部/非受管内容时显示「还没有登记技能来源。先在来源列表『新增来源』，再回来管理技能。」或「这个路径还是空的。」；搜索模式不自动加载未加载来源，但自动展开已加载且命中区块。
@@ -165,7 +165,7 @@
 ## SKILLS-18 问题条目、只读权限与边界错误文案（Skills 侧）
 
 **Given** 技能来源/技能路径问题条目、YAML 读不出来、重复 id/空名。  
-**Then** 问题卡片按 [bdd-workspace §WS-06/07](bdd-workspace.md) 展示删除；来源问题删除确认含 duplicate 标记（configSkillSources 含同 id 时 true）；技能路径问题删除确认只删登记；无名字不显示删除、`$zero` 顶部说明无删除。  
+**Then** 问题行按 [bdd-workspace §WS-06/07](bdd-workspace.md) 展示删除；来源问题删除确认含 duplicate 标记（configSkillSources 含同 id 时 true）；技能路径问题删除确认只删登记；无名字不显示删除、`$zero` 顶部说明无删除。  
 **And** 常见错误文案契约由 Go 域测试保留并能经 UI 展示：路径条目名/目录不能为空、`技能路径已存在：`/`技能路径不存在：`、`未找到来源：`、`skill source id 重复：`、`发现空的 skill source id。`、`发现空的 skill path 条目名。`、`未找到 discovery：`、`批量导入内容不能为空。`、`内容至少需要 1 个 git 来源。`、`第 N 个来源缺少 repo/ref。`、`include patterns 不能包含空字符串。`、`无法解析 git 仓库 owner/repo：`、`加载来源失败。`、`读取预设失败。`、`选择技能目录失败。`、`添加/更新/删除技能路径失败。`、`读取来源技能失败。`、`读取技能路径内容失败。`、`同步预演失败。`、`应用更改失败。`、`移除失败。`、`读取来源更新预演失败。`、`读取来源移除预演失败。`、`来源不可发现。`、`拉取最新内容失败：`、`正在…`、`该工具没有可用的项目内路径。`、`读取项目内路径失败。`、`选择项目目录失败。`、`缺少本地来源目录。`、`缺少 git 仓库地址。`、`发现 git skills 失败。`、`未找到来源`、`读取批量导入文件失败：`、`更新导入来源失败。`、`删除来源 <label> 失败。`。后端严格/按条目解析文案以现有测试为准。
 
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）

@@ -88,25 +88,37 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 		items := make([]core.Node, 0, len(rows))
 		for _, row := range rows {
 			r := row
-			items = append(items, shared.RowGap(6,
-				legendDot(func() core.Color { return sourceCoreColor(r.Color) }),
-				fillCaption(core.Text{
-					Content:       r.Label,
-					MaxLines:      1,
-					EllipsizeMode: core.EllipsizeTail,
-					Style:         ui.TypeCaption,
-					StyleFunc:     ui.Colored(colors.Text),
-				}),
-				strongValue(core.Text{
-					Content:   shared.FormatTokenCount(r.Total),
-					Style:     ui.TypeCaption,
-					StyleFunc: ui.Colored(colors.Text),
-				}),
-			))
+			// 每个 agent 的圆点、名称与消耗作为一个不可拆分的整体参与换行。
+			items = append(items, core.View{
+				TestID: "usage-chart-legend-item-" + string(r.SourceApp),
+				Style: core.Style{
+					Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+					FlexShrink: core.NoShrink, MinWidth: core.Pt(0),
+				},
+				Children: []core.Node{
+					legendDot(func() core.Color { return sourceCoreColor(r.Color) }),
+					core.Text{
+						Content:       r.Label,
+						MaxLines:      1,
+						EllipsizeMode: core.EllipsizeTail,
+						Style:         ui.TypeCaption,
+						StyleFunc:     ui.Colored(colors.Text),
+					},
+					strongValue(core.Text{
+						Content:   shared.FormatTokenCount(r.Total),
+						Style:     ui.TypeCaption,
+						StyleFunc: ui.Colored(colors.Text),
+					}),
+				},
+			})
 		}
 		return core.View{
-			TestID:   "usage-chart-legend",
-			Children: []core.Node{shared.Grid(400, 12, items...)},
+			TestID: "usage-chart-legend",
+			Style: core.Style{
+				Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter,
+				ColumnGap: 16, RowGap: 8, MinWidth: core.Pt(0),
+			},
+			Children: items,
 		}
 	})
 

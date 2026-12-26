@@ -69,7 +69,7 @@
 | SESS-04 | 搜索 200ms 防抖、reverse 切换触发 replace、文案 aria 随态 | 列表页工具栏 | `TestSESS04SearchDebounceAndSortToggle` | 已覆盖 |
 | SESS-05 | 刷新 takeover 作废旧请求、来源回退不提交 page、detail 联动重载、失败落 listError | 列表页刷新控制器 | `TestSESS05RefreshTakeoverAndSourceFallback` | 已覆盖 |
 | SESS-06 | 卡片 meta 顺序/模型角标/归档压缩/token 展示/选中态/页脚四态 | 列表卡片 | `TestSESS06SessionCardMeta` | 已覆盖 |
-| SESS-07 | 详情占位/骨架/加载覆盖/错误整块重试/无选中空态/返回列表保留选中/返回栏单图标无重复文本箭头 | 详情页/详情加载器 | `TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields` | 已覆盖 |
+| SESS-07 | 详情占位/骨架/加载覆盖/错误整块重试/无选中空态/返回列表保留选中/统一页头返回按钮与无独立返回栏 | 详情页/详情加载器 | `TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields`、`TestSESSLongDetailFieldsStayInsideOverviewCard` | 已覆盖 |
 | SESS-08 | 概览字段与缺省「未知」、token 精确千分位、agent tabs 规则、概览卡无嵌套卡片表面 | 详情概览 | `TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields`、`TestSESS08OverviewDefaultsAndAgentTabs`、`TestSESSOverviewHasNoNestedCardSurface` | 已覆盖 |
 | SESS-09 | 消息/raw tab、共享 filter 300ms 防抖、不分组过滤、计数/空态、错误、overview 变化重置 | 时间线壳 | `TestSESS09TimelineTabsFilterDebounceAndCounts` | 已覆盖 |
 | SESS-10 | 消息各类项渲染/展开交互、时间线行底色与过程组竖线缩进、Markdown GFM+原始 HTML 转义、外链 image 本地策略 | 消息时间线组件 | `TestSESS10MessageTimelineRowsAndMarkdown`、`TestSESSProcessRowsSurfacesAndNesting` | 已覆盖 |
@@ -121,9 +121,9 @@
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| SKILLS-01 | 动作区/展示区分区、按钮、来源搜索 200ms、导出集合受过滤影响且仅 git、条目小卡片无外层大卡片 | Skills 面板 | `TestWorkspaceItemCardsActionAndDisplayAreas`、`TestWorkspaceToplevelPagesFitWindowWithIndependentScrolls`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS07ImportDialogModesAndDebounce` | 已覆盖 |
-| SKILLS-02 | 来源卡标题/描述/分支拉取/patterns、编辑入口、管理关联禁用与提示 | 来源卡 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWorkspaceItemCardsActionAndDisplayAreas` | 已覆盖 |
-| SKILLS-03 | 路径卡计数（纯数字/tooltip/可访问名）/别名按钮/目录七态/摘要扫描失败只列头提示 | 路径卡 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
+| SKILLS-01 | 首页技能路径表 / 来源子页导航、动作分配、来源搜索/导出集合、统一返回按钮、表头列对齐无卡片行、进入返回不重读、刷新保持子页 | Skills 面板 | `TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS07ImportDialogModesAndDebounce`、`TestWS01WorkspaceSkillsAndMcpToplevelBootstrap` | 已覆盖 |
+| SKILLS-02 | 来源表标题/描述/分支拉取/patterns、编辑入口、管理关联禁用与提示、表格式行对齐 | 来源表 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside` | 已覆盖 |
+| SKILLS-03 | 路径表计数（纯数字/tooltip/可访问名）/别名按钮/目录七态/摘要扫描失败只表头提示 | 路径表 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
 | SKILLS-04 | 路径创建/编辑表单校验、预设加载回填、选择目录只锁弹窗、提交重读 | 路径创建弹窗 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestSKILLS04SkillProjectComposerUsesUniqueName` | 已覆盖 |
 | SKILLS-05 | 项目内路径 composer：校验/按需加载/竞态/选择/清除/applyAgent | 共享项目路径 composer（workspace） | `TestSKILLS04SkillProjectComposerUsesUniqueName`、`TestProjectPathPresetsComposeFromProjectRoot`、`TestProjectPathPresetsRejectRelativeRoot` | 已覆盖 |
 | SKILLS-06 | 删除技能路径只删登记保留内容、无清理预演、问题条目可删、失败留弹窗 | 路径删除确认 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestDeleteSkillPathInnerKeepsManagedLinksAndForeignContent`、`TestDeleteSkillPathRemovesInvalidEntry` | 已覆盖 |
@@ -146,7 +146,7 @@
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| MCP-01 | MCP 顶层页动作区/展示区、两列独立小卡片（无外层大卡片）、巡检 pill、摘要、问题条 | MCP 顶层页 | `TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestWorkspaceItemCardsActionAndDisplayAreas`、`TestWorkspaceItemCardsGroupedFormsAndLongPaths`、`TestMCPSyncMatrixHeadersClampLongNames` | 已覆盖 |
+| MCP-01 | MCP 首页路径表 / MCP 服务子页导航、动作分配、统一返回按钮、表头列对齐无卡片行、巡检 pill、摘要、问题行、同步弹窗 | MCP 顶层页 | `TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestWorkspaceTablesLongContentStaysInsideRows`、`TestMCPSyncMatrixHeadersClampLongNames` | 已覆盖 |
 | MCP-02 | 服务表单字段/一次算全字段错误/KEY=VALUE 解析/transport payload/回填 | MCP 服务弹窗 + Go 校验 | `TestMcpFormValidationParsingAndPayload` | 已覆盖 |
 | MCP-03 | 服务创建/保存、改名已装确认、失败留弹窗、关两窗、先重读后回调 | 服务弹窗编排 | `TestMCP03MCPCreateRenameAndDeleteFlows` | 已覆盖 |
 | MCP-04 | 服务删除确认 duplicate 文案、先盘面清理后提交登记、问题条目可删、失败保留 | 服务删除确认 | `TestMCP03MCPCreateRenameAndDeleteFlows`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches` | 已覆盖 |

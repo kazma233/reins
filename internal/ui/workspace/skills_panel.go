@@ -11,6 +11,11 @@ import (
 	domain "reins/internal/workspace"
 )
 
+const (
+	skillSourcesTableColumns = "minmax(210px, 1.8fr) minmax(170px, 1.3fr) minmax(220px, 1.8fr) 104px"
+	skillPathsTableColumns   = "minmax(140px, 1.2fr) 52px 52px 76px minmax(180px, 2fr) 104px"
+)
+
 type skillsPanel struct {
 	cx  *core.Scope
 	vm  *workspaceVM
@@ -98,54 +103,93 @@ func (p *skillsPanel) visibleGitSources() []domain.SkillSourceConfigView {
 	return out
 }
 
-func (p *skillsPanel) actionNodes() []core.Node {
-	running := func() bool { return p.vm.running.Get() }
+func (p *skillsPanel) homeHeader() core.Node {
+	vm := p.vm
+	return shared.PageHeader(
+		"Skills",
+		"把 skill 以目录链接装进各个技能路径；来源与落点互不绑定",
+		pageActions("skills-panel-actions",
+			ui.Button{
+				Text: "管理来源", Variant: ui.ButtonSecondary, TestID: "skills-open-sources",
+				Disabled: func() bool { return vm.running.Get() },
+				OnPress:  func() { vm.skillsSourcesOpen.Set(true) },
+			},
+		),
+	)
+}
+
+func (p *skillsPanel) sourcesHeader() core.Node {
+	vm := p.vm
+	return shared.PageHeaderWithBack(
+		shared.BackButton("返回 Skills", "skills-sources-back", func() { vm.skillsSourcesOpen.Set(false) }),
+		"技能来源",
+		"管理技能来源的地址、分支、匹配规则与已关联路径",
+	)
+}
+
+func (p *skillsPanel) sourcesActions() []core.Node {
+	vm := p.vm
 	searchInput := ui.Input{
 		Value: p.searchInput.Get, OnChange: p.setSearchInput,
 		Placeholder: "按来源搜索...", Label: "按来源搜索",
 		TestID: "skills-source-search",
-		Style:  core.Style{Width: core.Pt(240)},
+		Style:  core.Style{Width: core.Pt(220)},
 	}
 	return []core.Node{
 		searchInput,
-		ui.Button{Text: "新增来源", Variant: ui.ButtonPrimary, TestID: "skills-add-source", Disabled: running, OnPress: p.importDialog.openDialog},
-		ui.Button{Text: "新增技能路径", Variant: ui.ButtonSecondary, TestID: "skills-add-path", Disabled: running, OnPress: p.pathDialog.openCreate},
+		ui.Button{Text: "新增来源", Variant: ui.ButtonPrimary, TestID: "skills-add-source", Disabled: func() bool { return vm.running.Get() }, OnPress: p.importDialog.openDialog},
 		ui.Button{
 			Text: "导出 JSON", Variant: ui.ButtonSecondary, TestID: "skills-export-json",
-			Disabled: func() bool { return p.vm.running.Get() || len(p.visibleGitSources()) == 0 },
+			Disabled: func() bool { return vm.running.Get() || len(p.visibleGitSources()) == 0 },
 			OnPress: func() {
 				p.exportDialog.openWith(p.visibleGitSources())
 			},
 		},
+		refreshButton(vm, "skills-refresh"),
 	}
 }
 
 func buildSkillsPage(cx *core.Scope, vm *workspaceVM) (core.Node, core.Node) {
 	p := newSkillsPanel(cx, vm)
-	actions := append(p.actionNodes(), refreshButton(vm, "skills-refresh"))
-	header := shared.PageHeader(
-		"Skills",
-		"把 skill 以目录链接装进各个技能路径；来源与落点互不绑定",
-		pageActions("skills-panel-actions", actions...),
-	)
+	header := core.Dynamic(func(cx *core.Scope) core.Node {
+		if vm.skillsSourcesOpen.Get() {
+			return p.sourcesHeader()
+		}
+		return p.homeHeader()
+	})
 	return header, p.render(cx)
 }
 
 func (p *skillsPanel) render(cx *core.Scope) core.Node {
 	vm := p.vm
-	loading := core.Show{
-		When: func() bool { return vm.loading.Get() && vm.document() == nil },
-		Then: func(*core.Scope) core.Node {
-			return loadingNote("skills-loading", "正在读取配置...")
-		},
-	}
-	body := panelBody("skills-panel-body",
-		loadErrorBanner(vm),
-		busyPill(vm),
-		loading,
-		documentProblemCards(vm),
-		skillsColumns(cx, vm, p),
-	)
+	body := core.Dynamic(func(cx *core.Scope) core.Node {
+		loading := core.Show{
+			When: func() bool { return vm.loading.Get() && vm.document() == nil },
+			Then: func(*core.Scope) core.Node {
+				return loadingNote("skills-loading", "正在读取配置...")
+			},
+		}
+		if vm.skillsSourcesOpen.Get() {
+			return core.View{
+				TestID: "skills-sources-page",
+				Style:  ui.FillRest,
+				Children: []core.Node{panelBody("skills-sources-panel-body",
+					loadErrorBanner(vm),
+					busyPill(vm),
+					loading,
+					documentProblemCards(vm),
+					p.sourcesSection(cx, vm),
+				)},
+			}
+		}
+		return panelBody("skills-panel-body",
+			loadErrorBanner(vm),
+			busyPill(vm),
+			loading,
+			documentProblemCards(vm),
+			p.pathsSection(cx, vm),
+		)
+	})
 	return core.View{
 		TestID: "skills-panel",
 		Style:  ui.FillRest,
@@ -161,7 +205,7 @@ func (p *skillsPanel) render(cx *core.Scope) core.Node {
 	}
 }
 
-func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
+func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		c := ui.ColorsOf(cx)
 		state := vm.state.Get()
@@ -171,7 +215,6 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 		}
 		config := doc.Config
 		inspection := state.Inspection
-		search := p.searchDebounced.Get()
 		overviewList := state.SkillPathOverviews
 		overviewByPath := map[string]*domain.SkillPathOverview{}
 		for i := range overviewList {
@@ -179,107 +222,10 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 		}
 		dirLinks := buildSkillDirLinkMap(inspection)
 		problems := configProblemsOf(doc)
-		sourceProblems := problemsInKind(problems, domain.ConfigEntrySkillSource)
 		pathProblems := problemsInKind(problems, domain.ConfigEntrySkillPath)
-		visibleSources := p.visibleSources(state, search)
 
-		sourceChildren := []core.Node{}
-		for _, snapshotProblem := range sourceProblems {
-			problem := snapshotProblem
-			var onDelete func()
-			if canDeleteConfigProblem(problem) {
-				onDelete = func() {
-					if vm.running.GetUntracked() {
-						return
-					}
-					resolvable := false
-					duplicate := false
-					for _, candidate := range config.SkillSources {
-						if candidate.ID == problem.ID {
-							resolvable = true
-							duplicate = true
-							break
-						}
-					}
-					p.sourceEdit.openDelete(problem.ID, problem.ID, duplicate, resolvable)
-				}
-			}
-			sourceChildren = append(sourceChildren, configProblemCard(problem, "", onDelete, func() bool { return vm.running.Get() }))
-		}
-		if len(visibleSources) == 0 && len(sourceProblems) == 0 {
-			sourceChildren = append(sourceChildren, shared.EmptyState("当前没有匹配的来源。", ""))
-		}
-		for index, snapshotSource := range visibleSources {
-			source := snapshotSource
-			idx := index
-			title := skillPathDisplayTitle(source)
-			headerChildren := []core.Node{shared.Tooltip{
-				Text: title, Style: core.Style{MinWidth: core.Pt(0)},
-				Trigger: core.Text{
-					Content: title, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-					Style: ui.TypeTitle, StyleFunc: ui.Colored(c.Text),
-				},
-			}}
-			detailChildren := []core.Node{}
-			if source.Description != nil && strings.TrimSpace(*source.Description) != "" && source.Label != title {
-				detailChildren = append(detailChildren, truncatedCodeLine(source.Label, c.Muted))
-			}
-			if source.Type == "git" {
-				fetched := "尚未拉取"
-				if source.LastFetchedAt != nil && *source.LastFetchedAt != 0 {
-					fetched = shared.FormatTimestampValue(*source.LastFetchedAt)
-				}
-				detailChildren = append(detailChildren, shared.Muted("分支："+sourceRefLabel(source)+" · 上次拉取："+fetched))
-			}
-			namePatterns := source.IncludeNamePatterns
-			pathPatterns := source.IncludePathPatterns
-			if len(namePatterns) == 0 && len(pathPatterns) == 0 {
-				detailChildren = append(detailChildren, shared.Muted("匹配全部"))
-			} else {
-				if len(namePatterns) > 0 {
-					chips := []core.Node{core.Text{Content: "名称", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
-					for _, pattern := range namePatterns {
-						chips = append(chips, boundedBadge(pattern))
-					}
-					detailChildren = append(detailChildren, shared.Toolbar(chips...))
-				}
-				if len(pathPatterns) > 0 {
-					chips := []core.Node{core.Text{Content: "路径", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
-					for _, pattern := range pathPatterns {
-						chips = append(chips, boundedBadge(pattern))
-					}
-					detailChildren = append(detailChildren, shared.Toolbar(chips...))
-				}
-			}
-			countZero := source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0
-			manageDisabled := func() bool {
-				return vm.running.Get() || (source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0)
-			}
-			manageButton := ui.Button{
-				Text: "管理关联", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-				Label:    "管理关联：" + title,
-				TestID:   "source-manage-" + itoa(idx),
-				Disabled: manageDisabled,
-				OnPress: func() {
-					if vm.running.GetUntracked() || (source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0) {
-						return
-					}
-					p.assocDialog.openDialog(source)
-				},
-			}
-			var manageNode core.Node = manageButton
-			if countZero {
-				manageNode = shared.Tooltip{Text: "这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。", Trigger: manageButton}
-			}
-			sourceChildren = append(sourceChildren, itemCard(cx,
-				"source-card-"+itoa(idx), "source-card-edit-"+itoa(idx), "编辑来源："+title,
-				headerChildren, detailChildren, manageNode,
-				func() bool { return vm.running.Get() },
-				func() { p.sourceEdit.openEdit(source) },
-			))
-		}
-
-		pathChildren := []core.Node{}
+		rows := []core.Node{tableHeaderRow(cx, "skills-paths-table-header", skillPathsTableColumns,
+			[]string{"名称", "已装", "外部", "待清理", "技能目录", "操作"}, true)}
 		for _, snapshotProblem := range pathProblems {
 			problem := snapshotProblem
 			var onDelete func()
@@ -291,10 +237,10 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 					p.pathDialog.openDelete(problem.ID)
 				}
 			}
-			pathChildren = append(pathChildren, configProblemCard(problem, "", onDelete, func() bool { return vm.running.Get() }))
+			rows = append(rows, configProblemRow(problem, "", onDelete, func() bool { return vm.running.Get() }))
 		}
 		if len(config.SkillPaths) == 0 && len(pathProblems) == 0 {
-			pathChildren = append(pathChildren, shared.EmptyState("当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。", ""))
+			rows = append(rows, shared.EmptyState("当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。", ""))
 		}
 		for index, snapshotPath := range config.SkillPaths {
 			path := snapshotPath
@@ -306,31 +252,55 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 			if overview != nil && !alias {
 				editLabel = "编辑技能路径：" + path.Name + "，已装 " + itoa(overview.InstalledCount) + " 个技能"
 			}
+			edit := func() {
+				if vm.running.GetUntracked() {
+					return
+				}
+				p.pathDialog.openEdit(path)
+			}
+			titleButton := core.View{
+				TestID: "skill-path-card-edit-" + itoa(idx), Role: core.RoleButton, Label: editLabel,
+				Disabled: func() bool { return vm.running.Get() },
+				OnPress:  func(core.PressEvent) { edit() },
+				Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Hover:        &core.Style{Background: c.Hover()},
+						Active:       &core.Style{Background: c.Pressed()},
+						FocusVisible: ui.FocusRing(cx, -2),
+						Disabled:     ui.Dimmed(),
+					}
+				},
+				Children: []core.Node{core.Text{
+					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style:     ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					StyleFunc: ui.Colored(c.Text),
+				}},
+			}
 			titleNode := shared.Tooltip{
 				Text: path.Name, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				Trigger: core.Text{
-					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
-				},
+				Trigger: titleButton,
 			}
-			headChildren := []core.Node{titleNode}
+			nameCell := core.View{
+				TestID: "skill-path-name-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
+				Children: []core.Node{titleNode},
+			}
+			installedCell := emptyCell("skill-path-installed-empty-" + itoa(idx))
+			externalCell := emptyCell("skill-path-external-empty-" + itoa(idx))
+			cleanupCell := emptyCell("skill-path-cleanup-empty-" + itoa(idx))
 			if overview != nil && !alias {
 				installed := overview.InstalledCount
 				tip := "已装 " + itoa(installed) + " 个技能：这个路径里由 Reins 写入的链接"
-				summaryChildren := []core.Node{
-					titleNode,
-					shared.Tooltip{Text: tip, Style: core.Style{FlexShrink: core.NoShrink}, Trigger: core.View{
-						TestID: "skill-path-installed-" + path.Name,
-						Label:  "已装 " + itoa(installed) + " 个技能",
-						Children: []core.Node{
-							pathCountText(installed, c.Up),
-						},
-					}},
-				}
+				installedCell = shared.Tooltip{Text: tip, Style: core.Style{FlexShrink: core.NoShrink}, Trigger: core.View{
+					TestID: "skill-path-installed-" + path.Name,
+					Label:  "已装 " + itoa(installed) + " 个技能",
+					Children: []core.Node{
+						pathCountText(installed, c.Up),
+					},
+				}}
 				if overview.ExternalCount > 0 {
 					external := overview.ExternalCount
-					summaryChildren = append(summaryChildren, shared.Tooltip{
+					externalCell = shared.Tooltip{
 						Text:  "外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接",
 						Style: core.Style{FlexShrink: core.NoShrink},
 						Trigger: core.View{
@@ -340,12 +310,11 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 								pathCountText(external, c.Danger),
 							},
 						},
-					})
+					}
 				}
 				if overview.PendingCleanupCount > 0 {
-					summaryChildren = append(summaryChildren, shared.Badge("待清理 "+itoa(overview.PendingCleanupCount), shared.ToneWarn))
+					cleanupCell = shared.Badge("待清理 "+itoa(overview.PendingCleanupCount), shared.ToneWarn)
 				}
-				headChildren[0] = ui.HStack{Gap: 6, Children: summaryChildren}
 			}
 			dirTone := dirToneNeutral
 			dirDetail := "正在读取目录状态。"
@@ -372,7 +341,7 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 			if dirDetail != "" {
 				dirTip += "\n" + dirDetail
 			}
-			detailChildren := []core.Node{shared.Tooltip{
+			dirChildren := []core.Node{shared.Tooltip{
 				Text: dirTip, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Trigger: core.View{TestID: "skill-path-dir-" + path.Name, Label: dirDetail, Children: []core.Node{
 					core.Text{
@@ -402,14 +371,19 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 					if linkedID != "" {
 						aliasText += "（归属于技能路径 " + linkedID + "）"
 					}
-					detailChildren = append(detailChildren, shared.Tooltip{
+					dirChildren = append(dirChildren, shared.Tooltip{
 						Text: aliasText, Style: core.Style{MinWidth: core.Pt(0)},
 						Trigger: core.Text{
-							Content: aliasText, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+							Content: aliasText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 							Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
 						},
 					})
 				}
+			}
+			dirCell := core.View{
+				TestID:   "skill-path-dir-cell-" + path.Name,
+				Style:    core.Style{Direction: core.Column, Gap: 2, MinWidth: core.Pt(0)},
+				Children: dirChildren,
 			}
 			actionLabel := "管理技能"
 			if alias {
@@ -427,12 +401,21 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 					p.manageDialog.openDialog(path.Name)
 				},
 			}
-			pathChildren = append(pathChildren, itemCard(cx,
-				"skill-path-card-"+itoa(idx), "skill-path-card-edit-"+itoa(idx), editLabel,
-				headChildren, detailChildren, manage,
-				func() bool { return vm.running.Get() },
-				func() { p.pathDialog.openEdit(path) },
-			))
+			actionCell := core.View{
+				TestID:   "skill-path-actions-" + itoa(idx),
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, MinWidth: core.Pt(0)},
+				Children: []core.Node{manage},
+			}
+			rows = append(rows, core.View{
+				TestID:  "skill-path-card-" + itoa(idx),
+				OnPress: func(core.PressEvent) { edit() },
+				NoFocus: true,
+				Style: tableRowStyle(skillPathsTableColumns).Merge(core.Style{
+					Padding: core.Symmetric(10, 8), Borders: core.Edges{Bottom: 1},
+				}),
+				StyleFunc: tableRowStyleTokens(cx),
+				Children:  []core.Node{nameCell, installedCell, externalCell, cleanupCell, dirCell, actionCell},
+			})
 		}
 
 		pathHeaderChildren := []core.Node{
@@ -446,20 +429,257 @@ func skillsColumns(cx *core.Scope, vm *workspaceVM, p *skillsPanel) core.Node {
 				}},
 			})
 		}
+		pathHeaderActions := []core.Node{
+			ui.Button{Text: "新增技能路径", Variant: ui.ButtonPrimary, TestID: "skills-add-path", Disabled: func() bool { return vm.running.Get() }, OnPress: p.pathDialog.openCreate},
+			refreshButton(vm, "skills-refresh"),
+		}
 		return core.View{
-			TestID: "skills-columns",
-			Style:  twoColumnStyle,
+			TestID: "skills-paths-column",
+			Style:  ui.FillRest.Merge(core.Style{FlexBasis: core.Pt(0), Gap: 6}),
 			Children: []core.Node{
-				columnSection(
-					"skills-sources-column", "skills-sources-header", "skills-sources-scroll",
-					[]core.Node{shared.SectionTitle("技能来源 · " + itoa(len(visibleSources)) + " 项")},
-					sourceChildren,
-				),
-				columnSection(
-					"skills-paths-column", "skills-paths-header", "skills-paths-scroll",
-					pathHeaderChildren, pathChildren,
-				),
+				core.View{
+					TestID: "skills-paths-header",
+					Style:  core.Style{Padding: core.Edges{Top: 4, Right: 4, Bottom: 2, Left: 4}},
+					Children: []core.Node{core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
+								Children: pathHeaderChildren,
+							},
+							core.View{
+								TestID:   "skills-paths-actions",
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink},
+								Children: pathHeaderActions,
+							},
+						},
+					}},
+				},
+				core.Scroll{
+					TestID:   "skills-paths-scroll",
+					Style:    ui.FillRest,
+					Children: []core.Node{core.View{TestID: "skills-paths-table", Style: core.Style{MinWidth: core.Pt(0)}, Children: rows}},
+				},
 			},
 		}
 	})
+}
+
+func (p *skillsPanel) sourcesSection(cx *core.Scope, vm *workspaceVM) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		c := ui.ColorsOf(cx)
+		state := vm.state.Get()
+		doc := state.Document
+		if doc == nil || doc.Config == nil {
+			return core.Group(nil)
+		}
+		config := doc.Config
+		problems := configProblemsOf(doc)
+		sourceProblems := problemsInKind(problems, domain.ConfigEntrySkillSource)
+		visibleSources := p.visibleSources(state, p.searchDebounced.Get())
+
+		rows := []core.Node{tableHeaderRow(cx, "skills-sources-table-header", skillSourcesTableColumns,
+			[]string{"来源", "分支 / 上次拉取", "匹配规则", "操作"}, true)}
+		for _, snapshotProblem := range sourceProblems {
+			problem := snapshotProblem
+			var onDelete func()
+			if canDeleteConfigProblem(problem) {
+				onDelete = func() {
+					if vm.running.GetUntracked() {
+						return
+					}
+					resolvable := false
+					duplicate := false
+					for _, candidate := range config.SkillSources {
+						if candidate.ID == problem.ID {
+							resolvable = true
+							duplicate = true
+							break
+						}
+					}
+					p.sourceEdit.openDelete(problem.ID, problem.ID, duplicate, resolvable)
+				}
+			}
+			rows = append(rows, configProblemRow(problem, "", onDelete, func() bool { return vm.running.Get() }))
+		}
+		if len(visibleSources) == 0 && len(sourceProblems) == 0 {
+			rows = append(rows, shared.EmptyState("当前没有匹配的来源。", ""))
+		}
+		for index, snapshotSource := range visibleSources {
+			source := snapshotSource
+			idx := index
+			title := skillSourceRowTitle(source)
+			titleButton := core.View{
+				TestID: "source-card-edit-" + itoa(idx), Role: core.RoleButton, Label: "编辑来源：" + title,
+				Disabled: func() bool { return vm.running.Get() },
+				OnPress: func(core.PressEvent) {
+					if vm.running.GetUntracked() {
+						return
+					}
+					p.sourceEdit.openEdit(source)
+				},
+				Style: core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Hover:        &core.Style{Background: c.Hover()},
+						Active:       &core.Style{Background: c.Pressed()},
+						FocusVisible: ui.FocusRing(cx, -2),
+						Disabled:     ui.Dimmed(),
+					}
+				},
+				Children: []core.Node{core.Text{
+					Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style:     ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					StyleFunc: ui.Colored(c.Text),
+				}},
+			}
+			titleNode := shared.Tooltip{
+				Text: title, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Trigger: titleButton,
+			}
+			sourceCellChildren := []core.Node{titleNode}
+			rowLabel := skillSourceRowLabel(source)
+			if source.Description != nil && strings.TrimSpace(*source.Description) != "" && rowLabel != title {
+				sourceCellChildren = append(sourceCellChildren, truncatedCodeLine(rowLabel, c.Muted))
+			}
+			sourceCell := core.View{
+				TestID: "source-cell-" + itoa(idx), Style: core.Style{Gap: 2, MinWidth: core.Pt(0)},
+				Children: sourceCellChildren,
+			}
+			var syncChildren []core.Node
+			if source.Type == "git" {
+				fetched := "尚未拉取"
+				if source.LastFetchedAt != nil && *source.LastFetchedAt != 0 {
+					fetched = shared.FormatTimestampValue(*source.LastFetchedAt)
+				}
+				branchText := "分支：" + sourceRefLabel(source)
+				fetchedText := "上次拉取：" + fetched
+				syncChildren = []core.Node{
+					shared.Tooltip{
+						Text: branchText, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Trigger: core.Text{
+							Content: branchText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+							Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+							StyleFunc: ui.Colored(c.Muted),
+						},
+					},
+					shared.Tooltip{
+						Text: fetchedText, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Trigger: core.Text{
+							Content: fetchedText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+							Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+							StyleFunc: ui.Colored(c.Muted),
+						},
+					},
+				}
+			} else {
+				syncChildren = []core.Node{core.Text{
+					Content: "本地来源", MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+				}}
+			}
+			syncCell := core.View{
+				TestID: "source-sync-" + itoa(idx), Style: core.Style{Direction: core.Column, Gap: 2, MinWidth: core.Pt(0)},
+				Children: syncChildren,
+			}
+			ruleCell := core.View{
+				TestID: "source-rules-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
+				Children: buildSourceRuleNodes(source, c),
+			}
+			countZero := source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0
+			manageDisabled := func() bool {
+				return vm.running.Get() || (source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0)
+			}
+			manageButton := ui.Button{
+				Text: "管理关联", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+				Label:    "管理关联：" + title,
+				TestID:   "source-manage-" + itoa(idx),
+				Disabled: manageDisabled,
+				OnPress: func() {
+					if vm.running.GetUntracked() || (source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0) {
+						return
+					}
+					p.assocDialog.openDialog(source)
+				},
+			}
+			var manageNode core.Node = manageButton
+			if countZero {
+				manageNode = shared.Tooltip{Text: "这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。", Trigger: manageButton}
+			}
+			actionCell := core.View{
+				TestID:   "source-actions-" + itoa(idx),
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, MinWidth: core.Pt(0)},
+				Children: []core.Node{manageNode},
+			}
+			rows = append(rows, core.View{
+				TestID: "source-card-" + itoa(idx),
+				OnPress: func(core.PressEvent) {
+					if vm.running.GetUntracked() {
+						return
+					}
+					p.sourceEdit.openEdit(source)
+				},
+				NoFocus: true,
+				Style: tableRowStyle(skillSourcesTableColumns).Merge(core.Style{
+					Padding: core.Symmetric(10, 8), Borders: core.Edges{Bottom: 1},
+				}),
+				StyleFunc: tableRowStyleTokens(cx),
+				Children:  []core.Node{sourceCell, syncCell, ruleCell, actionCell},
+			})
+		}
+
+		return core.View{
+			TestID: "skills-sources-column",
+			Style:  ui.FillRest.Merge(core.Style{FlexBasis: core.Pt(0), Gap: 6}),
+			Children: []core.Node{
+				core.View{
+					TestID: "skills-sources-header",
+					Style:  core.Style{Padding: core.Edges{Top: 4, Right: 4, Bottom: 2, Left: 4}},
+					Children: []core.Node{core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
+								Children: []core.Node{shared.SectionTitle("技能来源 · " + itoa(len(visibleSources)) + " 项")},
+							},
+							core.View{
+								TestID:   "skills-sources-actions",
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink},
+								Children: p.sourcesActions(),
+							},
+						},
+					}},
+				},
+				core.Scroll{
+					TestID:   "skills-sources-scroll",
+					Style:    ui.FillRest,
+					Children: []core.Node{core.View{TestID: "skills-sources-table", Style: core.Style{MinWidth: core.Pt(0)}, Children: rows}},
+				},
+			},
+		}
+	})
+}
+
+func buildSourceRuleNodes(source domain.SkillSourceConfigView, c ui.Colors) []core.Node {
+	namePatterns := source.IncludeNamePatterns
+	pathPatterns := source.IncludePathPatterns
+	if len(namePatterns) == 0 && len(pathPatterns) == 0 {
+		return []core.Node{core.Text{Content: "匹配全部", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
+	}
+	children := make([]core.Node, 0, 2)
+	if len(namePatterns) > 0 {
+		chips := []core.Node{core.Text{Content: "名称", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
+		for _, pattern := range namePatterns {
+			chips = append(chips, boundedBadge(pattern))
+		}
+		children = append(children, shared.Toolbar(chips...))
+	}
+	if len(pathPatterns) > 0 {
+		chips := []core.Node{core.Text{Content: "路径", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
+		for _, pattern := range pathPatterns {
+			chips = append(chips, boundedBadge(pattern))
+		}
+		children = append(children, shared.Toolbar(chips...))
+	}
+	return children
 }

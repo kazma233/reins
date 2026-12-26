@@ -7,13 +7,9 @@ import (
 	"reins/internal/ui/shared"
 )
 
-// Shared styles for the repeated workspace page, card and dialog layouts.
-// Keeping them here makes spacing and truncation consistent across Skills and MCP.
+// Shared styles for the repeated workspace page and dialog layouts. Keeping
+// them here makes spacing and truncation consistent across Skills and MCP.
 var (
-	// columnFillStyle is one of the two independently scrolling list columns.
-	columnFillStyle = ui.FillRest.Merge(core.Style{FlexBasis: core.Pt(0), Gap: 6})
-	// twoColumnStyle lays the two list columns side by side, equal shares.
-	twoColumnStyle = ui.FillRest.Merge(core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignStretch})
 	// halfFillStyle gives a form field one share of a two-column row.
 	halfFillStyle = ui.FillRest.Merge(core.Style{FlexBasis: core.Pt(0)})
 	// wideFieldStyle gives a form field two shares of a two-column row.
@@ -24,6 +20,74 @@ var (
 	// squeezing the action buttons beside it.
 	truncatingCaptionStyle = ui.TypeCaption.Merge(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)})
 )
+
+// tableRowStyle is the shared grid template used by a table header and its
+// rows; reusing one column template keeps cells aligned across different rows.
+func tableRowStyle(columns string) core.Style {
+	return core.Style{
+		Display:             core.DisplayGrid,
+		GridTemplateColumns: core.GridTracks(columns),
+		AlignItems:          core.AlignCenter,
+		ColumnGap:           12,
+		MinWidth:            core.Pt(0),
+	}
+}
+
+func tableHeaderCell(cx *core.Scope, text string, style core.Style) core.Node {
+	return core.Text{
+		Content: text, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(style),
+		StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted),
+	}
+}
+
+// tableHeaderRow builds the caption row above a table: same grid tracks as
+// the data rows plus a hairline bottom border.
+func tableHeaderRow(cx *core.Scope, testID, columns string, labels []string, rightLast bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	cells := make([]core.Node, 0, len(labels))
+	for i, label := range labels {
+		style := core.Style{}
+		if rightLast && i == len(labels)-1 {
+			style = core.Style{TextAlign: core.TextAlignRight}
+		}
+		cells = append(cells, tableHeaderCell(cx, label, style))
+	}
+	return core.View{
+		TestID: testID,
+		Style:  tableRowStyle(columns).Merge(core.Style{Padding: core.Symmetric(6, 8), Borders: core.Edges{Bottom: 1}}),
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+		},
+		Children: cells,
+	}
+}
+
+// tableRowStyleTokens applies the shared row finish: padding, bottom hairline
+// and hover/pressed fills for the whole row.
+func tableRowStyleTokens(cx *core.Scope) func() core.Style {
+	colors := ui.ColorsOf(cx)
+	return func() core.Style {
+		return core.Style{
+			Hover:        &core.Style{Background: colors.Hover()},
+			Active:       &core.Style{Background: colors.Pressed()},
+			BorderColors: core.EdgeColors{Bottom: colors.Line()},
+		}
+	}
+}
+
+// emptyCell renders a muted placeholder in a table cell.
+func emptyCell(testID string) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.View{
+			TestID: testID,
+			Style:  core.Style{MinWidth: core.Pt(0)},
+			Children: []core.Node{core.Text{
+				Content: "—", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+			}},
+		}
+	})
+}
 
 // panelBody is the padded display area below a page's header.
 func panelBody(testID string, children ...core.Node) core.Node {
@@ -43,99 +107,6 @@ func loadingNote(testID, text string) core.Node {
 		TestID:   testID,
 		Style:    core.Style{Padding: core.Symmetric(6, 2)},
 		Children: []core.Node{shared.Muted(text)},
-	}
-}
-
-// itemList stacks independent small cards with spacing between them. The
-// padding leaves room for card shadows inside the scroll viewport.
-func itemList(children ...core.Node) core.Node {
-	if len(children) == 0 {
-		return core.Group(nil)
-	}
-	return core.View{
-		Style:    core.Style{Gap: 10, Padding: core.All(4), MinWidth: core.Pt(0)},
-		Children: children,
-	}
-}
-
-// columnSection builds one display column: a plain section heading on the
-// page background plus an independently scrolling list of item cards. It
-// intentionally uses no outer Panel card around the column.
-func columnSection(columnTestID, headerTestID, scrollTestID string, headerChildren []core.Node, cards []core.Node) core.Node {
-	return core.View{
-		TestID: columnTestID,
-		Style:  columnFillStyle,
-		Children: []core.Node{
-			core.View{
-				TestID:   headerTestID,
-				Style:    core.Style{Padding: core.Edges{Top: 4, Right: 4, Bottom: 2, Left: 4}},
-				Children: []core.Node{shared.Row(headerChildren...)},
-			},
-			core.Scroll{
-				TestID:   scrollTestID,
-				Style:    ui.FillRest,
-				Children: []core.Node{itemList(cards...)},
-			},
-		},
-	}
-}
-
-// itemCard wraps one list entry in its own compact card: a header row with
-// an optional trailing action and a detail block below a divider. The whole
-// card opens the editor with one hover/pressed highlight across header and
-// detail; the header stays a focusable button for keyboard and assistive
-// technology, and the action button remains an independent sibling so
-// pressing it never opens the editor.
-func itemCard(cx *core.Scope, cardTestID, editTestID, editLabel string, headerChildren, detailChildren []core.Node, action core.Node, running func() bool, onPress func()) core.Node {
-	isRunning := func() bool { return running != nil && running() }
-	press := func(core.PressEvent) {
-		if !isRunning() && onPress != nil {
-			onPress()
-		}
-	}
-	header := core.View{
-		TestID: editTestID, Role: core.RoleButton, Label: editLabel,
-		Disabled: isRunning, OnPress: press,
-		Style: core.Style{Gap: 4, Padding: core.Symmetric(6, 8), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: ui.RadiusInset},
-		StyleFunc: func() core.Style {
-			return core.Style{FocusVisible: ui.FocusRing(cx, -2), Disabled: ui.Dimmed()}
-		},
-		Children: []core.Node{shared.StackGap(4, headerChildren...)},
-	}
-	headerRow := []core.Node{header}
-	if action != nil {
-		headerRow = append(headerRow, core.View{
-			Style:    core.Style{Padding: core.Edges{Top: 6, Right: 2}, FlexShrink: core.NoShrink},
-			Children: []core.Node{action},
-		})
-	}
-	rows := []core.Node{startRow(4, headerRow...)}
-	if len(detailChildren) > 0 {
-		rows = append(rows,
-			core.View{Style: core.Style{Padding: core.Symmetric(2, 8)}, Children: []core.Node{shared.Divider()}},
-			core.View{
-				NoFocus: true, Role: core.RoleNone, Disabled: isRunning,
-				Style: core.Style{Gap: 4, Padding: core.Symmetric(6, 8), MinWidth: core.Pt(0)},
-				StyleFunc: func() core.Style {
-					return core.Style{Disabled: ui.Dimmed()}
-				},
-				Children: detailChildren,
-			},
-		)
-	}
-	return core.View{
-		TestID: cardTestID, NoFocus: true, Role: core.RoleNone,
-		Disabled: isRunning, OnPress: press,
-		Style: core.Style{Direction: core.Column, MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style {
-			colors := ui.ColorsOf(cx)
-			return shared.CardSurfaceStyle(cx).Merge(core.Style{
-				Direction: core.Column, Padding: core.All(4), MinWidth: core.Pt(0),
-				Hover:  &core.Style{Background: colors.Hover()},
-				Active: &core.Style{Background: colors.Pressed()},
-			})
-		},
-		Children: rows,
 	}
 }
 

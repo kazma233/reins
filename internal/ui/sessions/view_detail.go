@@ -1,8 +1,9 @@
 package sessions
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"reins/internal/session"
@@ -10,23 +11,41 @@ import (
 )
 
 func sessionDetailView(cx *core.Scope, st *State) core.Node {
-	backBar := core.View{
-		TestID: "sessions-detail-bar",
-		Style:  core.Style{Padding: core.Symmetric(10, 20)},
-		Children: []core.Node{
-			shared.ToolbarRow(
-				ui.Button{
-					Text:    "返回会话列表",
-					Label:   "返回会话列表",
-					Icon:    lucide.ArrowLeft,
-					Variant: ui.ButtonGhost,
-					Size:    ui.SizeSmall,
-					OnPress: st.backToList,
-					TestID:  "sessions-back",
-				},
-			),
-		},
+	titleFunc := func() string {
+		if ov := st.overview.Get(); ov != nil {
+			if strings.TrimSpace(ov.Summary.Title) != "" {
+				return ov.Summary.Title
+			}
+		}
+		return "会话详情"
 	}
+	idFunc := func() string {
+		if ov := st.overview.Get(); ov != nil {
+			return ov.Summary.SourceSessionID
+		}
+		return ""
+	}
+	header := shared.PageHeaderNodes(
+		shared.BackButton("返回会话列表", "sessions-back", st.backToList),
+		core.View{Tooltip: core.Text{ContentFunc: titleFunc, Style: ui.TypeCaption}, Children: []core.Node{core.Text{
+			TestID:             "session-detail-title",
+			Role:               core.RoleHeader,
+			AccessibilityLevel: func() int { return 1 },
+			ContentFunc:        titleFunc,
+			MaxLines:           1,
+			EllipsizeMode:      core.EllipsizeTail,
+			Style:              ui.TypeHeading,
+			StyleFunc:          ui.Colored(ui.ColorsOf(cx).Text),
+		}}},
+		core.View{Tooltip: core.Text{ContentFunc: idFunc, Style: ui.TypeCaption}, Children: []core.Node{core.Text{
+			TestID:        "session-detail-session-id",
+			ContentFunc:   idFunc,
+			MaxLines:      1,
+			EllipsizeMode: core.EllipsizeTail,
+			Style:         ui.TypeCode,
+			StyleFunc:     ui.Colored(ui.ColorsOf(cx).Muted),
+		}}},
+	)
 
 	detailRef := &core.Ref{}
 	scroll := core.Scroll{
@@ -64,7 +83,7 @@ func sessionDetailView(cx *core.Scope, st *State) core.Node {
 	return core.View{
 		TestID:   "sessions-detail-page",
 		Style:    ui.FillRest,
-		Children: []core.Node{backBar, scroll},
+		Children: []core.Node{header, scroll},
 	}
 }
 
@@ -171,46 +190,6 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 		}
 		return ov.Summary, true
 	}
-	titleFunc := func() string {
-		if s, ok := summaryOf(); ok {
-			return s.Title
-		}
-		return ""
-	}
-	idFunc := func() string {
-		if s, ok := summaryOf(); ok {
-			return s.SourceSessionID
-		}
-		return ""
-	}
-
-	titleText := core.Text{
-		TestID:             "session-detail-title",
-		Role:               core.RoleHeader,
-		AccessibilityLevel: func() int { return 2 },
-		ContentFunc:        titleFunc,
-		MaxLines:           3,
-		EllipsizeMode:      core.EllipsizeTail,
-		Style:              ui.TypeHeading,
-		StyleFunc:          ui.Colored(colors.Text),
-	}
-	titleView := core.View{
-		Tooltip:  core.Text{ContentFunc: titleFunc, Style: ui.TypeCaption},
-		Children: []core.Node{titleText},
-	}
-	idText := core.Text{
-		TestID:        "session-detail-session-id",
-		ContentFunc:   idFunc,
-		MaxLines:      1,
-		EllipsizeMode: core.EllipsizeTail,
-		Style:         ui.TypeCode,
-		StyleFunc:     ui.Colored(colors.Muted),
-	}
-	idView := core.View{
-		Tooltip:  core.Text{ContentFunc: idFunc, Style: ui.TypeCaption},
-		Children: []core.Node{idText},
-	}
-	headerBlock := shared.StackGap(4, titleView, idView)
 
 	valueStyle := shrink(ui.TypeBody)
 	field := func(label string, value func() string) core.Node {
@@ -353,11 +332,7 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 		},
 	})
 
-	return shared.SectionCard(shared.SectionCardProps{
-		Header:   []core.Node{headerBlock},
-		Children: []core.Node{grid, cwdRow, modelsRow, tokenRow, shared.Divider(), transcriptRow},
-		TestID:   "sessions-overview-card",
-	})
+	return shared.Card([]core.Node{grid, cwdRow, modelsRow, tokenRow, shared.Divider(), transcriptRow}, "sessions-overview-card")
 }
 
 func timelineSection(cx *core.Scope, st *State) core.Node {

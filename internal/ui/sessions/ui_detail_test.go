@@ -59,8 +59,8 @@ func TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields(t *testing.T) {
 		if got := app.Find("id:sessions-back").Props.Label; got != "返回会话列表" {
 			t.Fatalf("back label = %q", got)
 		}
-		if !containsText(app, "返回会话列表") || containsText(app, "←") {
-			t.Fatalf("back button must render one arrow icon plus plain text label: %v", app.Texts())
+		if containsText(app, "返回会话列表") || containsText(app, "←") {
+			t.Fatalf("back button must be icon-only with an accessible label: %v", app.Texts())
 		}
 		app.WaitFor("id:sessions-detail-loading", 2*time.Second)
 		if !containsText(app, "正在加载会话详情...") || !containsText(app, "已用时 0.0s") {
@@ -132,7 +132,7 @@ func TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields(t *testing.T) {
 		app.Press("id:session-card-codex:alpha")
 		app.WaitFor("id:sessions-detail-error", 2*time.Second)
 		waitForText(t, app, "加载会话详情失败。")
-		if app.Exists("id:session-detail-title") {
+		if app.Exists("id:sessions-overview-card") {
 			t.Fatal("detail error should replace detail body")
 		}
 		app.Press("id:sessions-detail-error-retry")

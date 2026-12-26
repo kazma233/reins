@@ -117,38 +117,50 @@ func documentProblemCards(vm *workspaceVM) core.Node {
 		}
 		children := make([]core.Node, 0, len(problems))
 		for _, problem := range problems {
-			children = append(children, configProblemCard(problem, "config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。", nil, func() bool { return vm.running.Get() }))
+			children = append(children, configProblemRow(problem, "config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。", nil, func() bool { return vm.running.Get() }))
 		}
-		return shared.StackGap(12, children...)
+		return core.View{Style: core.Style{Gap: 4, MinWidth: core.Pt(0)}, Children: children}
 	})
 }
 
-func configProblemCard(problem domain.ConfigProblem, hint string, onDelete func(), disabled func() bool) core.Node {
-	body := []core.Node{}
-	if hint != "" {
-		body = append(body, shared.Muted(hint))
-	}
-	body = append(body, core.Func(func(cx *core.Scope) core.Node {
-		return core.Text{Content: problem.Message, Style: ui.TypeBody, StyleFunc: ui.Colored(ui.ColorsOf(cx).Danger)}
-	}))
-	footer := []core.Node{}
-	if canDeleteConfigProblem(problem) && onDelete != nil {
-		disabledFn := disabled
-		if disabledFn == nil {
-			disabledFn = func() bool { return false }
+// configProblemRow renders a configuration problem inline above a table,
+// without a card surface. Named problems keep the existing delete entry.
+func configProblemRow(problem domain.ConfigProblem, hint string, onDelete func(), disabled func() bool) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		left := make([]core.Node, 0, 3)
+		if hint != "" {
+			left = append(left, shared.Muted(hint))
 		}
-		footer = append(footer, shared.Spacer(), ui.Button{
-			Text: "删除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
-			Label:    "删除问题条目：" + problem.ID,
-			Disabled: disabledFn,
-			OnPress:  onDelete,
-			TestID:   "config-problem-delete",
-		})
-	}
-	return shared.SectionCard(shared.SectionCardProps{
-		Title:    problem.ID,
-		Children: body,
-		Footer:   footer,
-		TestID:   "config-problem-card",
+		if problem.ID != "" {
+			left = append(left, core.Text{Content: problem.ID, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(colors.Text)})
+		}
+		left = append(left, core.Text{Content: problem.Message, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Danger)})
+		children := []core.Node{core.View{Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: left}}
+		if canDeleteConfigProblem(problem) && onDelete != nil {
+			disabledFn := disabled
+			if disabledFn == nil {
+				disabledFn = func() bool { return false }
+			}
+			children = append(children, ui.Button{
+				Text: "删除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
+				Label:    "删除问题条目：" + problem.ID,
+				Disabled: disabledFn,
+				OnPress:  onDelete,
+				TestID:   "config-problem-delete",
+			})
+		}
+		return core.View{
+			TestID: "config-problem-card",
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12,
+				Padding: core.Symmetric(10, 8), MinWidth: core.Pt(0),
+				Borders: core.Edges{Bottom: 1},
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			},
+			Children: children,
+		}
 	})
 }

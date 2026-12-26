@@ -21,6 +21,10 @@ type workspaceVM struct {
 	running  *core.Signal[bool]
 	loadErr  *core.Signal[string]
 
+	// 二级页开关保存在 VM 上而不是面板结构里，刷新重建面板时仍停留在当前页。
+	skillsSourcesOpen *core.Signal[bool]
+	mcpServersOpen    *core.Signal[bool]
+
 	stateGuard shared.Guard
 }
 
@@ -34,6 +38,9 @@ func newWorkspaceVM(cx *core.Scope, api API) *workspaceVM {
 		refresh:  core.NewSignal(cx, false),
 		running:  core.NewSignal(cx, false),
 		loadErr:  core.NewSignal(cx, ""),
+
+		skillsSourcesOpen: core.NewSignal(cx, false),
+		mcpServersOpen:    core.NewSignal(cx, false),
 	}
 	return vm
 }

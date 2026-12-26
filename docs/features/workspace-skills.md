@@ -24,46 +24,39 @@
 
 ## 2. Skills 顶层页主视图
 
-Skills 是模式栏顶层页（`skills-page`）：单一页头左侧标题「Skills」+ 说明，右侧页头动作区 `skills-panel-actions` 含搜索、新增按钮与刷新 `skills-refresh`；展示区 `skills-panel-body` 内为两列小卡片列表（`skills-columns`）。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
+Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径表）**与**技能来源子页（技能来源表）**两个视图，同一页面内切换。首页单一页头左侧标题「Skills」+ 说明，右侧页头动作区 `skills-panel-actions` 只保留「管理来源」（`skills-open-sources`）；首页展示区 `skills-panel-body` 只放技能路径表（`skills-paths-table`），表头动作区 `skills-paths-actions` 放新增技能路径与刷新 `skills-refresh`。「管理来源」进入技能来源子页（`skills-sources-page`，根仍在 `skills-page` 内），页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `skills-sources-back`，可访问名称/Tooltip「返回 Skills」+ 标题「技能来源」，页头不放动作按钮），技能来源表头上方动作区 `skills-sources-actions` 含来源搜索、新增来源、导出 JSON、刷新，展示区 `skills-sources-panel-body` 只放技能来源表（`skills-sources-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
 
-### 2.1 页头动作区（skills-panel-actions）
+### 2.1 页头动作区
 
-- 按来源搜索输入框：`placeholder="按来源搜索..."`，200ms 防抖；对可见来源按 `label` 与 `description`（trim 后小写、zh-CN locale）不区分大小写子串过滤；无匹配显示「当前没有匹配的来源。」。保留搜索词只在面板局部状态内（刷新重置）。
-- 「新增来源」主按钮（打开导入弹窗；runningAction 时禁用）。
-- 「新增技能路径」次按钮（打开创建技能路径弹窗；runningAction 禁用）。
-- 「导出 JSON」次按钮：disabled 当 runningAction 或没有可导出的 git 来源；导出的范围是**当前来源搜索过滤后可见的 git 来源**（旧代码如此；弹窗内文案「全部远端来源」与搜索过滤存在文案不一致，重写应按可见范围实现并保持按钮禁用语义，可修正说明文案）。
-- 展示区顶部：整页读取错误条（LoadError，retrying=runningAction，重试 `retryWorkspaceState`）、`runningAction` 时「正在检查状态...」loading 提示（面板与表格上方/覆盖语义）、文档级问题卡片（YAML 读不出来时 hint 提示直接改文件）。
+- 首页：页头只放 `管理来源`（次按钮，进入技能来源子页）；技能路径表头动作区（`skills-paths-actions`）放 `新增技能路径`（主按钮，打开创建技能路径弹窗，runningAction 禁用）与 `刷新`（`skills-refresh`）。
+- 技能来源子页（表头上方动作区，`skills-sources-actions`）：按来源搜索输入框（`placeholder="按来源搜索..."`，200ms 防抖；按 `label`/`description` 大小写不敏感过滤；无匹配显示「当前没有匹配的来源。」；搜索词在面板局部状态，刷新重置）、「新增来源」主按钮、「导出 JSON」次按钮（disabled 当 runningAction 或无可见 git 来源；导出范围是当前搜索过滤后可见的 git 来源）、刷新。
+- 展示区顶部：整页读取错误条（LoadError，retrying=runningAction，重试 `retryWorkspaceState`）、`runningAction` 时「正在检查状态...」loading 提示、文档级问题提示条（YAML 读不出来时 hint 提示直接改文件；不显示卡片表面）。
 
-### 2.2 展示区双列与小卡片
+### 2.2 两张全宽表格式列表
 
-展示区左右两列各自独立滚动；列标题直接放在页面背景上，**不再用外层 `Panel` 大卡片包住整列**；每个可管理条目与问题条目都是独立小卡片（`source-card-N` / `skill-path-card-N` / `config-problem-card`），卡片间以间距分隔：
+首页与来源子页各自只有一个独立滚动区（`skills-paths-scroll` / `skills-sources-scroll`），表头固定在滚动区上方，页内为单张全宽无卡片表格：共享 `GridTracks` 列模板、单行表头、行间 hairline、整行 hover/active 高亮与点击编辑。问题条目作为同表紧凑错误行排在数据行前；空态分别在表内显示「当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。」/「当前没有匹配的来源。」。
 
-- **技能来源列**（`skills-sources-column`，标题 `skills-sources-header`「技能来源 · N 项」，N=当前过滤后可见来源数）：先放 `skillSourceProblems`（技能来源类问题卡片），再放各来源小卡片（按后端创建顺序，不按本地/远端分组）；无来源且无问题：「当前没有匹配的来源。」。
-- **技能路径列**（`skills-paths-column`，标题 `skills-paths-header`「技能路径 · N 项」，N=全部配置技能路径数，不受来源搜索影响）：计数读取失败在列标题行显示「计数读取失败」提示（title 为错误详情，不阻塞列表）；先放 `skillPathProblems`，再放技能路径小卡片；空态「当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。」。
-- 未加载时（无 configDocument）两列不渲染具体卡片；加载中按顶层页 loading 状态。
+- **技能路径表**（`skills-paths-table`，标题 `skills-paths-header`「技能路径 · N 项」，N=全部配置技能路径数，不受来源搜索影响）：列 `名称 | 已装 | 外部 | 待清理 | 技能目录 | 操作`；计数读取失败在表头行显示「计数读取失败」提示（title 为错误详情，不阻塞列表）；先放 `skillPathProblems` 错误行，再按配置顺序放技能路径行。
+- **技能来源表**（`skills-sources-table`，标题 `skills-sources-header`「技能来源 · N 项」，N=当前过滤后可见来源数）：列 `来源 | 分支 / 上次拉取 | 匹配规则 | 操作`；先放 `skillSourceProblems` 错误行，再按后端创建顺序放来源行（不按本地/远端分组）；无来源且无问题显示「当前没有匹配的来源。」。
 
-### 2.3 来源卡片（独立小卡片）
+### 2.3 技能来源行
 
-- 卡片结构：独立卡面（`source-card-N`）；行头显示标题与「管理关联」业务动作（动作在行头右侧与标题同行）；分隔线下方为详情区（label 副标题、分支/上次拉取、匹配规则 chips 或「匹配全部」），横跨整行宽度；长标题最多 2 行尾省略 + 完整 Tooltip，label/路径单行尾省略 + Tooltip。
-- 显示：
-  - 标题 = `description` 非空 trim 则取描述，否则取 label（git label 为 repo 含分支显示？后端下发 label，如 repo；local label 为路径）；
-  - 描述存在时标题为描述、副标题（headerMeta）显示 label（指向的仓库/目录）；
-  - git 来源元信息：`分支：<ref ?? "main"> · 上次拉取：<formatTimestamp(lastFetchedAt)>`；`lastFetchedAt` 空/0 显示「尚未拉取」；
-  - include patterns：有 patterns 时按 name/path 两行显示 chips；都没有显示「匹配全部」；
-  - 动作按钮「管理关联」（`aria-label="管理关联：<标题>"`）：loading 或 `associatedPathCount === 0` 时禁用；为 0 且非 loading 时 tooltip 说明「这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。」；`associatedPathCount` 为 null（计数读取失败/未知）**不据此禁用**。
-- 整卡（含行头/详情区）或标题按钮（`aria-label="编辑来源：<标题>"`，disabled=loading）打开来源编辑弹窗；hover/active 高亮整卡表面，动作按钮独立按压且阻止冒泡不触发编辑；卡片只保留业务动作（无独立编辑/删除按钮）。
+- 行结构（`source-card-N` 为表格行 TestID）：整行可点击（标题按钮 `source-card-edit-N`，`aria-label="编辑来源：<标题>"`，disabled=runningAction）打开来源编辑弹窗；动作按钮「管理关联」独立不触发编辑；长标题单行尾省略 + 完整 Tooltip，label/路径单行尾省略 + Tooltip。
+- 列显示：
+  - 来源：标题 = `description` 非空 trim 则取描述，否则取 git repo / local label；描述存在时第二行显示机器值副标题（git 为 repo，local 为路径；git 去掉后端 label 里重复的 ` · 分支` 后缀，因为分支在「分支 / 上次拉取」列展示）。
+  - 分支 / 上次拉取：git 来源分两行显示 `分支：<ref ?? "main">` 与 `上次拉取：<formatTimestamp(lastFetchedAt)>`（`lastFetchedAt` 空/0 显示「尚未拉取」），每行单行截断 + Tooltip；local 显示「本地来源」。
+  - 匹配规则：有 patterns 时按 name/path 两组 chips；都没有显示「匹配全部」。
+  - 操作：「管理关联」（`aria-label="管理关联：<标题>"`）：loading 或 `associatedPathCount === 0` 时禁用；为 0 且非 loading 时 tooltip 说明「这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。」；`associatedPathCount` 为 null（计数读取失败/未知）**不据此禁用**。
 
-### 2.4 技能路径卡片（独立小卡片）
+### 2.4 技能路径行
 
-- 卡片结构：独立卡面（`skill-path-card-N`）；行头显示名称/已装/外部/待清理徽标与「管理技能」/「查看技能」业务动作（动作在行头右侧与标题同行）；分隔线下方为详情区（目录文本与别名落点说明），横跨整行宽度；运行中不可点/动作禁用。
-- 整卡（含行头/详情区）或标题按钮（`aria-label` 语义：编辑技能路径名称；正常路径且 overview 存在时附带「已装 N 个技能」提示）打开创建/编辑弹窗；hover/active 高亮整卡表面；runningAction 时不可点/标题按钮禁用；行头区动作按钮「管理技能」（别名路径显示「查看技能」），`disabled=runningAction`，不触发编辑。
-- 显示：
-  - 名称；正常路径下 overview 存在时，名称、已装数、外部数与待清理徽标在标题行同一行排列，已装技能数与外部/非受管数**只显示彩色纯数字**（不渲染「已装 N 个技能」「外部/非受管 N」字样）：已装数（`installedCount`）紧跟在名称后，`Success` 绿色、等宽 14/Semibold、tabular 数字，Tooltip 说明「已装 N 个技能：这个路径里由 Reins 写入的链接」，可访问名称保留「已装 N 个技能」；`externalCount > 0` 时紧挨已装数右侧同一行显示外部数，`Danger` 红色同款等宽数字，Tooltip 说明「外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接」，可访问名称「外部/非受管 N 个技能」；`externalCount === 0` 时不出现；
-  - 目录文本 `path.dir`，按 inspection `dirState` 着色（见 §3）并有 `dirStateDetail` tooltip（未读到 inspection 时 muted，detail 兜底「正在读取目录状态。」）；
-  - 别名路径显示落点 `place`（`dirLink.linkTarget`）与归属说明（目录是软链接，内容由链接另一端负责，归属于技能路径 `linkedPathId` 若有；在管理弹窗里只读提示）；
-  - 有 `pendingCleanupCount > 0` 显示「待清理 N」胶囊（正常路径且非别名），与名称/计数同在标题行。
-- 路径摘要：随 `GetWorkspaceState` 同一次扫描返回（不再有独立的 `getSkillPathOverview` 加载通道，见决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）；摘要扫描失败只显示「计数读取失败」（tooltip 带原因）不挡面板，写操作后的后台重读与页头「刷新」天然带出最新摘要。overview 按 path name 配对；别名路径 `dirLinkTarget` 有值时计数不显示（interface 归零），动作变「查看技能」。
-- 路径卡片与来源卡片共用「整卡点击编辑、hover/active 高亮整卡、删除在编辑弹窗、标题是无障碍按钮、动作按钮 stopPropagation」约定（见 shared-ui）。
+- 行结构（`skill-path-card-N` 为表格行 TestID）：整行或其标题按钮（`skill-path-card-edit-N`，`aria-label` 语义：编辑技能路径名称；正常路径且 overview 存在时附带「已装 N 个技能」提示）打开创建/编辑弹窗；runningAction 时不可点/标题按钮禁用；动作按钮「管理技能」（别名路径显示「查看技能」），`disabled=runningAction`，不触发编辑。
+- 列显示：
+  - 名称：路径名，单行尾省略 + Tooltip。
+  - 已装 / 外部 / 待清理：独立列；正常路径且 overview 存在时，已装数为 `Success` 绿色等宽 Semibold tabular 数字（Tooltip「已装 N 个技能：这个路径里由 Reins 写入的链接」，可访问名称保留「已装 N 个技能」）；`externalCount > 0` 显示 `Danger` 红色同款数字（Tooltip「外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接」，可访问名称「外部/非受管 N 个技能」），为 0、overview 缺失或别名路径时显示弱化 `—`；`pendingCleanupCount > 0` 显示「待清理 N」胶囊，否则 `—`。
+  - 技能目录：`path.dir` 等宽文本，按 inspection `dirState` 着色（见 §3）并有 `dirStateDetail` tooltip（未读到 inspection 时 muted，detail 兜底「正在读取目录状态。」）；别名路径在目录下方第二行显示落点 `place`（`dirLink.linkTarget`）与归属说明（归属于技能路径 `linkedPathId` 若有；在管理弹窗里只读提示）。
+- 路径摘要：随 `GetWorkspaceState` 同一次扫描返回（决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）；摘要扫描失败只显示「计数读取失败」（tooltip 带原因）不挡面板，写操作后的后台重读与页头「刷新」天然带出最新摘要。overview 按 path name 配对；别名路径 `dirLinkTarget` 有值时计数不显示，动作变「查看技能」。
+- 路径行与来源行共用「整行点击编辑、hover/active 高亮整行、删除在编辑弹窗、标题是无障碍按钮、动作按钮不触发编辑」约定（见 shared-ui / 2026-12-26 决策）。
 
 ### 2.5 技能路径目录七态（后端判定，UI 映射）
 
@@ -71,9 +64,9 @@ Skills 是模式栏顶层页（`skills-page`）：单一页头左侧标题「Ski
 
 ## 3. 配置问题条目（Skills 列）
 
-见 [workspace.md](workspace.md) §4；本列涉及 `skillSource` 与 `skillPath`：
+见 [workspace.md](workspace.md) §4；本域涉及 `skillSource`（技能来源子页）与 `skillPath`（Skills 首页）：
 
-- 问题卡片排在所属列最前；带名字的显示 id，删除按钮走对应类型现有删除确认；无名字只显示原因；`$zero` 文档问题在两列上方单独显示并带 hint。
+- 问题条目作为同表紧凑错误行排在所属表最前；带名字的显示 id，删除按钮走对应类型现有删除确认；无名字只显示原因；`$zero` 文档问题在页面顶部以错误提示条显示并带 hint（不成卡）。
 - 技能来源问题条目删除：只传 id + label（同名 id 即 label）+ `duplicate`（若还有可解析来源同 id，则 true）；来源编辑弹窗删除同样计算 `duplicate`（同 id 存在来源重复登记问题条目时传 true）；确认描述见 §5.2。
 - 技能路径问题条目删除：按 `pathId=name` 打开技能路径删除确认（只删登记；解析不了的路径也按该路径的普通删除确认，只提醒不卸载 skills，无清理预演）。
 
@@ -307,11 +300,11 @@ Skills 是模式栏顶层页（`skills-page`）：单一页头左侧标题「Ski
   - `configProblems.test.ts` 通用见 workspace BDD。
   - `syncAssociations.test.ts`（22 组 receipt 文案/成功/跳过/失败映射）→ Go 单测 + 关联 BDD。
   - `skillDirLink.test.ts`（5 组：七态映射/别名落点/inspection 索引/未知回退）→ Go 单测/UI 展示。
-- BDD：[bdd-workspace-skills.md](../context/bdd-workspace-skills.md) 场景 SKILLS-01…SKILLS-20（面板动作/搜索过滤/卡片编辑入口/目录状态/问题条目/导入三态/批量 JSON/导出复制/来源编辑与删除/路径创建编辑删除/项目 composer/预览防抖/管理技能默认勾选/全选与搜索/预演冲突确认与回执/移除确认/外部技能二次确认/来源管理关联双预演/取消拉取/降级仅可移除/三层移除与失效重演/别名只读等）。
+- BDD：[bdd-workspace-skills.md](../context/bdd-workspace-skills.md) 场景 SKILLS-01…SKILLS-20（首页/来源子页动作与搜索过滤/表格式行编辑入口/目录状态/问题条目/导入三态/批量 JSON/导出复制/来源编辑与删除/路径创建编辑删除/项目 composer/预览防抖/管理技能默认勾选/全选与搜索/预演冲突确认与回执/移除确认/外部技能二次确认/来源管理关联双预演/取消拉取/降级仅可移除/三层移除与失效重演/别名只读等）。
 - 域测试保留：`internal/workspace/*_test.go`（安装面、分发计划、路径 CRUD、问题条目、来源更新/移除预演、拉取取消、配置文档、技能路径内容等；具体测试名在矩阵登记）。
 
 ## 13. 重设计自由度与已知文案/旧行为问题
 
-- 可重构：双列布局/卡片样式、列表虚拟化、全选控件外观、折叠区形态（Accordion/Collapsible）、弹窗宽度/滚动分配、状态点/药丸样式、搜索框位置、图标；不要求复刻旧 CSS 或 `<details>`。
+- 可重构：首页/子页表格布局与样式、列表虚拟化、全选控件外观、折叠区形态（Accordion/Collapsible）、弹窗宽度/滚动分配、状态点/药丸样式、搜索框位置、图标；不要求复刻旧 CSS 或 `<details>`。
 - 必须保留：以上功能入口、字段、校验/错误语义、默认勾选/提交范围、预演-确认-执行-回执流程、三层移除与二次确认强度、拉取取消与降级、别名只读、问题条目可删规则、导出 JSON 形状与复制反馈、项目 composer 校验与加载触发时机。
 - 已知旧文案不一致/细节（重写时按功能语义实现，不误保留缺陷）：导出弹窗文案称“全部远端来源”实际导出当前搜索可见的 git 来源（见 §6，应以可见范围为准并统一文案）；`SkillSourceEditDialog` 顶部错误与预览区可能同时显示同一错误（可收敛到一处就地展示）；旧 `useSkillImport` 批量导入 `skillImportDialog.loading` 在部分分支未提前置 true（以忙碌语义/禁用为准补齐，不应造成重复提交）。

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -191,37 +192,78 @@ func headerRowNode(colors ui.Colors, title, meta string, tip func() string, acti
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: children}
 }
 
+// BackButton is the shared page-level return control: an icon-only ghost
+// button with a leading arrow, placed at the leading edge of a PageHeader.
+// The label stays as the accessible name and tooltip.
+func BackButton(label, testID string, onPress func()) core.Node {
+	return ui.IconButton{
+		Icon: lucide.ArrowLeft, Label: label,
+		Variant: ui.IconButtonGhost,
+		OnPress: onPress, TestID: testID,
+	}
+}
+
 // PageHeader is the plain system-style header at the top of a feature page:
 // title and optional meta on the left, page-level actions on the right. It
 // has no colored band, only a hairline separating it from the page body.
 func PageHeader(title, meta string, actions ...core.Node) core.Node {
+	return pageHeader(nil, title, meta, actions...)
+}
+
+// PageHeaderWithBack is PageHeader with the shared return control before the
+// title, for subpages inside a top-level feature.
+func PageHeaderWithBack(back core.Node, title, meta string, actions ...core.Node) core.Node {
+	return pageHeader(back, title, meta, actions...)
+}
+
+func pageHeader(back core.Node, title, meta string, actions ...core.Node) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		titleChildren := []core.Node{
-			core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeHeading, StyleFunc: ui.Colored(colors.Text)},
-		}
+		titleNode := core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeHeading, StyleFunc: ui.Colored(colors.Text)}
+		var metaNode core.Node
 		if meta != "" {
-			titleChildren = append(titleChildren, core.Text{Content: meta, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
+			metaNode = core.Text{Content: meta, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
 		}
-		children := []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: titleChildren},
-		}
-		if len(actions) > 0 {
-			children = append(children, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, JustifyContent: core.JustifyEnd, Gap: 8}, Children: actions})
-		}
-		return core.View{
-			TestID: "page-header",
-			Style: core.Style{
-				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.NoShrink,
-				Padding: core.Edges{Top: pageHeaderTop, Right: pageGutter, Bottom: pageHeaderBottom, Left: pageGutter},
-				Borders: core.Edges{Bottom: 1},
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Background(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			},
-			Children: children,
-		}
+		return renderPageHeader(colors, back, titleNode, metaNode, actions)
 	})
+}
+
+// PageHeaderNodes is PageHeader with caller-built title and meta nodes, so a
+// page can attach reactive content and accessibility metadata to them.
+func PageHeaderNodes(back core.Node, title core.Node, meta core.Node, actions ...core.Node) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		return renderPageHeader(ui.ColorsOf(cx), back, title, meta, actions)
+	})
+}
+
+func renderPageHeader(colors ui.Colors, back core.Node, titleNode, metaNode core.Node, actions []core.Node) core.Node {
+	titleChildren := make([]core.Node, 0, 2)
+	if titleNode != nil {
+		titleChildren = append(titleChildren, titleNode)
+	}
+	if metaNode != nil {
+		titleChildren = append(titleChildren, metaNode)
+	}
+	children := make([]core.Node, 0, 3)
+	if back != nil {
+		children = append(children, back)
+	}
+	children = append(children, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: titleChildren})
+	if len(actions) > 0 {
+		children = append(children, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, JustifyContent: core.JustifyEnd, Gap: 8}, Children: actions})
+	}
+	return core.View{
+		TestID: "page-header",
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.NoShrink,
+			Padding: core.Edges{Top: pageHeaderTop, Right: pageGutter, Bottom: pageHeaderBottom, Left: pageGutter},
+			Borders: core.Edges{Bottom: 1},
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Background(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+		},
+		Children: children,
+	}
 }
 
 // PageBody is the standard vertical page body below PageHeader: one scroll

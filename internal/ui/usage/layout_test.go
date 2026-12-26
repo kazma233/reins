@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -63,4 +64,86 @@ func TestUSAGE11LayoutFitsMainPane(t *testing.T) {
 	app.Focus("id:usage-chart")
 	app.WaitFor("id:usage-chart-tooltip", 2*time.Second)
 	assertTooltipInside(t, app)
+}
+
+func TestUSAGE11AgentLegendIsCompactAndWrapsAsUnits(t *testing.T) {
+	sources := []session.SourceApp{
+		session.SourceCodex, session.SourceClaudeCode, session.SourceOpenCode,
+		session.SourcePi, session.SourceGrokBuild, session.SourceZcode, session.SourceDsh,
+	}
+	stats := session.UsageStats{}
+	for i, source := range sources {
+		stats.Sources = append(stats.Sources, session.UsageSourceStats{
+			SourceApp: source,
+			Days: []session.UsageDayPoint{
+				{Day: "2026-09-07", Usage: usageOf(uint64(100*(i+1)), 0, 0, 0)},
+			},
+		})
+	}
+	api := &fakeUsageAPI{}
+	api.SetHandler(func(int) (session.UsageStats, error) { return stats, nil })
+	prefs := NewPrefs()
+	prefs.WindowDays = 7
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return NewViewWithAPI(cx, api, prefs)
+	}, testEnvs()...)
+	app.WaitFor("id:usage-chart-legend", 2*time.Second)
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:usage-chart-legend-item-codex") })
+
+	assertLegendUnits := func(width float64, expectWrap bool) {
+		t.Helper()
+		legend := app.Find("id:usage-chart-legend").WindowFrame()
+		rows := map[int]int{}
+		for _, source := range sources {
+			item := app.Find("id:usage-chart-legend-item-" + string(source))
+			if item == nil {
+				t.Fatalf("legend item for %s missing", source)
+			}
+			if len(item.Children) != 3 {
+				t.Fatalf("legend item %s should keep dot, name and value together: children=%d", source, len(item.Children))
+			}
+			frame := item.WindowFrame()
+			if frame.Origin.X < legend.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > legend.Origin.X+legend.Size.Width+0.5 {
+				t.Fatalf("legend item %s overflows legend: item=%+v legend=%+v", source, frame, legend)
+			}
+			nameFrame := item.Children[1].WindowFrame()
+			valueFrame := item.Children[2].WindowFrame()
+			if centerDiff(nameFrame, valueFrame) > 0.5 {
+				t.Fatalf("legend item %s name/value must share a line: name=%+v value=%+v", source, nameFrame, valueFrame)
+			}
+			if valueFrame.Origin.X < nameFrame.Origin.X+nameFrame.Size.Width-0.5 {
+				t.Fatalf("legend item %s value overlaps name: name=%+v value=%+v", source, nameFrame, valueFrame)
+			}
+			rows[int(math.Round(float64(frame.Origin.Y)))]++
+		}
+		if expectWrap {
+			if len(rows) < 2 {
+				t.Fatalf("legend should wrap at width %.0f: rows=%v", width, rows)
+			}
+		} else if len(rows) != 1 {
+			t.Fatalf("legend should stay on one line at width %.0f: rows=%v", width, rows)
+		}
+		// 同一行的条目应彼此紧凑相邻，而不是均匀撑满整行。
+		first := app.Find("id:usage-chart-legend-item-" + string(sources[0])).WindowFrame()
+		second := app.Find("id:usage-chart-legend-item-" + string(sources[1])).WindowFrame()
+		if rst := app.Find("id:usage-chart-legend"); rst != nil {
+			if second.Origin.Y == first.Origin.Y && second.Origin.X-(first.Origin.X+first.Size.Width) > 24 {
+				t.Fatalf("legend items should be compact, gap=%v", second.Origin.X-(first.Origin.X+first.Size.Width))
+			}
+		}
+	}
+
+	assertLegendUnits(1200, false)
+	app.Resize(520, 800)
+	app.Settle()
+	assertLegendUnits(520, true)
+}
+
+func centerDiff(a, b core.Bounds) float64 {
+	ay := a.Origin.Y + a.Size.Height/2
+	by := b.Origin.Y + b.Size.Height/2
+	if ay > by {
+		return float64(ay - by)
+	}
+	return float64(by - ay)
 }

@@ -93,6 +93,21 @@ func TestPROV01ProviderTableRowsAlignColumns(t *testing.T) {
 	app.WaitFor("id:provider-card-aaa-short", 2*time.Second)
 	app.WaitFor("id:provider-card-bbb-long", 2*time.Second)
 
+	pageHeader := app.Find("id:page-header").WindowFrame()
+	toolsEntry := app.Find("id:providers-open-tools").WindowFrame()
+	addButton := app.Find("id:providers-add").WindowFrame()
+	sectionHeader := app.Find("id:providers-section-header").WindowFrame()
+	if toolsEntry.Origin.X < pageHeader.Origin.X || toolsEntry.Origin.X+toolsEntry.Size.Width > pageHeader.Origin.X+pageHeader.Size.Width {
+		t.Fatalf("tools config entry must live in the page header: entry=%+v header=%+v", toolsEntry, pageHeader)
+	}
+	if addButton.Origin.X >= pageHeader.Origin.X && addButton.Origin.X+addButton.Size.Width <= pageHeader.Origin.X+pageHeader.Size.Width &&
+		addButton.Origin.Y >= pageHeader.Origin.Y && addButton.Origin.Y+addButton.Size.Height <= pageHeader.Origin.Y+pageHeader.Size.Height {
+		t.Fatalf("add provider belongs above the list, not in the page header: add=%+v header=%+v", addButton, pageHeader)
+	}
+	if addButton.Origin.Y < sectionHeader.Origin.Y-0.5 || addButton.Origin.Y+addButton.Size.Height > sectionHeader.Origin.Y+sectionHeader.Size.Height+0.5 {
+		t.Fatalf("add provider must sit in the list section header: add=%+v section=%+v", addButton, sectionHeader)
+	}
+
 	header := app.Find("id:providers-table-header").WindowFrame()
 	shortRow := app.Find("id:provider-card-aaa-short").WindowFrame()
 	longRow := app.Find("id:provider-card-bbb-long").WindowFrame()

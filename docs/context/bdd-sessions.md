@@ -64,7 +64,7 @@
 
 **Given** 从列表点击一个会话；`GetSessionOverview` fake 可延迟/失败/成功；详情时间线数据 fake。  
 **When** 点击会话进入详情视图。  
-**Then** 立即切到详情页，常驻顶部返回栏：单箭头图标 + 文本「返回会话列表」（可访问名称「返回会话列表」，文本不包含 `←`）；先写占位 overview（summary + sourcePaths[transcriptPath]、counts null、agents []）并 loadingDetail=true（有 summary 时以占位渲染 + 加载覆盖层「正在加载会话详情...」）；overview 返回后渲染正式字段并触发时间线全量加载；期间列表→详情切换前抓拍列表滚动位置；返回列表仅切回 list 不清选中，列表原行保持选中；再次点同一会话不重调 overview；点击返回按钮回到列表恢复列表滚动位置。  
+**Then** 立即切到详情页，使用统一 `PageHeaderWithBack`：左侧仅图标返回按钮 `sessions-back`（ArrowLeft，无可见文字，可访问名称/Tooltip「返回会话列表」），紧随会话标题 `session-detail-title` 与会话 ID `session-detail-session-id`；不存在独立返回栏 `sessions-detail-bar`；先写占位 overview（summary + sourcePaths[transcriptPath]、counts null、agents []）并 loadingDetail=true（有 summary 时以占位渲染 + 加载覆盖层「正在加载会话详情...」）；overview 返回后渲染正式字段并触发时间线全量加载；期间列表→详情切换前抓拍列表滚动位置；返回列表仅切回 list 不清选中，列表原行保持选中；再次点同一会话不重调 overview；点击返回按钮回到列表恢复列表滚动位置。  
 **When** detail 加载失败。  
 **Then** 以 AppLoadError（fallback「加载会话详情失败。」，retrying=loadingDetail）整块替换详情；点击重试重新 invalidate 并加载；成功后错误消失、overview 变化清 filter、关闭子代理弹窗、reset 并拉取消息/事件时间线。  
 **When** 没有选中任何会话。  
@@ -75,7 +75,7 @@
 
 **Given** overview 字段齐全/部分为空（gitBranch/cwd/时间/models/token/agents）。  
 **When** 渲染详情概览。  
-**Then** 标题 + 完整 tooltip；session ID 等宽单行可 tooltip；概览卡 `SectionCard` header 色带放标题/ID、body 直接放字段网格/工作目录/模型/Token + `Divider` + 转录文件路径，body 内没有第二层带圆角与填底的卡片/Inset（无卡片套卡片；`sessions-overview-card` 仅自身具备 Card 表面）；来源产品名；分支/工作目录空显示「未知」；时间 null/0 显示「未知」否则本地格式化；模型仅非空数组显示、`provider/model` 或 model 用「、」连接；tokenUsage 存在才显示命中率 + 输入/输出/缓存读/缓存写缩写与精确 zh-CN 千分位；transcriptPath 等宽单行尾省略且 Tooltip 展示完整路径；`sourcePaths`/`messageCount`/`eventCount` 不渲染但返回数据不报错；非 root agents 显示顶部 agent tabs（Pi 单 agent 时无 tab 组）。
+**Then** 标题在统一页头（`PageHeaderWithBack`）中显示完整 tooltip（单行截断）；session ID 等宽单行在页头 meta 中可 tooltip；概览卡 `sessions-overview-card` 为普通 Card（无重复标题/ID header 色带），body 直接放字段网格/工作目录/模型/Token + `Divider` + 转录文件路径，body 内没有第二层带圆角与填底的卡片/Inset（无卡片套卡片）；来源产品名；分支/工作目录空显示「未知」；时间 null/0 显示「未知」否则本地格式化；模型仅非空数组显示、`provider/model` 或 model 用「、」连接；tokenUsage 存在才显示命中率 + 输入/输出/缓存读/缓存写缩写与精确 zh-CN 千分位；transcriptPath 等宽单行尾省略且 Tooltip 展示完整路径；`sourcePaths`/`messageCount`/`eventCount` 不渲染但返回数据不报错；非 root agents 显示顶部 agent tabs（Pi 单 agent 时无 tab 组）。
 
 ## SESS-09 时间线 Tab、过滤防抖、计数标签与空态
 

@@ -26,7 +26,7 @@
 
 ## 2. 工作区外壳与状态保持（列表↔详情 / 切模式）
 
-- 历史会话页有两个整屏视图：**列表页**（`view="list"`）与**详情页**（`view="detail"`），不是左右分栏。列表页点会话进入详情；详情页常驻顶部返回栏：左侧单箭头图标 + 文本「返回会话列表」（可访问名称「返回会话列表」，不在文字里重复 `←`，只切回 list，不清选中）；列表返回后原行保持选中高亮；再次点同一会话时 `selectedKey` 不变、不重拉 overview（复用已存在 overview）。
+- 历史会话页有两个整屏视图：**列表页**（`view="list"`）与**详情页**（`view="detail"`），不是左右分栏。列表页点会话进入详情；详情页使用统一 `PageHeaderWithBack`：左侧 `shared.BackButton`（仅 ArrowLeft 图标、无可见文字，可访问名称与 Tooltip 为「返回会话列表」，只切回 list，不清选中），紧随标题与会话 ID；不再有独立返回栏或重复的概览卡片标题带；列表返回后原行保持选中高亮；再次点同一会话时 `selectedKey` 不变、不重拉 overview（复用已存在 overview）。
 - 状态所有权（旧 **只有 SessionWorkspace 被 KeepAlive**）：跨顶层模式切走再回来保留：来源选择、搜索词、防抖后 query、倒序、已加载分页/列表数据、总数、当前 list/detail 视图、选中会话、overview、各错误/加载态、列表与详情滚动位置；返回时不重新 `onMounted` 来源探测/首屏请求。其他顶层模式不保留（见 app-shell）。重写需在 root scope 持有这些状态/控制器（NSGo）。
 - 滚动保持：离开 sessions 模式前（DOM 还在文档时）抓拍列表（key `sessions-list`）与详情（key `sessions-detail`）滚动位置；列表 `restoreOnMount=true`（从详情返回列表是重建，需要挂载回放），详情不开启（避免上一条会话滚动位置串到新会话）；列表→详情切换前也要抓拍列表 scrollTop（列表 DOM 即将销毁）；只恢复 `offset > 0`；不依赖 scroll 事件（程序化滚动可能不派发）。旧缺陷：`changeAppMode` 对所有非 sessions 目标都调用 capture（非 sessions 间切换也会碰已失活 DOM 可能写 0），重写只在**实际离开 sessions** 时抓拍（或正确隔离失活状态）。
 - 离开 sessions / 卸载时列表请求 key 置 null（unmounted），阻止在途响应写回组件/store；KeepAlive 失活不算卸载。
@@ -69,7 +69,7 @@
 - 详情 watch `[detailReloadToken, selectedSessionKey, selectedSource, selectedSummary.sourceSessionId]`：每次先 `detailLoad.invalidate()`（作废旧请求、清 error/loading）；summary 不存在/不可加载 → 清 overview、loading false；否则 `detailLoad.run({fetch: async()=>{ setOverview(placeholderOverview(summary)); return GetSessionOverview(summary.sourceApp, summary.sourceSessionId)}, apply:setOverview, failureText:"加载会话详情失败。", isCurrent: ()=>!cancelled})`；`onCleanup` 置 cancelled=true；loading 桥接 store。overview 变化后时间线 watch 重置并加载。
 - 状态：`!overview && loading` → 详情骨架 3 块（概览块含 summary 网格占位、时间线块、消息块）；`!overview && !loading` →「请选择一个会话以查看其转录内容和元数据。」；有 overview 且 loading → 仍渲染完整详情（旧 aria-busy + 底部「正在加载会话详情...」覆盖层）；view 有 detailError → 工作区整块 AppLoadError 带重试。
 - 概览字段：
-  - 标题 h2（tooltip 完整标题，旧 3 行省略）+ session ID 等宽单行（tooltip）；卡片为 `SectionCard`（header 色带放标题/ID，body 直接排字段网格/工作目录/模型/Token、`Divider` 与转录文件路径，不再在 body 内包一层带圆角填底的 Inset/卡片，避免卡片套卡片）；
+  - 页头统一 `PageHeaderWithBack`：返回按钮 `sessions-back` + 会话标题 `session-detail-title`（RoleHeader 一级，单行截断 + tooltip 完整标题；未加载时占位「会话详情」）+ 会话 ID `session-detail-session-id`（等宽单行 + tooltip）；概览卡为普通 `shared.Card`（`sessions-overview-card`），无 header 色带，body 直接排字段网格/工作目录/模型/Token、`Divider` 与转录文件路径，不再在 body 内包一层带圆角填底的 Inset/卡片，避免卡片套卡片；
   - 来源（产品名）；分支（空/未知→「未知」）；创建/更新时间（formatTimestamp 未知）；工作目录（未知）；模型列表仅非空才显示，`provider/model` 或 model 以 `、` 连接；
   - Token 消耗仅在 tokenUsage 存在时显示：命中率 + 输入/输出/缓存读/缓存写（缩写 + 精确 zh-CN 千分位）；
   - 转录文件路径（等宽单行尾省略，悬停/聚焦 Tooltip 展示完整路径）；
@@ -192,7 +192,7 @@
 
 - **状态保持/滚动**：只有 sessions 跨模式保留；抓拍时机必须在 DOM 还在时；列表 restoreOnMount、详情不 restore；列表→详情先抓拍；同会话重复点击不重拉；筛选/排序同来源不清选中详情；刷新重取 detail 若刷新结果切换 selectedSource 则不提交 page 并切来源。
 - **请求流**：`fetchPage` 必须 `refresh:false`；默认来源 `all`；探测失败仍尝试列表加载；来源加载/切换禁用条件；刷新 takeover begin/commit/settle；刷新 stale 时 finally 仍复位 refreshing 但不清 loading（已由新请求接管）；`nextOffset`/`totalCount` 兜底；append 去重覆盖不挪位；resultKey/滚动回顶只随 replace；`unmount` 后请求丢弃。
-- **列表细节**：loading 文案用即时 query.trim；空态文案区分筛选；骨架仅在无数据时；无限滚动 240 阈值、8 个 autoFillDeps、错误阻断自动补拉、手动重试清错；页脚四状态与文案；卡片 meta 顺序/模型角标/archived/compressed 说明/token 格式化/选中态；搜索 200ms 防抖；sort 图标按钮 aria-label/title 随状态；刷新按钮禁用不改文案；列表页头/详情返回栏常驻。
+- **列表细节**：loading 文案用即时 query.trim；空态文案区分筛选；骨架仅在无数据时；无限滚动 240 阈值、8 个 autoFillDeps、错误阻断自动补拉、手动重试清错；页脚四状态与文案；卡片 meta 顺序/模型角标/archived/compressed 说明/token 格式化/选中态；搜索 200ms 防抖；sort 图标按钮 aria-label/title 随状态；刷新按钮禁用不改文案；详情页使用统一页头返回按钮（无独立返回栏）。
 - **详情**：overview 占位/骨架/错误覆盖层；字段展示与缺省「未知」；隐藏 wire 字段；token 精确值/命中率；agent tabs 非 root/消歧/空隐藏/点击只开弹窗；过滤输入跨 tab 共享但立即按 tab 过滤；消息 300ms 防抖；过滤时不分组；计数标签按未分组单元；错误与空态不互相隐藏；空/加载/骨架状态。
 - **时间线分组**（最高遗漏风险，逐条见 §4.3）：三种 tool call/result kind；跨消息配对只向前；孤儿结果独立行；status no-result/ok/error 判定与 detail 分隔符；8 条 toolVerb 顺序；参数摘要 9 字段顺序 + JSON parse 一层 + 首行 80 截断；callInput/detail 读取顺序；Pi `subagent_run` 独占整消息、每 run 独立入口/key、失败判定、title 60 截断；抑制对应 tool 调用行；family marker 预扫/buckets/subagent-group 位置/key；子会话按 session 桶不与根交错；文本只认 conversation kind、合并连续文本、thinking 空丢弃、image 空入折叠、message_error 空入折叠；通用折叠标签映射与 system_prompt 摘要首行裁掉规则；过程组连续 ≥2 才包组、单条裸行、边界类型、key、摘要类别/顺序/只列出现类别；搜索文本 key 可搜、collapsed 不搜 label、image 不搜 payload、subagent 搜嵌套最后消息、不搜 usage/model 等；旧“只看对话”开关/消息级模型标注/单条过程包组已过时，不要复活。
 - **渲染**：Markdown 仅三 kind、GFM/breaks、原始 HTML 转义、非 Markdown pre；thinking 展开走 Markdown，其他折叠走 pre（优先 bodyText）；过程行默认收起；错误行 aria-expanded；图片 data:image 大小写敏感内联/外链不发请求仅引用行+展开 payload（展开时序列化）、caption；SubagentFlow 不支持子代理/分组/过程组；Pi 弹窗字段/chips（truthy 才显示、cacheWrite 不展示）/errorMessage+stderr 两处/嵌套空态；family 弹窗 title/loading/error/meta/empty、按需后端取全量、latest-wins/close invalidate/overview 变化关弹窗；raw 事件 lifecycle 四 kind/agent chip 条件/kind 危险正则/payload 空不渲染；messageCount/sourcePaths 等不渲染但契约保留。

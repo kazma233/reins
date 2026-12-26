@@ -34,6 +34,7 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 		return &domain.SkillDiscoveryResultView{DiscoveryID: "d-local", Repo: path, Ref: nil, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Skills: []domain.DiscoveredSkill{}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
 	}
 	app := startSkillsView(t, api)
+	openSkillSources(t, app)
 	waitExists(t, app, "id:source-card-edit-0")
 
 	// 清空 git ref 保存：显式回写空指针，后端据此清掉分支覆盖。
@@ -96,6 +97,7 @@ func TestSKILLS16RemoveAllExcludesSkippedRows(t *testing.T) {
 		return &domain.SourceSyncResult{Removed: []domain.SkillSyncItem{}}, nil
 	}
 	app := startSkillsView(t, api)
+	openSkillSources(t, app)
 	waitExists(t, app, "id:source-manage-0")
 	app.Press("id:source-manage-0")
 	waitExists(t, app, "id:source-associated-dialog")

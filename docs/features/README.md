@@ -17,7 +17,7 @@
 | [shared-ui.md](shared-ui.md) | 共享控件、弹窗/确认/提示/下拉/多选/列表行为、反馈就地化、格式化、错误、通用约束 | [bdd-shared-ui](../context/bdd-shared-ui.md) |
 | [sessions.md](sessions.md) | 历史会话：来源探测/切换、分页/搜索/排序/刷新、详情时间线/事件/子代理/图片/Markdown、缓存清理 | [bdd-sessions](../context/bdd-sessions.md) |
 | [usage.md](usage.md) | 会话统计：时间窗、来源/模型筛选、指标、趋势图交互、图例/空态/错误 | [bdd-usage](../context/bdd-usage.md) |
-| [workspace.md](workspace.md) | Skills 与 MCP 顶层页公共约束：动作区/展示区、条目小卡片、配置文档与问题条目、刷新、共用加载/动作编排 | [bdd-workspace](../context/bdd-workspace.md) |
+| [workspace.md](workspace.md) | Skills 与 MCP 顶层页公共约束：首页/来源子页导航、表格式列表、配置文档与问题条目、刷新、共用加载/动作编排 | [bdd-workspace](../context/bdd-workspace.md) |
 | [workspace-skills.md](workspace-skills.md) | Skills 顶层页：技能路径/来源 CRUD、发现/导入、路径内容管理、来源关联更新/移除、外部技能、预演/回执 | [bdd-workspace-skills](../context/bdd-workspace-skills.md) |
 | [workspace-mcp.md](workspace-mcp.md) | MCP 顶层页：MCP 登记与路径 CRUD、表单校验/清理预演、矩阵同步、逐格结果 | [bdd-workspace-mcp](../context/bdd-workspace-mcp.md) |
 | [providers.md](providers.md) | 模型配置：提供商 CRUD、密钥、模型目录/拉取/models.dev、思考等级、应用/同步、diff 预览、工具配置抽屉、外部条目 | [bdd-providers](../context/bdd-providers.md) |

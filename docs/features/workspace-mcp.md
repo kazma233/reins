@@ -64,18 +64,20 @@
 
 ## 2. MCP 顶层页主视图
 
-MCP 是模式栏顶层页（`mcp-page`）：单一页头左侧标题「MCP」+ 说明，右侧页头动作区 `mcp-panel-actions` 含同步/新增按钮与刷新 `mcp-refresh`；展示区 `mcp-panel-body` 内为两列小卡片列表（`mcp-columns`）。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
+MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**与**MCP 服务子页（MCP 服务表）**两个视图，同一页面内切换。首页单一页头左侧标题「MCP」+ 说明，右侧页头动作区 `mcp-panel-actions` 只保留「管理 MCP 服务」（`mcp-open-servers`）；首页展示区 `mcp-panel-body` 只放 MCP 路径表（`mcp-paths-table`），表头动作区 `mcp-paths-actions` 放同步、新增 MCP 路径与刷新 `mcp-refresh`。「管理 MCP 服务」进入 MCP 服务子页，页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `mcp-servers-back`，可访问名称/Tooltip「返回 MCP」+ 标题「MCP 服务」，页头不放动作按钮），MCP 服务表头上方动作区 `mcp-servers-actions` 含「新增 MCP 服务」与刷新，展示区 `mcp-servers-panel-body` 只放 MCP 服务表（`mcp-servers-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
 
-- 页头动作区：**同步**（primary）、**新增 MCP 服务**（secondary）、**新增 MCP 路径**（secondary），均 `disabled=runningAction`；刷新 `mcp-refresh` 同在本页页头动作区内。
-- 展示区两列独立滚动；列标题直接放在页面背景上，**不再用外层 `Panel` 大卡片包住整列**；每个条目与问题条目都是独立小卡片（`mcp-card-N` / `mcp-path-card-N` / `config-problem-card`），卡片间以间距分隔：
-  - 左列「MCP 服务 · N 项」（N=解析形态 `config.mcps` 数量，问题条目不计数）：先渲染 `mcpProblems` 问题卡片，再渲染 `McpCard` 小卡片；无问题且无服务时「当前还没有 MCP 服务。」。
-  - 右列「MCP 路径 · N 项」（N=`config.mcpPaths` 数量）：先渲染 `mcpPathProblems`，再渲染 MCP 路径小卡片；空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」。
-  - 两列之前渲染文档级问题 `documentProblems`（kind `$zero`），hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。`，无删除按钮。
+- 页头动作区：首页页头只保留**管理 MCP 服务**（secondary，进入服务子页）；MCP 路径表头动作区 `mcp-paths-actions` 为**同步**（primary）、**新增 MCP 路径**（secondary）、刷新 `mcp-refresh`，均按 runningAction 禁用；服务子页页头只放返回按钮与标题，MCP 服务表头上方动作区 `mcp-servers-actions` 放**新增 MCP 服务**（primary）与刷新 `mcp-refresh`（与首页不同时渲染）。
+- 首页与子页各自一个独立滚动区（`mcp-paths-scroll` / `mcp-servers-scroll`），表头固定在滚动区上方，展示区为单张全宽无卡片表格（共享 `GridTracks` 列模板、单行表头、行间 hairline、整行 hover/active 与点击编辑）：
+  - **MCP 路径表**（`mcp-paths-table`，标题 `mcp-paths-header`「MCP 路径 · N 项」，N=`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀`；先渲染 `mcpPathProblems` 作为同表错误行，再渲染 MCP 路径行；空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」。
+  - **MCP 服务表**（`mcp-servers-table`，标题 `mcp-servers-header`「MCP 服务 · N 项」，N=解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要 | MCP 路径`；先渲染 `mcpProblems` 错误行，再渲染 MCP 服务行；空态「当前还没有 MCP 服务。」。
+  - 两页视图上方渲染文档级问题提示条（kind `$zero`，hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。`，无删除，不成卡）。
   - 整页读取错误 `AppLoadError`（retrying=runningAction，重试 `retryWorkspaceState`）；`runningAction` 时显示「正在检查状态...」。
-- **MCP 服务卡片（McpCard，独立小卡片）**：
-  - 整卡（头部与详情区）均可点击（标题按钮 `aria-label="编辑 MCP 服务：{name}"`，`disabled=loading`）打开编辑弹窗，hover/active 高亮整卡表面；runningAction 时不可点；卡片上无编辑/删除按钮。
-  - 显示：行头为名称，有 `createdAt` 显示「新增于 {formatTimestamp(createdAt)}」；分隔线下方详情区显示摘要（stdio 为 `[command, ...args].filter(Boolean).join(" ").trim()` 空则 `stdio`，远程为 `url` 空则 `sse`（SSE）/ `http`（其他））、有 `homepage` 时 `主页 {homepage}`、「MCP 路径」状态区遍历巡检 `paths`，每个显示不可点击 pill `{pathId}`，title=`detail`，样式 present 高亮 / missing 中性 / error 置灰错误；无 paths 时不显示 pill。
-- **MCP 路径卡片**（独立小卡片）：整卡（头部与详情区）均可点击（`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）打开编辑弹窗，hover/active 高亮整卡表面；行头显示名称；分隔线下方显示 `配置 {configPath}`；仅 `configPrefix` 非空时显示 `前缀 {configPrefix}`；不显示 configType/格式说明；无删除按钮。
+- **MCP 服务行**：
+  - 整行（`mcp-card-N`）或标题按钮（`mcp-card-edit-{name}`，`aria-label="编辑 MCP 服务：{name}"`，`disabled=runningAction`）点击打开编辑弹窗，hover/active 高亮整行；runningAction 时不可点；行上无编辑/删除按钮。
+  - 列显示：服务 = 名称 + 有 `createdAt` 时第二行「新增于 {formatTimestamp(createdAt)}」；传输 = `stdio` / `HTTP` / `SSE`；摘要 = 命令或 URL（stdio 为 `[command, ...args].join(" ").trim()` 空则 `stdio`，远程为 url 空则 `sse`/`http`），有 `homepage` 时第二行「主页 {homepage}」，等宽单行截断 + Tooltip；MCP 路径 = 遍历巡检 `paths`，每个显示 `mcp-state-{name}-{pathId}` pill（tooltip=detail，present 高亮 / missing 中性 / error 危险），无 paths 时显示弱化 `—`。
+- **MCP 路径行**：
+  - 整行（`mcp-path-card-N`）或标题按钮（`mcp-path-card-edit-{name}`，`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）点击打开编辑弹窗，hover/active 高亮整行；无删除按钮。
+  - 列显示：名称（单行截断 + Tooltip）；配置文件（等宽 `configPath` 单行截断 + Tooltip）；前缀（`configPrefix` 非空时等宽显示，空时弱化 `—`）；不显示 configType/格式说明。
 - 问题条目：MCP 类（kind `mcp`）删除 → 打开删除 MCP 确认，`serverNames=[problem.id]`，`duplicate = config.mcps.some(name===problem.id)`；MCP 路径类（kind `mcpPath`）删除 → 打开路径删除确认，带问题原因作为 `cleanupBlockedReason`（跳过清理预演、只删登记）；无名字不可删；详见 §3、§4。
 
 ## 3. MCP 服务创建 / 编辑 / 删除
@@ -247,5 +249,5 @@ MCP 是模式栏顶层页（`mcp-page`）：单一页头左侧标题「MCP」+ �
 
 ## 9. 重设计自由度
 
-- 布局可完全重设计：双列/卡片样式、弹窗表单分组、matrix 表格（可使用 `base/datatable`/`base.Table` 或自定义 `core.List` 网格，必须保留虚拟化/滚动/固定表头能力或按数据量等价）、复选框样式（可用 NSGo Checkbox 三态）、格式说明折叠、预演确认清单分组展示方式；不要求复刻旧 DOM/CSS。
+- 布局可完全重设计：首页路径表与来源/服务子页表格样式、页头进入/返回导航、弹窗表单分组、matrix 表格（可使用 `base/datatable`/`base.Table` 或自定义 `core.List` 网格，必须保留虚拟化/滚动/固定表头能力或按数据量等价）、复选框样式（可用 NSGo Checkbox 三态）、格式说明折叠、预演确认清单分组展示方式；不要求复刻旧 DOM/CSS。
 - 必须保留：所有入口与字段、校验/错误语义、默认勾选与期望态收敛、只动登记 server 名、SSE/读取失败禁用、预演确认/纯刷新直执/构造失败标格、执行逐格结果回写、清理预演与删除顺序/文案含义、重命名确认与锁内改名手术、问题条目可删规则、矩阵同步弹窗保持打开与勾选保持、就地反馈（无 toast）。

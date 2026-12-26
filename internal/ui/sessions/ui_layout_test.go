@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 
@@ -140,6 +141,21 @@ func TestSESSLongDetailFieldsStayInsideOverviewCard(t *testing.T) {
 		cardFrame.Origin.X+cardFrame.Size.Width > 1200.5 {
 		t.Fatalf("overview card frame %+v outside window width", cardFrame)
 	}
+	headerFrame := app.Find("id:page-header").WindowFrame()
+	if app.Exists("id:sessions-detail-bar") {
+		t.Fatal("session detail must use the unified page header instead of a separate back bar")
+	}
+	backFrame := app.Find("id:sessions-back").WindowFrame()
+	titleFrame := app.Find("id:session-detail-title").WindowFrame()
+	idFrame := app.Find("id:session-detail-session-id").WindowFrame()
+	for _, frame := range []core.Bounds{backFrame, titleFrame, idFrame} {
+		if frame.Origin.Y < headerFrame.Origin.Y-0.5 || frame.Origin.Y+frame.Size.Height > headerFrame.Origin.Y+headerFrame.Size.Height+0.5 {
+			t.Fatalf("detail header content %+v outside unified header %+v", frame, headerFrame)
+		}
+	}
+	if backFrame.Origin.X > titleFrame.Origin.X {
+		t.Fatalf("back button must sit before the detail title: back=%+v title=%+v", backFrame, titleFrame)
+	}
 	views := []*nsgotest.View{
 		app.Find("id:session-detail-title"),
 		app.Find("id:session-detail-session-id"),
@@ -148,11 +164,12 @@ func TestSESSLongDetailFieldsStayInsideOverviewCard(t *testing.T) {
 	}
 	for _, view := range views {
 		frame := view.WindowFrame()
-		if frame.Origin.X < cardFrame.Origin.X-0.5 ||
-			frame.Origin.X+frame.Size.Width > cardFrame.Origin.X+cardFrame.Size.Width+0.5 {
-			t.Fatalf("detail field frame %+v overflows overview card %+v", frame, cardFrame)
+		if frame.Origin.X < -0.5 ||
+			frame.Origin.X+frame.Size.Width > 1200.5 {
+			t.Fatalf("detail field frame %+v overflows window", frame)
 		}
 	}
+	app.Find("id:sessions-overview-card").WindowFrame()
 	transcript := app.Find("id:sessions-transcript-path")
 	if transcript == nil || transcript.MaxLines != 1 || transcript.Text != longTranscript {
 		t.Fatalf("transcript path should stay one ellipsized line carrying the full value: %+v", transcript)

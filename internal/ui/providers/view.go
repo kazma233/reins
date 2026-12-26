@@ -19,14 +19,6 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 			Text: "工具配置", Variant: ui.ButtonSecondary, TestID: "providers-open-tools",
 			OnPress: func() { w.openToolsDrawer("") },
 		},
-		ui.Button{
-			Text: "新增提供商", Variant: ui.ButtonPrimary, TestID: "providers-add",
-			OnPress: func() {
-				if !w.runningAction.GetUntracked() {
-					w.openCreateProvider()
-				}
-			},
-		},
 	)
 	page := core.View{
 		TestID: "providers-page",
@@ -141,6 +133,14 @@ func (w *workspace) buildPanel(cx *core.Scope) core.Node {
 		Placeholder: "搜索提供商", Label: "搜索提供商", TestID: "providers-search",
 		Style: core.Style{Width: core.Pt(260)},
 	}
+	addButton := ui.Button{
+		Text: "新增提供商", Variant: ui.ButtonPrimary, TestID: "providers-add",
+		OnPress: func() {
+			if !w.runningAction.GetUntracked() {
+				w.openCreateProvider()
+			}
+		},
+	}
 	errorBox := shared.LoadErrorBox(
 		func() string { return w.errorMsg.Get() },
 		func() bool { return w.loadingState.Get() },
@@ -170,7 +170,7 @@ func (w *workspace) buildPanel(cx *core.Scope) core.Node {
 		shared.Section(shared.SectionProps{
 			Title:        "聚合提供商",
 			TipFunc:      configPathText,
-			Actions:      []core.Node{search},
+			Actions:      []core.Node{search, addButton},
 			HeaderTestID: "providers-section-header",
 			Children:     sectionChildren,
 		}),

@@ -34,8 +34,8 @@
 ### 2.2 列表区与搜索
 
 - 区块标题「聚合提供商」+ InfoTip：`提供商元数据与 API Key（明文）保存在 {configPath 或 providers.yaml}。官方 OpenAI / Anthropic 不在此纳管。`。
+- 区块标题右侧动作区（列表上方）放搜索框与主按钮「新增提供商」（runningAction 时禁用）；页头右侧只保留「工具配置」。点击「新增提供商」重置表单进入新增流程。
 - 搜索框（placeholder「搜索提供商」，Label「搜索提供商」）：按 `label / id / baseUrl / protocolLabel(protocol)` 拼接后小写 trim 包含匹配；搜索词为页面局部状态，刷新页面重置，切换顶层页后重新加载。
-- 主按钮「新增提供商」（runningAction 时禁用）；点击重置表单进入新增流程。
 - 列表表格以 provider.id 为稳定键；过滤后无结果：`没有匹配的提供商。`；无任何提供商：`还没有聚合提供商。点击「新增提供商」添加 OpenRouter、自建网关等。`。
 - 表格式列表（`providers-table`）：单行表头 `providers-table-header`（提供商 / 协议 / Base URL / 模型 / Key / 已应用 / 操作，caption 弱化）+ 每个 provider 一行（`provider-card-{id}`，保留原 TestID 供既有交互测试），行间 hairline，整行 hover/active 高亮；不渲染卡片表面/阴影/网格。列宽用 flex 分配（提供商与 Base URL 可伸缩、协议/模型/Key/操作固定列宽），长值在单元格内单行尾省略 + 完整 Tooltip。
 - 行内容：

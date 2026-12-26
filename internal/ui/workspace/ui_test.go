@@ -96,6 +96,34 @@ func waitGone(t *testing.T, app *nsgotest.App, selector string) {
 	app.WaitUntil(3*time.Second, func() bool { return !app.Exists(selector) })
 }
 
+func openSkillSources(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	waitExists(t, app, "id:skills-open-sources")
+	app.Press("id:skills-open-sources")
+	waitExists(t, app, "id:skills-sources-table-header")
+}
+
+func backToSkillsHome(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	waitExists(t, app, "id:skills-sources-back")
+	app.Press("id:skills-sources-back")
+	waitExists(t, app, "id:skills-paths-table-header")
+}
+
+func openMcpServers(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	waitExists(t, app, "id:mcp-open-servers")
+	app.Press("id:mcp-open-servers")
+	waitExists(t, app, "id:mcp-servers-table-header")
+}
+
+func backToMcpHome(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	waitExists(t, app, "id:mcp-servers-back")
+	app.Press("id:mcp-servers-back")
+	waitExists(t, app, "id:mcp-paths-table-header")
+}
+
 func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
@@ -108,7 +136,7 @@ func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 
-	waitExists(t, app, "text:本地来源")
+	waitExists(t, app, "id:skills-paths-table-header")
 	if app.Exists("id:workspace-page") || app.Exists("id:workspace-tabs") {
 		t.Fatal("config shell page and tabs must be removed")
 	}
@@ -119,16 +147,27 @@ func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
 		t.Fatalf("initial Skills GetWorkspaceState calls = %d, want 1", api.count("GetWorkspaceState"))
 	}
 	if !app.Exists("text:codex") {
-		t.Fatal("skill source and path should render")
+		t.Fatal("skill path should render on the Skills home page")
+	}
+	if app.Exists("text:本地来源") {
+		t.Fatal("skill sources belong to the sources subpage, not the home page")
 	}
 	if app.Exists("text:alpha") {
 		t.Fatal("mcp content must not show on skills page")
 	}
+	openSkillSources(t, app)
+	waitExists(t, app, "text:本地来源")
+	if api.count("GetWorkspaceState") != 1 {
+		t.Fatalf("entering sources subpage must not refetch state, calls = %d", api.count("GetWorkspaceState"))
+	}
 	switchTo("mcp")
 	waitExists(t, app, "id:mcp-page")
-	waitExists(t, app, "text:alpha")
+	waitExists(t, app, "id:mcp-paths-table-header")
 	if app.Exists("id:skills-page") || app.Exists("text:本地来源") {
 		t.Fatal("skills content must not show on mcp page")
+	}
+	if app.Exists("text:alpha") {
+		t.Fatal("mcp servers belong to the MCP servers subpage, not the home page")
 	}
 	if api.count("GetWorkspaceState") != 2 {
 		t.Fatalf("entering MCP page should load its own state, calls = %d", api.count("GetWorkspaceState"))
@@ -136,11 +175,16 @@ func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
 	if !app.Exists("id:mcp-panel") || !app.Exists("id:mcp-refresh") || !app.Exists("id:mcp-panel-actions") {
 		t.Fatal("MCP top-level page header/action area missing")
 	}
+	openMcpServers(t, app)
+	waitExists(t, app, "text:alpha")
 	switchTo("skills")
 	waitExists(t, app, "id:skills-page")
-	waitExists(t, app, "text:本地来源")
+	waitExists(t, app, "id:skills-paths-table-header")
 	if app.Exists("id:mcp-page") {
 		t.Fatal("mcp page must unmount when returning to skills")
+	}
+	if app.Exists("id:skills-sources-table-header") {
+		t.Fatal("re-entering Skills must land on the home page")
 	}
 	if api.count("GetWorkspaceState") != 3 {
 		t.Fatalf("re-entering Skills should reload its own state, calls = %d", api.count("GetWorkspaceState"))
@@ -158,6 +202,7 @@ func TestWS02WorkspaceToplevelPagesIsolated(t *testing.T) {
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 	waitExists(t, app, "id:skills-page")
+	openSkillSources(t, app)
 	waitExists(t, app, "text:skills-only-source")
 	app.Type("id:skills-source-search", "zzz")
 	app.Advance(250 * time.Millisecond)
@@ -165,6 +210,7 @@ func TestWS02WorkspaceToplevelPagesIsolated(t *testing.T) {
 
 	switchTo("mcp")
 	waitExists(t, app, "id:mcp-page")
+	openMcpServers(t, app)
 	waitExists(t, app, "text:alpha")
 	if app.Exists("id:skills-page") || app.Exists("id:skills-source-search") {
 		t.Fatal("skills page local state must not survive into MCP page")
@@ -173,10 +219,11 @@ func TestWS02WorkspaceToplevelPagesIsolated(t *testing.T) {
 	waitExists(t, app, "id:mcp-create-dialog")
 	switchTo("skills")
 	waitExists(t, app, "id:skills-page")
-	waitExists(t, app, "text:skills-only-source")
 	if app.Exists("id:mcp-page") || app.Exists("id:mcp-create-dialog") {
 		t.Fatal("MCP dialog must be disposed on top-level page switch")
 	}
+	openSkillSources(t, app)
+	waitExists(t, app, "text:skills-only-source")
 	if api.count("GetWorkspaceState") != 3 {
 		t.Fatalf("each top-level page entry loads once, calls = %d, want 3", api.count("GetWorkspaceState"))
 	}
@@ -190,17 +237,21 @@ func TestWS04WorkspaceRefreshResetsPage(t *testing.T) {
 	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
+	waitExists(t, app, "id:skills-paths-table-header")
+	openSkillSources(t, app)
 	waitExists(t, app, "text:本地来源")
 	app.Type("id:skills-source-search", "zzz")
 	app.Advance(250 * time.Millisecond)
 	waitExists(t, app, "text:当前没有匹配的来源。")
 	app.Press("id:skills-refresh")
+	waitExists(t, app, "id:skills-sources-table-header")
 	waitExists(t, app, "text:本地来源")
 	if api.count("GetWorkspaceState") != 2 {
 		t.Fatalf("skills refresh should reload once, calls = %d", api.count("GetWorkspaceState"))
 	}
 	switchTo("mcp")
 	waitExists(t, app, "id:mcp-page")
+	openMcpServers(t, app)
 	waitExists(t, app, "id:mcp-card-edit-alpha")
 	updated := emptyState()
 	updated.Document.Config.Mcps = []domain.McpConfigView{
@@ -209,6 +260,7 @@ func TestWS04WorkspaceRefreshResetsPage(t *testing.T) {
 	}
 	api.setState(updated)
 	app.Press("id:mcp-refresh")
+	waitExists(t, app, "id:mcp-servers-table-header")
 	waitExists(t, app, "id:mcp-card-edit-beta")
 	if api.count("GetWorkspaceState") != 4 {
 		t.Fatalf("mcp refresh should reload once after MCP entry, calls = %d", api.count("GetWorkspaceState"))
@@ -254,7 +306,7 @@ func TestSKILLS04SkillPathCreateEditValidationAndDelete(t *testing.T) {
 		return &domain.WorkspaceSelection{WorkspaceDir: "/picked/skills"}, nil
 	}
 	app := startSkillsView(t, api)
-	waitExists(t, app, "id:skills-columns")
+	waitExists(t, app, "id:skills-paths-table-header")
 	app.Press("id:skills-add-path")
 	waitExists(t, app, "id:skill-path-dialog")
 	waitExists(t, app, "text:读取预设失败。")
@@ -364,7 +416,7 @@ func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 		}, nil
 	}
 	app := startSkillsView(t, api)
-	waitExists(t, app, "id:skills-columns")
+	openSkillSources(t, app)
 
 	app.Press("id:skills-add-source")
 	waitExists(t, app, "id:skill-import-dialog")
@@ -470,9 +522,32 @@ func TestSKILLS09SourceEditDeleteAndExport(t *testing.T) {
 		return state, nil
 	}
 	app := startSkillsView(t, api)
+	openSkillSources(t, app)
 	waitExists(t, app, "id:source-card-0")
 	if !app.Exists("text:官方技能库") || !app.Exists("text:分支：dev") {
-		t.Fatal("source card title/meta missing")
+		t.Fatal("source row title/meta missing")
+	}
+	branchLine := app.Find("id:source-sync-0 >> text:分支：dev")
+	fetchedLine := app.Find("id:source-sync-0 >> text:/上次拉取：/")
+	if branchLine == nil || fetchedLine == nil {
+		t.Fatal("git source sync cell must show branch and last-fetch lines")
+	}
+	branchFrame := branchLine.WindowFrame()
+	fetchedFrame := fetchedLine.WindowFrame()
+	if branchLine.MaxLines != 1 || fetchedLine.MaxLines != 1 {
+		t.Fatalf("sync lines must each stay single-line: branch=%d fetched=%d", branchLine.MaxLines, fetchedLine.MaxLines)
+	}
+	if fetchedFrame.Origin.Y < branchFrame.Origin.Y+branchFrame.Size.Height-0.5 {
+		t.Fatalf("last-fetch line must sit below the branch line: branch=%+v fetched=%+v", branchFrame, fetchedFrame)
+	}
+	if !app.Exists("id:source-cell-0 >> text:https://github.com/acme/skills.git") {
+		t.Fatal("source row subtitle should show repo without duplicated branch suffix")
+	}
+	if app.Exists("id:source-cell-0 >> text:https://github.com/acme/skills.git · dev") || app.Exists("id:source-cell-0 >> text:/ · /") {
+		t.Fatal("source row must not duplicate branch inside the repo label")
+	}
+	if !app.Exists("id:source-cell-2 >> text:https://github.com/acme/other.git") || app.Exists("id:source-cell-2 >> text:/ · /") {
+		t.Fatal("git source without description should also omit the branch suffix from its title")
 	}
 	waitExists(t, app, "text:匹配全部")
 	if !app.Exists("id:source-manage-1") {
@@ -742,9 +817,19 @@ func TestWS06WS07ConfigProblemsPlacementAndDeleteBranches(t *testing.T) {
 	}, Warnings: []string{}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
-	waitExists(t, app, "id:skills-columns")
-	if !app.Exists("text:YAML 解析失败") || !app.Exists("text:skill source id 重复：dup") {
-		t.Fatal("skill problems/document problems missing")
+	waitExists(t, app, "id:skills-paths-table-header")
+	if !app.Exists("text:YAML 解析失败") {
+		t.Fatal("document problem missing")
+	}
+	if !app.Exists("text:技能路径 broken 解析不了") {
+		t.Fatal("skill path problem missing on home page")
+	}
+	if app.Exists("text:skill source id 重复：dup") {
+		t.Fatal("source problem must not render on the home page")
+	}
+	openSkillSources(t, app)
+	if !app.Exists("text:skill source id 重复：dup") {
+		t.Fatal("skill source problem missing on sources page")
 	}
 	// No delete for unnamed problem; named source problem has delete.
 	if app.Exists("label:删除问题条目：") {
@@ -776,7 +861,7 @@ func TestWS06WS07ConfigProblemsPlacementAndDeleteBranches(t *testing.T) {
 	// MCP path problem delete: blocked branch, no cleanup preview, cleanup=false.
 	switchTo("mcp")
 	waitExists(t, app, "id:mcp-page")
-	waitExists(t, app, "text:mcp name 重复：dup")
+	waitExists(t, app, "text:MCP 路径 bad config_path 不能为空。")
 	app.Press("label:删除问题条目：bad")
 	waitExists(t, app, "id:mcp-path-delete-dialog")
 	waitExists(t, app, "text:删除 MCP 路径: bad")
@@ -793,6 +878,8 @@ func TestWS06WS07ConfigProblemsPlacementAndDeleteBranches(t *testing.T) {
 		t.Fatalf("DeleteMcpPath args = %#v", args)
 	}
 	// MCP duplicate problem delete shows duplicate prefix and calls DeleteWorkspaceMCP.
+	openMcpServers(t, app)
+	waitExists(t, app, "text:mcp name 重复：dup")
 	app.Press("label:删除问题条目：dup")
 	waitExists(t, app, "id:mcp-delete-dialog")
 	waitExists(t, app, "text:删除 MCP 服务: dup")
@@ -823,7 +910,7 @@ func TestWS06WS07ConfigProblemsPlacementAndDeleteBranches(t *testing.T) {
 func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
 	api := newFakeAPI(emptyState())
 	app := startMcpView(t, api)
-	waitExists(t, app, "id:mcp-panel")
+	openMcpServers(t, app)
 	app.Press("id:mcp-create-open")
 	waitExists(t, app, "id:mcp-create-dialog")
 	if !app.Find("id:mcp-transport-stdio").Props.Pressed || app.Find("id:mcp-transport-http").Props.Pressed {
@@ -1386,6 +1473,7 @@ func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 		return &domain.SourceSyncResult{Removed: []domain.SkillSyncItem{}}, nil
 	}
 	app := startSkillsView(t, api)
+	openSkillSources(t, app)
 	waitExists(t, app, "id:source-manage-0")
 	app.Press("id:source-manage-0")
 	waitExists(t, app, "id:source-associated-dialog")
@@ -1472,6 +1560,7 @@ func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
 		return &domain.SkillSourceRefreshResult{Cancelled: true}, nil
 	}
 	app := startSkillsView(t, api)
+	openSkillSources(t, app)
 	waitExists(t, app, "id:source-manage-0")
 	app.Press("id:source-manage-0")
 	waitExists(t, app, "id:source-associated-dialog")
@@ -1497,6 +1586,7 @@ func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
 		return &domain.SourceAssociatedRemovalPreview{Paths: []domain.SourceAssociatedRemovalPath{{PathID: "codex", Links: []domain.SkillSyncItem{{SkillName: "old"}}}}}, nil
 	}
 	app2 := startSkillsView(t, api2)
+	openSkillSources(t, app2)
 	waitExists(t, app2, "id:source-manage-0")
 	app2.Press("id:source-manage-0")
 	waitExists(t, app2, "id:source-associated-dialog")
@@ -1701,7 +1791,7 @@ func TestWS05ActionLockAndBackgroundReload(t *testing.T) {
 		return &domain.WorkspacePathMutationResult{PathID: name}, nil
 	}
 	app := startSkillsView(t, api)
-	waitExists(t, app, "id:skills-columns")
+	waitExists(t, app, "id:skills-paths-table-header")
 	initialLoads := api.count("GetWorkspaceState")
 	app.Press("id:skills-add-path")
 	waitExists(t, app, "id:skill-path-dialog")

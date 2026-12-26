@@ -8,7 +8,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/nsgo-dev/nsgo/ui"
 
 	domain "reins/internal/workspace"
 )
@@ -23,14 +22,14 @@ func assertWithinWindow(t *testing.T, name string, frame core.Bounds) {
 	}
 }
 
-func assertSmallCard(t *testing.T, app *nsgotest.App, id string) {
+func assertNoCardSurface(t *testing.T, app *nsgotest.App, id string) {
 	t.Helper()
-	card := app.Find("id:" + id)
-	if card == nil {
-		t.Fatalf("missing item card %s", id)
+	row := app.Find("id:" + id)
+	if row == nil {
+		t.Fatalf("missing table row %s", id)
 	}
-	if card.Style.BorderWidth == 0 || card.Style.CornerRadius != ui.RadiusCard {
-		t.Fatalf("%s must be its own card surface with border/radius: style=%+v", id, card.Style)
+	if row.Style.BorderWidth != 0 || row.Style.CornerRadius != 0 {
+		t.Fatalf("%s must be a flat table row, not a card: style=%+v", id, row.Style)
 	}
 }
 
@@ -43,18 +42,18 @@ func assertAlignedX(t *testing.T, label string, got, want *nsgotest.View) {
 	}
 }
 
-func assertPlainColumn(t *testing.T, app *nsgotest.App, id string) {
+func assertHeaderColumnsAlign(t *testing.T, app *nsgotest.App, pairs [][2]string) {
 	t.Helper()
-	col := app.Find("id:" + id)
-	if col == nil {
-		t.Fatalf("missing column %s", id)
-	}
-	if col.Style.BorderWidth != 0 || col.Style.Background != 0 {
-		t.Fatalf("%s must sit on the page background without an outer panel card: style=%+v", id, col.Style)
+	for _, pair := range pairs {
+		head := app.Find("id:" + pair[0]).WindowFrame()
+		cell := app.Find("id:" + pair[1]).WindowFrame()
+		if math.Abs(float64(head.Origin.X-cell.Origin.X)) > 8.5 {
+			t.Fatalf("header %q should align with its column %q: header=%+v cell=%+v", pair[0], pair[1], head, cell)
+		}
 	}
 }
 
-func TestWorkspaceToplevelPagesFitWindowWithIndependentScrolls(t *testing.T) {
+func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "https://github.com/acme/skills.git · main", Description: strPtr("官方技能库"), IncludeNamePatterns: []string{"agent-*"}, IncludePathPatterns: []string{"python/*"}, AssociatedPathCount: intPtr(1)},
@@ -66,150 +65,163 @@ func TestWorkspaceToplevelPagesFitWindowWithIndependentScrolls(t *testing.T) {
 	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
-	waitExists(t, app, "id:skills-columns")
+	waitExists(t, app, "id:skills-paths-table-header")
 
 	if app.Exists("id:workspace-page") || app.Exists("id:workspace-tabs") {
 		t.Fatal("workspace shell page and tabs must be removed")
 	}
+	if app.Exists("id:skills-source-search") || app.Exists("id:skills-add-source") || app.Exists("id:skills-export-json") {
+		t.Fatal("source actions belong to the sources subpage")
+	}
 	for _, id := range []string{
 		"skills-page", "skills-panel", "skills-refresh",
-		"skills-panel-actions", "skills-panel-body", "skills-source-search", "skills-add-source", "skills-add-path", "skills-export-json",
-		"skills-columns", "skills-sources-column", "skills-paths-column",
-		"skills-sources-header", "skills-paths-header",
-		"skills-sources-scroll", "skills-paths-scroll",
-		"source-card-0", "skill-path-card-0",
+		"skills-panel-actions", "skills-panel-body", "skills-open-sources", "skills-add-path",
+		"skills-paths-actions", "skills-paths-column", "skills-paths-header", "skills-paths-scroll",
+		"skills-paths-table", "skills-paths-table-header", "skill-path-card-0",
 	} {
 		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
 	}
-	if kind := app.Find("id:skills-sources-scroll").Kind; kind != nsgotest.KindScroll {
-		t.Fatalf("skills sources column scroll kind = %v, want scroll", kind)
+	skillsHeader := app.Find("id:page-header").WindowFrame()
+	if frame := app.Find("id:skills-open-sources").WindowFrame(); frame.Origin.X < skillsHeader.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > skillsHeader.Origin.X+skillsHeader.Size.Width+0.5 {
+		t.Fatalf("management entry must stay in the page header: entry=%+v header=%+v", frame, skillsHeader)
+	}
+	skillsPathsHeader := app.Find("id:skills-paths-header").WindowFrame()
+	for _, id := range []string{"skills-add-path", "skills-refresh"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.X < skillsPathsHeader.Origin.X-0.5 || frame.Origin.Y < skillsPathsHeader.Origin.Y-0.5 ||
+			frame.Origin.X+frame.Size.Width > skillsPathsHeader.Origin.X+skillsPathsHeader.Size.Width+0.5 ||
+			frame.Origin.Y+frame.Size.Height > skillsPathsHeader.Origin.Y+skillsPathsHeader.Size.Height+0.5 {
+			t.Fatalf("%s must sit above the path table: action=%+v header=%+v", id, frame, skillsPathsHeader)
+		}
 	}
 	if kind := app.Find("id:skills-paths-scroll").Kind; kind != nsgotest.KindScroll {
-		t.Fatalf("skills paths column scroll kind = %v, want scroll", kind)
+		t.Fatalf("skills paths scroll kind = %v, want scroll", kind)
 	}
-	assertPlainColumn(t, app, "skills-sources-column")
-	assertPlainColumn(t, app, "skills-paths-column")
-	assertSmallCard(t, app, "source-card-0")
-	assertSmallCard(t, app, "skill-path-card-0")
-	sourceCol := app.Find("id:skills-sources-column").WindowFrame()
-	pathCol := app.Find("id:skills-paths-column").WindowFrame()
-	if sourceCol.Origin.X+sourceCol.Size.Width > pathCol.Origin.X+0.5 {
-		t.Fatalf("skills columns overlap: sources=%+v paths=%+v", sourceCol, pathCol)
+	assertNoCardSurface(t, app, "skill-path-card-0")
+	assertHeaderColumnsAlign(t, app, [][2]string{
+		{"skills-paths-table-header >> text:名称", "skill-path-name-0"},
+		{"skills-paths-table-header >> text:已装", "skill-path-installed-empty-0"},
+		{"skills-paths-table-header >> text:外部", "skill-path-external-empty-0"},
+		{"skills-paths-table-header >> text:待清理", "skill-path-cleanup-empty-0"},
+		{"skills-paths-table-header >> text:技能目录", "skill-path-dir-cell-codex"},
+	})
+
+	// Home -> sources subpage uses the unified page header and back control.
+	openSkillSources(t, app)
+	for _, id := range []string{
+		"skills-sources-page", "skills-sources-back", "skills-sources-actions", "skills-sources-panel-body",
+		"skills-source-search", "skills-add-source", "skills-export-json", "skills-refresh",
+		"skills-sources-column", "skills-sources-header", "skills-sources-scroll",
+		"skills-sources-table", "skills-sources-table-header", "source-card-0",
+	} {
+		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
 	}
-	if sourceCol.Size.Width < 300 || pathCol.Size.Width < 300 {
-		t.Fatalf("skills columns too narrow: sources=%.1f paths=%.1f", sourceCol.Size.Width, pathCol.Size.Width)
+	if got := app.Find("id:skills-sources-back").Props.Label; got != "返回 Skills" {
+		t.Fatalf("skills sources back label = %q", got)
 	}
-	assertPageHeaderHoldsActions(t, app, "Skills", "skills-panel-actions", "skills-refresh", "skills-panel-body")
+	sourcesHeader := app.Find("id:skills-sources-header").WindowFrame()
+	for _, id := range []string{"skills-source-search", "skills-add-source", "skills-export-json", "skills-refresh"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.Y < sourcesHeader.Origin.Y-0.5 || frame.Origin.Y+frame.Size.Height > sourcesHeader.Origin.Y+sourcesHeader.Size.Height+0.5 {
+			t.Fatalf("%s must sit above the sources table, not in the page header: action=%+v header=%+v", id, frame, sourcesHeader)
+		}
+	}
+	assertNoCardSurface(t, app, "source-card-0")
+	if header := app.Find("id:page-header").WindowFrame(); app.Find("id:skills-sources-back").WindowFrame().Origin.X < header.Origin.X-0.5 ||
+		app.Find("id:skills-sources-back").WindowFrame().Origin.Y < header.Origin.Y-0.5 ||
+		app.Find("id:skills-sources-back").WindowFrame().Origin.Y+app.Find("id:skills-sources-back").WindowFrame().Size.Height > header.Origin.Y+header.Size.Height+0.5 {
+		t.Fatalf("skills sources back button must live inside the unified page header: header=%+v", header)
+	}
+	assertHeaderColumnsAlign(t, app, [][2]string{
+		{"skills-sources-table-header >> text:来源", "source-cell-0"},
+		{"skills-sources-table-header >> text:分支 / 上次拉取", "source-sync-0"},
+		{"skills-sources-table-header >> text:匹配规则", "source-rules-0"},
+	})
+	if api.count("GetWorkspaceState") != 1 {
+		t.Fatalf("subpage navigation must not refetch: calls=%d", api.count("GetWorkspaceState"))
+	}
+	backToSkillsHome(t, app)
+	if app.Exists("id:skills-sources-table-header") {
+		t.Fatal("back must return to the Skills home table")
+	}
+	if api.count("GetWorkspaceState") != 1 {
+		t.Fatalf("returning home must not refetch: calls=%d", api.count("GetWorkspaceState"))
+	}
 
 	switchTo("mcp")
 	waitExists(t, app, "id:mcp-page")
-	waitExists(t, app, "id:mcp-columns")
+	waitExists(t, app, "id:mcp-paths-table-header")
+	if app.Exists("id:mcp-create-open") {
+		t.Fatal("MCP server creation belongs to the MCP servers subpage")
+	}
 	for _, id := range []string{
 		"mcp-page", "mcp-panel", "mcp-refresh",
-		"mcp-panel-actions", "mcp-panel-body", "mcp-sync-open", "mcp-create-open", "mcp-path-create-open",
-		"mcp-servers-column", "mcp-paths-column",
-		"mcp-servers-header", "mcp-paths-header",
-		"mcp-servers-scroll", "mcp-paths-scroll",
-		"mcp-card-0", "mcp-card-edit-alpha", "mcp-path-card-0",
+		"mcp-panel-actions", "mcp-panel-body", "mcp-sync-open", "mcp-path-create-open", "mcp-open-servers",
+		"mcp-paths-actions", "mcp-paths-column", "mcp-paths-header", "mcp-paths-scroll",
+		"mcp-paths-table", "mcp-paths-table-header", "mcp-path-card-0",
 	} {
 		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
 	}
-	if kind := app.Find("id:mcp-servers-scroll").Kind; kind != nsgotest.KindScroll {
-		t.Fatalf("mcp servers column scroll kind = %v, want scroll", kind)
+	mcpHeader := app.Find("id:page-header").WindowFrame()
+	if frame := app.Find("id:mcp-open-servers").WindowFrame(); frame.Origin.X < mcpHeader.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > mcpHeader.Origin.X+mcpHeader.Size.Width+0.5 {
+		t.Fatalf("management entry must stay in the page header: entry=%+v header=%+v", frame, mcpHeader)
 	}
-	if kind := app.Find("id:mcp-paths-scroll").Kind; kind != nsgotest.KindScroll {
-		t.Fatalf("mcp paths column scroll kind = %v, want scroll", kind)
+	mcpPathsHeader := app.Find("id:mcp-paths-header").WindowFrame()
+	for _, id := range []string{"mcp-sync-open", "mcp-path-create-open", "mcp-refresh"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.X < mcpPathsHeader.Origin.X-0.5 || frame.Origin.Y < mcpPathsHeader.Origin.Y-0.5 ||
+			frame.Origin.X+frame.Size.Width > mcpPathsHeader.Origin.X+mcpPathsHeader.Size.Width+0.5 ||
+			frame.Origin.Y+frame.Size.Height > mcpPathsHeader.Origin.Y+mcpPathsHeader.Size.Height+0.5 {
+			t.Fatalf("%s must sit above the path table: action=%+v header=%+v", id, frame, mcpPathsHeader)
+		}
 	}
-	assertPlainColumn(t, app, "mcp-servers-column")
-	assertPlainColumn(t, app, "mcp-paths-column")
-	assertSmallCard(t, app, "mcp-card-0")
-	assertSmallCard(t, app, "mcp-path-card-0")
-	serverCol := app.Find("id:mcp-servers-column").WindowFrame()
-	mcpPathCol := app.Find("id:mcp-paths-column").WindowFrame()
-	if serverCol.Origin.X+serverCol.Size.Width > mcpPathCol.Origin.X+0.5 {
-		t.Fatalf("mcp columns overlap: servers=%+v paths=%+v", serverCol, mcpPathCol)
+	assertNoCardSurface(t, app, "mcp-path-card-0")
+	assertHeaderColumnsAlign(t, app, [][2]string{
+		{"mcp-paths-table-header >> text:名称", "mcp-path-name-0"},
+		{"mcp-paths-table-header >> text:配置文件", "mcp-path-config-0"},
+		{"mcp-paths-table-header >> text:前缀", "mcp-path-prefix-0"},
+	})
+	openMcpServers(t, app)
+	for _, id := range []string{
+		"mcp-servers-page", "mcp-servers-back", "mcp-servers-actions", "mcp-create-open", "mcp-refresh",
+		"mcp-servers-column", "mcp-servers-header", "mcp-servers-scroll",
+		"mcp-servers-table", "mcp-servers-table-header", "mcp-card-0", "mcp-card-edit-alpha",
+	} {
+		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
 	}
-	if serverCol.Size.Width < 300 || mcpPathCol.Size.Width < 300 {
-		t.Fatalf("mcp columns too narrow: servers=%.1f paths=%.1f", serverCol.Size.Width, mcpPathCol.Size.Width)
+	if got := app.Find("id:mcp-servers-back").Props.Label; got != "返回 MCP" {
+		t.Fatalf("MCP servers back label = %q", got)
 	}
-	assertPageHeaderHoldsActions(t, app, "MCP", "mcp-panel-actions", "mcp-refresh", "mcp-panel-body")
-}
-
-func assertPageHeaderHoldsActions(t *testing.T, app *nsgotest.App, page, actionsID, refreshID, bodyID string) {
-	t.Helper()
-	header := app.Find("id:page-header").WindowFrame()
-	actions := app.Find("id:" + actionsID).WindowFrame()
-	refresh := app.Find("id:" + refreshID).WindowFrame()
-	body := app.Find("id:" + bodyID).WindowFrame()
-	if actions.Origin.X < header.Origin.X-0.5 || actions.Origin.X+actions.Size.Width > header.Origin.X+header.Size.Width+0.5 ||
-		actions.Origin.Y < header.Origin.Y-0.5 || actions.Origin.Y+actions.Size.Height > header.Origin.Y+header.Size.Height+0.5 {
-		t.Fatalf("%s page actions should live inside the single page header: header=%+v actions=%+v", page, header, actions)
+	serversHeader := app.Find("id:mcp-servers-header").WindowFrame()
+	for _, id := range []string{"mcp-create-open", "mcp-refresh"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.Y < serversHeader.Origin.Y-0.5 || frame.Origin.Y+frame.Size.Height > serversHeader.Origin.Y+serversHeader.Size.Height+0.5 {
+			t.Fatalf("%s must sit above the MCP servers table, not in the page header: action=%+v header=%+v", id, frame, serversHeader)
+		}
 	}
-	if refresh.Origin.X < header.Origin.X-0.5 || refresh.Origin.X+refresh.Size.Width > header.Origin.X+header.Size.Width+0.5 ||
-		refresh.Origin.Y < header.Origin.Y-0.5 || refresh.Origin.Y+refresh.Size.Height > header.Origin.Y+header.Size.Height+0.5 {
-		t.Fatalf("%s refresh should live inside the single page header: header=%+v refresh=%+v", page, header, refresh)
+	assertNoCardSurface(t, app, "mcp-card-0")
+	backFrame := app.Find("id:mcp-servers-back").WindowFrame()
+	headerFrame := app.Find("id:page-header").WindowFrame()
+	if backFrame.Origin.X < headerFrame.Origin.X-0.5 || backFrame.Origin.Y < headerFrame.Origin.Y-0.5 ||
+		backFrame.Origin.Y+backFrame.Size.Height > headerFrame.Origin.Y+headerFrame.Size.Height+0.5 {
+		t.Fatalf("MCP servers back button must live inside the unified page header: back=%+v header=%+v", backFrame, headerFrame)
 	}
-	if body.Origin.Y < header.Origin.Y+header.Size.Height-0.5 {
-		t.Fatalf("%s display area should start below the single header without a second action bar: header=%+v body=%+v", page, header, body)
+	assertHeaderColumnsAlign(t, app, [][2]string{
+		{"mcp-servers-table-header >> text:服务", "mcp-cell-0"},
+		{"mcp-servers-table-header >> text:传输", "mcp-transport-0"},
+		{"mcp-servers-table-header >> text:摘要", "mcp-summary-0"},
+		{"mcp-servers-table-header >> text:MCP 路径", "mcp-paths-state-alpha"},
+	})
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("entering MCP loads once, calls=%d", api.count("GetWorkspaceState"))
 	}
-}
-
-func TestSkillManageLongDescriptionKeepsRowInsideDialog(t *testing.T) {
-	state := emptyState()
-	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一"},
-	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
-	longDesc := strings.Repeat("这是一个非常长的技能描述，用于验证长文本不会撑破管理技能弹窗。", 14)
-	api := newFakeAPI(state)
-	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
-		return &domain.SkillPathContent{Name: pathName, Dir: "/codex/skills", Links: []domain.SkillLinkAssociation{}}, nil
-	}
-	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
-		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
-			{Name: "alpha", RelativePath: "alpha", Matched: true, Description: strPtr(longDesc)},
-		}}, nil
-	}
-	app := startSkillsView(t, api)
-	waitExists(t, app, "id:skill-path-manage-0")
-	app.Press("id:skill-path-manage-0")
-	waitExists(t, app, "id:skill-manage-dialog")
-	app.Press("id:skill-manage-section-header-s1")
-	waitExists(t, app, "id:skill-manage-skill-s1-alpha")
-	dialogFrame := app.Find("id:skill-manage-dialog").WindowFrame()
-	rowFrame := app.Find("id:skill-manage-skill-row").WindowFrame()
-	if rowFrame.Origin.X < dialogFrame.Origin.X-0.5 || rowFrame.Origin.X+rowFrame.Size.Width > dialogFrame.Origin.X+dialogFrame.Size.Width+0.5 {
-		t.Fatalf("skill row overflows dialog: row=%+v dialog=%+v", rowFrame, dialogFrame)
-	}
-	if rowFrame.Size.Width > dialogFrame.Size.Width {
-		t.Fatalf("skill row is wider than dialog: row=%+v dialog=%+v", rowFrame, dialogFrame)
-	}
-	// 长描述另行显示在下方并限宽，勾选框/技能名占满上一行剩余宽度，不与徽标重叠。
-	checkboxFrame := app.Find("id:skill-manage-skill-s1-alpha").WindowFrame()
-	nameFrame := app.Find("id:skill-manage-skill-s1-alpha >> text:alpha").WindowFrame()
-	if nameFrame.Origin.X+nameFrame.Size.Width > checkboxFrame.Origin.X+checkboxFrame.Size.Width+0.5 {
-		t.Fatalf("skill name overflows its checkbox box: name=%+v checkbox=%+v", nameFrame, checkboxFrame)
-	}
-	if checkboxFrame.Size.Width < rowFrame.Size.Width/2 {
-		t.Fatalf("description must not squeeze the checkbox row: checkbox=%+v row=%+v", checkboxFrame, rowFrame)
-	}
-	desc := app.Find("id:skill-manage-skill-description-s1-alpha")
-	if desc.MaxLines != 2 || desc.Ellipsize != core.EllipsizeTail {
-		t.Fatalf("description must clamp to 2 ellipsized lines: MaxLines=%d Ellipsize=%v", desc.MaxLines, desc.Ellipsize)
-	}
-	descFrame := desc.WindowFrame()
-	if descFrame.Origin.X < rowFrame.Origin.X-0.5 || descFrame.Origin.X+descFrame.Size.Width > rowFrame.Origin.X+rowFrame.Size.Width+0.5 {
-		t.Fatalf("description overflows row: desc=%+v row=%+v", descFrame, rowFrame)
-	}
-	if descFrame.Origin.Y < checkboxFrame.Origin.Y+checkboxFrame.Size.Height-0.5 {
-		t.Fatalf("description should sit on its own line below the skill row: desc=%+v checkbox=%+v", descFrame, checkboxFrame)
-	}
-	if descFrame.Size.Height > 40 {
-		t.Fatalf("description height=%v exceeds two caption lines", descFrame.Size.Height)
+	backToMcpHome(t, app)
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("returning from MCP servers must not refetch, calls=%d", api.count("GetWorkspaceState"))
 	}
 }
 
-func TestWorkspaceItemCardsActionAndDisplayAreas(t *testing.T) {
+func TestWorkspaceTableRowsStackAndKeepActionsInside(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
@@ -229,50 +241,52 @@ func TestWorkspaceItemCardsActionAndDisplayAreas(t *testing.T) {
 	}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
-	waitExists(t, app, "id:source-card-1")
 	waitExists(t, app, "id:skill-path-card-1")
+	openSkillSources(t, app)
+	waitExists(t, app, "id:source-card-1")
 
-	for _, pair := range [][2]string{{"source-card-0", "source-card-1"}, {"skill-path-card-0", "skill-path-card-1"}} {
+	for _, pair := range [][2]string{{"source-card-0", "source-card-1"}} {
 		first := app.Find("id:" + pair[0]).WindowFrame()
 		second := app.Find("id:" + pair[1]).WindowFrame()
-		if second.Origin.Y < first.Origin.Y+first.Size.Height+4 {
-			t.Fatalf("%s and %s should be separate cards with spacing: first=%+v second=%+v", pair[0], pair[1], first, second)
+		if math.Abs(float64(second.Origin.Y-(first.Origin.Y+first.Size.Height))) > 0.5 {
+			t.Fatalf("%s and %s should be adjacent table rows: first=%+v second=%+v", pair[0], pair[1], first, second)
 		}
 	}
-	sourceCard := app.Find("id:source-card-0").WindowFrame()
+	sourceRow := app.Find("id:source-card-0").WindowFrame()
 	sourceAction := app.Find("id:source-manage-0").WindowFrame()
-	pathCard := app.Find("id:skill-path-card-0").WindowFrame()
+	if sourceAction.Origin.X < sourceRow.Origin.X-0.5 || sourceAction.Origin.X+sourceAction.Size.Width > sourceRow.Origin.X+sourceRow.Size.Width+0.5 {
+		t.Fatalf("source action must stay inside its row: row=%+v action=%+v", sourceRow, sourceAction)
+	}
+	backToSkillsHome(t, app)
+	waitExists(t, app, "id:skill-path-card-1")
+	firstPath := app.Find("id:skill-path-card-0").WindowFrame()
+	secondPath := app.Find("id:skill-path-card-1").WindowFrame()
+	if math.Abs(float64(secondPath.Origin.Y-(firstPath.Origin.Y+firstPath.Size.Height))) > 0.5 {
+		t.Fatalf("path rows should be adjacent: first=%+v second=%+v", firstPath, secondPath)
+	}
 	pathAction := app.Find("id:skill-path-manage-0").WindowFrame()
-	for _, item := range []struct {
-		name   string
-		card   core.Bounds
-		action core.Bounds
-	}{
-		{"source", sourceCard, sourceAction},
-		{"skill path", pathCard, pathAction},
-	} {
-		if item.action.Origin.X < item.card.Origin.X || item.action.Origin.X+item.action.Size.Width > item.card.Origin.X+item.card.Size.Width+0.5 {
-			t.Fatalf("%s action must stay inside its card: card=%+v action=%+v", item.name, item.card, item.action)
-		}
-		if item.action.Origin.Y < item.card.Origin.Y || item.action.Origin.Y+item.action.Size.Height > item.card.Origin.Y+item.card.Size.Height+0.5 {
-			t.Fatalf("%s action must stay inside its card vertically: card=%+v action=%+v", item.name, item.card, item.action)
-		}
+	if pathAction.Origin.X < firstPath.Origin.X-0.5 || pathAction.Origin.X+pathAction.Size.Width > firstPath.Origin.X+firstPath.Size.Width+0.5 {
+		t.Fatalf("path action must stay inside its row: row=%+v action=%+v", firstPath, pathAction)
 	}
 
 	switchTo("mcp")
 	waitExists(t, app, "id:mcp-page")
-	waitExists(t, app, "id:mcp-card-1")
 	waitExists(t, app, "id:mcp-path-card-1")
-	for _, pair := range [][2]string{{"mcp-card-0", "mcp-card-1"}, {"mcp-path-card-0", "mcp-path-card-1"}} {
-		first := app.Find("id:" + pair[0]).WindowFrame()
-		second := app.Find("id:" + pair[1]).WindowFrame()
-		if second.Origin.Y < first.Origin.Y+first.Size.Height+4 {
-			t.Fatalf("%s and %s should be separate cards with spacing: first=%+v second=%+v", pair[0], pair[1], first, second)
-		}
+	firstMcpPath := app.Find("id:mcp-path-card-0").WindowFrame()
+	secondMcpPath := app.Find("id:mcp-path-card-1").WindowFrame()
+	if math.Abs(float64(secondMcpPath.Origin.Y-(firstMcpPath.Origin.Y+firstMcpPath.Size.Height))) > 0.5 {
+		t.Fatalf("MCP path rows should be adjacent: first=%+v second=%+v", firstMcpPath, secondMcpPath)
+	}
+	openMcpServers(t, app)
+	waitExists(t, app, "id:mcp-card-1")
+	firstMcp := app.Find("id:mcp-card-0").WindowFrame()
+	secondMcp := app.Find("id:mcp-card-1").WindowFrame()
+	if math.Abs(float64(secondMcp.Origin.Y-(firstMcp.Origin.Y+firstMcp.Size.Height))) > 0.5 {
+		t.Fatalf("MCP server rows should be adjacent: first=%+v second=%+v", firstMcp, secondMcp)
 	}
 }
 
-func TestWorkspaceItemCardsGroupedFormsAndLongPaths(t *testing.T) {
+func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 	longDir := "/Users/example/workspace/" + strings.Repeat("nested-segment/", 14) + "skills"
 	longConfig := "/Users/example/workspace/" + strings.Repeat("nested-segment/", 14) + "mcp.json"
 	longDescription := "官方技能库（" + strings.Repeat("很长的来源说明标题", 6) + "）"
@@ -289,12 +303,7 @@ func TestWorkspaceItemCardsGroupedFormsAndLongPaths(t *testing.T) {
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 	waitExists(t, app, "id:skill-path-card-0")
 
-	assertSmallCard(t, app, "skill-path-card-0")
-	assertSmallCard(t, app, "source-card-0")
-	columnFrame := app.Find("id:skills-paths-column").WindowFrame()
-	if cardFrame := app.Find("id:skill-path-card-0").WindowFrame(); cardFrame.Origin.X+cardFrame.Size.Width > columnFrame.Origin.X+columnFrame.Size.Width+0.5 {
-		t.Fatalf("path card overflows its column: card=%+v column=%+v", cardFrame, columnFrame)
-	}
+	row := app.Find("id:skill-path-card-0").WindowFrame()
 	dirTrigger := app.Find("id:skill-path-dir-longpath")
 	if len(dirTrigger.Children) == 0 {
 		t.Fatal("path entry must render its directory line")
@@ -303,58 +312,44 @@ func TestWorkspaceItemCardsGroupedFormsAndLongPaths(t *testing.T) {
 	if dirText.MaxLines != 1 {
 		t.Fatalf("long path must stay on one truncated line: MaxLines=%d", dirText.MaxLines)
 	}
-	if frame := dirText.WindowFrame(); frame.Origin.X+frame.Size.Width > columnFrame.Origin.X+columnFrame.Size.Width+0.5 {
-		t.Fatalf("long path overflows its column: text=%+v column=%+v", frame, columnFrame)
+	if frame := dirText.WindowFrame(); frame.Origin.X < row.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > row.Origin.X+row.Size.Width+0.5 {
+		t.Fatalf("long path overflows its row: text=%+v row=%+v", frame, row)
 	}
-	headerFrame := app.Find("id:skill-path-card-edit-0").WindowFrame()
-	manageFrame := app.Find("id:skill-path-manage-0").WindowFrame()
-	if manageFrame.Origin.Y >= dirText.WindowFrame().Origin.Y {
-		t.Fatalf("manage action must sit in the entry header row above the details: action=%+v details=%+v", manageFrame, dirText.WindowFrame())
-	}
-	if manageFrame.Origin.X < headerFrame.Origin.X+headerFrame.Size.Width-0.5 {
-		t.Fatalf("manage action should follow the header instead of taking a column: header=%+v action=%+v", headerFrame, manageFrame)
-	}
-	// The source label path subtitle truncates too instead of wrapping.
-	sourcePath := app.Find("id:source-card-0 >> text:/" + regexp.QuoteMeta(longDir) + "/")
-	if sourcePath == nil {
-		t.Fatal("source path subtitle missing")
-	}
-	if sourcePath.MaxLines != 1 {
-		t.Fatalf("source path subtitle must be single-line: MaxLines=%d", sourcePath.MaxLines)
-	}
+	openSkillSources(t, app)
+	waitExists(t, app, "id:source-card-0")
+	sourceRow := app.Find("id:source-card-0").WindowFrame()
 	sourceTitle := app.Find("id:source-card-0 >> text:" + longDescription)
-	if sourceTitle == nil || sourceTitle.MaxLines != 2 {
-		t.Fatalf("long source title should clamp to two lines with full tooltip access: %+v", sourceTitle)
+	if sourceTitle == nil || sourceTitle.MaxLines != 1 {
+		t.Fatalf("long source title should clamp to one line with tooltip access: %+v", sourceTitle)
 	}
-	sourceHeader := app.Find("id:source-card-edit-0").WindowFrame()
-	sourceManage := app.Find("id:source-manage-0").WindowFrame()
-	if sourceManage.Origin.Y >= sourcePath.WindowFrame().Origin.Y || sourceManage.Origin.X < sourceHeader.Origin.X+sourceHeader.Size.Width-0.5 {
-		t.Fatalf("source action must sit in the header row, not a separate column: header=%+v action=%+v path=%+v", sourceHeader, sourceManage, sourcePath.WindowFrame())
+	if frame := sourceTitle.WindowFrame(); frame.Origin.X < sourceRow.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > sourceRow.Origin.X+sourceRow.Size.Width+0.5 {
+		t.Fatalf("source title overflows row: title=%+v row=%+v", frame, sourceRow)
+	}
+	sourceLabel := app.Find("id:source-cell-0 >> text:/" + regexp.QuoteMeta(longDir) + "/")
+	if sourceLabel == nil || sourceLabel.MaxLines != 1 {
+		t.Fatalf("source label subtitle must be single-line: %+v", sourceLabel)
 	}
 
-	// MCP path card keeps a truncated mono line inside its own small card.
 	switchTo("mcp")
-	waitExists(t, app, "id:mcp-page")
 	waitExists(t, app, "id:mcp-path-card-0")
-	assertSmallCard(t, app, "mcp-card-0")
-	assertSmallCard(t, app, "mcp-path-card-0")
-	configLine := app.Find("text:配置 " + longConfig)
+	pathRow := app.Find("id:mcp-path-card-0").WindowFrame()
+	configLine := app.Find("id:mcp-path-config-0 >> text:/" + regexp.QuoteMeta(longConfig) + "/")
 	if configLine == nil || configLine.MaxLines != 1 {
-		t.Fatalf("MCP path line must be single-line: view=%+v", configLine)
+		t.Fatalf("MCP path line must be single-line: %+v", configLine)
 	}
-	pathColumn := app.Find("id:mcp-paths-column").WindowFrame()
-	if frame := configLine.WindowFrame(); frame.Origin.X+frame.Size.Width > pathColumn.Origin.X+pathColumn.Size.Width+0.5 {
-		t.Fatalf("MCP path line overflows column: text=%+v column=%+v", frame, pathColumn)
+	if frame := configLine.WindowFrame(); frame.Origin.X < pathRow.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > pathRow.Origin.X+pathRow.Size.Width+0.5 {
+		t.Fatalf("MCP path line overflows row: text=%+v row=%+v", frame, pathRow)
 	}
 	mcpPathTitle := app.Find("text:very-long-mcp-path-name-for-layout-testing")
 	if mcpPathTitle == nil || mcpPathTitle.MaxLines != 1 {
 		t.Fatalf("long MCP path name should clamp to one line with tooltip: %+v", mcpPathTitle)
 	}
-	if frame := mcpPathTitle.WindowFrame(); frame.Origin.X+frame.Size.Width > pathColumn.Origin.X+pathColumn.Size.Width+0.5 {
-		t.Fatalf("MCP path title overflows column: title=%+v column=%+v", frame, pathColumn)
+	if frame := mcpPathTitle.WindowFrame(); frame.Origin.X < pathRow.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > pathRow.Origin.X+pathRow.Size.Width+0.5 {
+		t.Fatalf("MCP path title overflows row: title=%+v row=%+v", frame, pathRow)
 	}
 
-	// MCP form is grouped into basic/connection/advanced sections and stays in the window.
+	// MCP form is grouped and stays in the window, reachable from the servers subpage.
+	openMcpServers(t, app)
 	app.Press("id:mcp-create-open")
 	waitExists(t, app, "id:mcp-create-dialog")
 	for _, id := range []string{"mcp-form-basic", "mcp-form-connection", "mcp-form-advanced", "mcp-name", "mcp-homepage", "mcp-args", "mcp-env", "mcp-timeout", "mcp-submit"} {
@@ -420,7 +415,7 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
-	waitExists(t, app, "id:skills-columns")
+	waitExists(t, app, "id:skills-paths-table-header")
 
 	// Skill manage (wide) dialog stays inside the window with fixed footer.
 	app.Press("id:skill-path-manage-0")
@@ -432,6 +427,7 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	waitGone(t, app, "id:skill-manage-dialog")
 
 	// Import dialog with its tallest form (batch JSON) keeps footer visible.
+	openSkillSources(t, app)
 	app.Press("id:skills-add-source")
 	waitExists(t, app, "id:skill-import-dialog")
 	app.Press("id:skill-import-kind-batch")
@@ -477,7 +473,7 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	waitGone(t, app, "id:mcp-sync-dialog")
 }
 
-func TestWorkspaceItemCardsHoverWholeCardAndPressRegions(t *testing.T) {
+func TestWorkspaceTableRowsHoverAndPressRegions(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
@@ -485,39 +481,9 @@ func TestWorkspaceItemCardsHoverWholeCardAndPressRegions(t *testing.T) {
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)
 	app := startSkillsView(t, api)
-	waitExists(t, app, "id:source-card-0")
 	waitExists(t, app, "id:skill-path-card-0")
 
-	source := app.Find("id:source-card-0")
-	baseBackground := source.Style.Background
-	app.Hover("id:source-card-edit-0")
-	source = app.Find("id:source-card-0")
-	if !source.Hovered || source.Style.Background == baseBackground {
-		t.Fatalf("hovering source card header must highlight the whole card: hovered=%v base=%v hover=%v", source.Hovered, baseBackground, source.Style.Background)
-	}
-	if got := app.Find("id:source-card-edit-0").Style.Background; got != 0 {
-		t.Fatalf("source card header must not paint a separate hover block: background=%v", got)
-	}
-	app.HoverOut()
-	source = app.Find("id:source-card-0")
-	if source.Hovered || source.Style.Background != baseBackground {
-		t.Fatalf("leaving source card must restore rest state: hovered=%v background=%v want=%v", source.Hovered, source.Style.Background, baseBackground)
-	}
-
-	pathCard := app.Find("id:skill-path-card-0")
-	pathBase := pathCard.Style.Background
-	app.Hover("id:skill-path-dir-codex")
-	pathCard = app.Find("id:skill-path-card-0")
-	if !pathCard.Hovered || pathCard.Style.Background == pathBase {
-		t.Fatalf("hovering path card detail must highlight the whole card: hovered=%v base=%v hover=%v", pathCard.Hovered, pathBase, pathCard.Style.Background)
-	}
-	if got := app.Find("id:skill-path-card-edit-0").Style.Background; got != 0 {
-		t.Fatalf("path card header must not paint a separate hover block: background=%v", got)
-	}
-	app.HoverOut()
-
-	// Detail click follows the same edit path as the header; the action button
-	// stays independent and never opens the editor.
+	// Detail click follows the same edit path as the title button.
 	app.Press("id:skill-path-dir-codex")
 	waitExists(t, app, "id:skill-path-dialog")
 	app.Press("id:skill-path-cancel")
@@ -525,6 +491,28 @@ func TestWorkspaceItemCardsHoverWholeCardAndPressRegions(t *testing.T) {
 	app.Press("id:skill-path-manage-0")
 	waitExists(t, app, "id:skill-manage-dialog")
 	if app.Exists("id:skill-path-dialog") {
-		t.Fatal("path card action button must not trigger the edit dialog")
+		t.Fatal("path row action button must not trigger the edit dialog")
+	}
+	app.Press("id:skill-manage-close")
+	waitGone(t, app, "id:skill-manage-dialog")
+
+	openSkillSources(t, app)
+	waitExists(t, app, "id:source-card-0")
+	source := app.Find("id:source-card-0")
+	baseBackground := source.Style.Background
+	app.Hover("id:source-cell-0")
+	source = app.Find("id:source-card-0")
+	if !source.Hovered || source.Style.Background == baseBackground {
+		t.Fatalf("hovering source row content must highlight the whole row: hovered=%v base=%v hover=%v", source.Hovered, baseBackground, source.Style.Background)
+	}
+	app.HoverOut()
+	source = app.Find("id:source-card-0")
+	if source.Hovered || source.Style.Background != baseBackground {
+		t.Fatalf("leaving source row must restore rest state: hovered=%v background=%v want=%v", source.Hovered, source.Style.Background, baseBackground)
+	}
+	app.Press("id:source-manage-0")
+	waitExists(t, app, "id:source-associated-dialog")
+	if app.Exists("id:source-edit-dialog") {
+		t.Fatal("source action button must not trigger the edit dialog")
 	}
 }

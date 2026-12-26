@@ -99,7 +99,7 @@ func TestWS08WorkspaceLeaveDiscardsInFlight(t *testing.T) {
 	app.Settle()
 	app.WaitFor("id:mcp-page", time.Second)
 	app.WaitFor("id:mcp-panel", time.Second)
-	app.WaitFor("id:mcp-card-0", time.Second)
+	app.WaitFor("id:mcp-paths-table-header", time.Second)
 	app.WaitForGone("id:skills-page", time.Second)
 	if got := api.count("GetWorkspaceState"); got != 3 {
 		t.Fatalf("GetWorkspaceState calls = %d, want 3 after entering MCP", got)
@@ -109,7 +109,7 @@ func TestWS08WorkspaceLeaveDiscardsInFlight(t *testing.T) {
 	case <-time.After(20 * time.Millisecond):
 	}
 	app.Settle()
-	if app.Exists("id:workspace-load-error") || !app.Exists("id:mcp-card-0") {
+	if app.Exists("id:workspace-load-error") || !app.Exists("id:mcp-paths-table-header") {
 		t.Fatal("late stale response changed the active page")
 	}
 }

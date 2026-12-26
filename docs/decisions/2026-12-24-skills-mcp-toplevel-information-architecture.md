@@ -1,7 +1,7 @@
 # Skills 与 MCP 拆为顶层页并以独立条目小卡片呈现
 
 - 日期：2026-12-24
-- 状态：生效中
+- 状态：部分失效（展示区为独立小卡片的部分被 [2026-12-26-workspace-table-pages-and-unified-navigation](2026-12-26-workspace-table-pages-and-unified-navigation.md) 取代；顶层页与单页头的方向保留）中
 - 来源：用户要求（重构配置页信息架构）
 - 关联：[app-shell](../features/app-shell.md)、[workspace](../features/workspace.md)、[workspace-skills](../features/workspace-skills.md)、[workspace-mcp](../features/workspace-mcp.md)、[bdd-workspace](../context/bdd-workspace.md)、[ui-design-language](../context/ui-design-language.md)
 
