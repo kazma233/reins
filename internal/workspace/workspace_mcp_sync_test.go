@@ -588,3 +588,62 @@ func filterSyncPreviewItems(items []McpSyncPreviewItem, action McpSyncAction) []
 	}
 	return kept
 }
+
+func TestInspectionMCPPathListsManagedAndUnmanagedEntries(t *testing.T) {
+	store, root := newTestStore(t, "mcp-path-inspection")
+	claudeConfig, _ := syncTestConfig(t, store, root)
+	writeFileT(t, claudeConfig, `{"mcpServers": {"alpha": {"type": "stdio", "command": "npx"}, "manual-sse": {"type": "sse", "url": "https://manual.example.com"}}}`)
+
+	state, err := WorkspaceStateInner(store)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	if state.Inspection == nil || len(state.Inspection.McpPaths) == 0 {
+		t.Fatal("inspection.mcpPaths missing")
+	}
+	var claude *McpPathInspection
+	for i := range state.Inspection.McpPaths {
+		if state.Inspection.McpPaths[i].PathID == "claude" {
+			claude = &state.Inspection.McpPaths[i]
+		}
+	}
+	if claude == nil || claude.State != PathStatePresent {
+		t.Fatalf("claude path inspection = %+v", claude)
+	}
+	if len(claude.Entries) != 2 {
+		t.Fatalf("entries = %+v", claude.Entries)
+	}
+	byName := map[string]McpPathEntryInspection{}
+	for _, entry := range claude.Entries {
+		byName[entry.Name] = entry
+	}
+	if !byName["alpha"].Managed || byName["alpha"].Detail == "" {
+		t.Fatalf("alpha should be managed: %+v", byName["alpha"])
+	}
+	if byName["manual-sse"].Managed || byName["manual-sse"].Detail != "该条目不在 Reins 登记里，非受管。" {
+		t.Fatalf("manual-sse should be unmanaged: %+v", byName["manual-sse"])
+	}
+	if _, missing := byName["beta"]; missing {
+		t.Fatal("beta is not written and must not be listed in path entries")
+	}
+}
+
+func TestInspectionMCPPathRecordsReadError(t *testing.T) {
+	store, root := newTestStore(t, "mcp-path-inspection-error")
+	claudeConfig, _ := syncTestConfig(t, store, root)
+	writeFileT(t, claudeConfig, `{not-json`)
+
+	state, err := WorkspaceStateInner(store)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	var claude *McpPathInspection
+	for i := range state.Inspection.McpPaths {
+		if state.Inspection.McpPaths[i].PathID == "claude" {
+			claude = &state.Inspection.McpPaths[i]
+		}
+	}
+	if claude == nil || claude.State != PathStateError || claude.Detail == "" || len(claude.Entries) != 0 {
+		t.Fatalf("broken path inspection = %+v", claude)
+	}
+}

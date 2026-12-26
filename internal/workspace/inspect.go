@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"sort"
 
 	"reins/internal/agents"
 	"reins/internal/support"
@@ -84,12 +85,73 @@ func inspectAppStateDocument(rawContent string, configPath string, env *support.
 		mcps = append(mcps, *inspection)
 	}
 
+	mcpPaths := make([]McpPathInspection, 0, len(config.McpPaths))
+	for _, name := range sortedKeys(config.McpPaths) {
+		mcpPaths = append(mcpPaths, inspectMCPPathEntries(config.McpPaths[name], name, config, entryCache))
+	}
+
 	return &WorkspaceInspection{
 		ConfigPath: support.DisplayPath(configPath),
 		SkillPaths: skillPaths,
 		Mcps:       mcps,
+		McpPaths:   mcpPaths,
 		Warnings:   warnings,
 	}, nil
+}
+
+// inspectMCPPathEntries：一条 MCP 路径配置文件里实际存在的条目。登记的
+// server 按 writer 认领键命中即受管（managed），其余条目只读展示为非受管
+// （unmanaged）；缺失的登记 server 不列出。读取失败整条路径记 error。
+func inspectMCPPathEntries(
+	path *ResolvedMcpPath,
+	name string,
+	config *ResolvedManagerConfig,
+	entryCache map[mcpEntryCacheKey]mcpEntryCacheValue,
+) McpPathInspection {
+	existing, err := readExistingMCPEntriesCached(entryCache, path, path.ConfigPath)
+	if err != nil {
+		return McpPathInspection{
+			PathID:  name,
+			State:   PathStateError,
+			Detail:  fmt.Sprintf("读取目标配置失败：%v", err),
+			Entries: []McpPathEntryInspection{},
+		}
+	}
+	writer := mcpFormatWriterFor(path.MCPConfigType)
+	managedByKey := map[string]string{}
+	for _, mcp := range config.Mcps {
+		key := writer.entryKeyFor(mcp.Name)
+		if _, exists := managedByKey[key]; !exists {
+			managedByKey[key] = mcp.Name
+		}
+	}
+	keys := make([]string, 0, len(existing))
+	for key := range existing {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	entries := make([]McpPathEntryInspection, 0, len(keys))
+	for _, key := range keys {
+		if serverName, managed := managedByKey[key]; managed {
+			entries = append(entries, McpPathEntryInspection{
+				Name:    serverName,
+				Managed: true,
+				Detail:  "目标配置里已经存在同名条目。",
+			})
+			continue
+		}
+		entries = append(entries, McpPathEntryInspection{
+			Name:    key,
+			Managed: false,
+			Detail:  "该条目不在 Reins 登记里，非受管。",
+		})
+	}
+	return McpPathInspection{
+		PathID:  name,
+		State:   PathStatePresent,
+		Detail:  "目标配置读取成功。",
+		Entries: entries,
+	}
 }
 
 // linkOf：按条目名取链接归属（skillDirLinks 一次遍历的查找封装）。

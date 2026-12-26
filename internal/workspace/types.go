@@ -325,7 +325,25 @@ type WorkspaceInspection struct {
 	ConfigPath string                `json:"configPath"`
 	SkillPaths []SkillPathInspection `json:"skillPaths"`
 	Mcps       []McpInspection       `json:"mcps"`
+	McpPaths   []McpPathInspection   `json:"mcpPaths"`
 	Warnings   []string              `json:"warnings"`
+}
+
+// McpPathInspection：单条 MCP 路径配置文件里查到的条目（已关联 + 非受管）。
+// State 为 present 表示读取成功，error 时 Detail 带读取失败原因且 Entries 为空。
+type McpPathInspection struct {
+	PathID  string                   `json:"pathId"`
+	State   McpPathState             `json:"state"`
+	Detail  string                   `json:"detail"`
+	Entries []McpPathEntryInspection `json:"entries"`
+}
+
+// McpPathEntryInspection：单条路径里已存在的一个条目；Managed 区分 Reins
+// 登记的 server 与配置文件里已有但不归 Reins 管理的条目（非受管）。
+type McpPathEntryInspection struct {
+	Name    string `json:"name"`
+	Managed bool   `json:"managed"`
+	Detail  string `json:"detail"`
 }
 
 // SkillPathInspection：技能路径巡检（dirLink 为「写 null」的 Option）。

@@ -146,7 +146,7 @@
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| MCP-01 | MCP 首页路径表 / MCP 服务子页导航、动作分配、统一返回按钮、表头列对齐无卡片行、巡检 pill、摘要、问题行、同步弹窗 | MCP 顶层页 | `TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestWorkspaceTablesLongContentStaysInsideRows`、`TestMCPSyncMatrixHeadersClampLongNames` | 已覆盖 |
+| MCP-01 | MCP 首页路径表（含 MCP 条目 pill，颜色区分受管/非受管）/ MCP 服务子页导航、动作分配、统一返回按钮、表头列对齐无卡片行、摘要、问题行、同步弹窗 | MCP 顶层页 | `TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestWorkspaceTablesLongContentStaysInsideRows`、`TestMCPSyncMatrixHeadersClampLongNames`、`TestMCPPathMCPColumnShowsOnlyExistingEntries`、`TestInspectionMCPPathListsManagedAndUnmanagedEntries`、`TestInspectionMCPPathRecordsReadError` | 已覆盖 |
 | MCP-02 | 服务表单字段/一次算全字段错误/KEY=VALUE 解析/transport payload/回填 | MCP 服务弹窗 + Go 校验 | `TestMcpFormValidationParsingAndPayload` | 已覆盖 |
 | MCP-03 | 服务创建/保存、改名已装确认、失败留弹窗、关两窗、先重读后回调 | 服务弹窗编排 | `TestMCP03MCPCreateRenameAndDeleteFlows` | 已覆盖 |
 | MCP-04 | 服务删除确认 duplicate 文案、先盘面清理后提交登记、问题条目可删、失败保留 | 服务删除确认 | `TestMCP03MCPCreateRenameAndDeleteFlows`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches` | 已覆盖 |

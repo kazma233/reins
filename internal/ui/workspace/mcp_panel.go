@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	mcpServersTableColumns = "minmax(180px, 1.4fr) 88px minmax(240px, 2fr) minmax(200px, 1.6fr)"
-	mcpPathsTableColumns   = "minmax(180px, 1.3fr) minmax(280px, 2.4fr) minmax(140px, 1fr)"
+	mcpServersTableColumns = "minmax(180px, 1.4fr) 88px minmax(240px, 2.4fr)"
+	mcpPathsTableColumns   = "minmax(160px, 1.1fr) minmax(220px, 1.8fr) minmax(120px, 0.8fr) minmax(280px, 2.4fr)"
 )
 
 type mcpPanel struct {
@@ -119,9 +119,10 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 		config := doc.Config
 		problems := configProblemsOf(doc)
 		mcpPathProblems := problemsInKind(problems, domain.ConfigEntryMcpPath)
+		inspectionByPath := mcpPathInspectionByID(state.Inspection)
 
 		rows := []core.Node{tableHeaderRow(cx, "mcp-paths-table-header", mcpPathsTableColumns,
-			[]string{"名称", "配置文件", "前缀"}, false)}
+			[]string{"名称", "配置文件", "前缀", "MCP"}, false)}
 		for _, problem := range mcpPathProblems {
 			problemCopy := problem
 			var onDelete func()
@@ -176,7 +177,15 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			}
 			configCell := core.View{
 				TestID: "mcp-path-config-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
-				Children: []core.Node{truncatedCodeLine(path.ConfigPath, c.Muted)},
+				Children: []core.Node{shared.Tooltip{
+					Text:  path.ConfigPath,
+					Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					Trigger: core.Text{
+						Content: path.ConfigPath, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+						Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+						StyleFunc: ui.Colored(c.Muted),
+					},
+				}},
 			}
 			prefixCell := core.View{
 				TestID: "mcp-path-prefix-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
@@ -186,6 +195,17 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			} else {
 				prefixCell.Children = []core.Node{emptyCell("mcp-path-prefix-empty-" + itoa(idx))}
 			}
+			mcpCell := core.View{
+				TestID: "mcp-path-mcp-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
+			}
+			if groups := mcpPathGroups(cx, inspectionByPath, path.Name, idx); len(groups) > 0 {
+				mcpCell.Children = []core.Node{core.View{
+					Style:    core.Style{Direction: core.Column, Gap: 4, MinWidth: core.Pt(0)},
+					Children: groups,
+				}}
+			} else {
+				mcpCell.Children = []core.Node{emptyCell("mcp-path-mcp-empty-" + itoa(idx))}
+			}
 			rows = append(rows, core.View{
 				TestID:  "mcp-path-card-" + itoa(idx),
 				OnPress: func(core.PressEvent) { edit() },
@@ -194,7 +214,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					Padding: core.Symmetric(10, 8), Borders: core.Edges{Bottom: 1},
 				}),
 				StyleFunc: tableRowStyleTokens(cx),
-				Children:  []core.Node{nameCell, configCell, prefixCell},
+				Children:  []core.Node{nameCell, configCell, prefixCell, mcpCell},
 			})
 		}
 
@@ -245,18 +265,11 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			return core.Group(nil)
 		}
 		config := doc.Config
-		inspection := state.Inspection
 		problems := configProblemsOf(doc)
 		mcpProblems := problemsInKind(problems, domain.ConfigEntryMcp)
-		inspectionByName := map[string]*domain.McpInspection{}
-		if inspection != nil {
-			for i := range inspection.Mcps {
-				inspectionByName[inspection.Mcps[i].Name] = &inspection.Mcps[i]
-			}
-		}
 
 		rows := []core.Node{tableHeaderRow(cx, "mcp-servers-table-header", mcpServersTableColumns,
-			[]string{"服务", "传输", "摘要", "MCP 路径"}, false)}
+			[]string{"服务", "传输", "摘要"}, false)}
 		for _, problem := range mcpProblems {
 			problemCopy := problem
 			duplicate := false
@@ -343,32 +356,6 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				TestID: "mcp-summary-" + itoa(idx), Style: core.Style{Gap: 2, MinWidth: core.Pt(0)},
 				Children: summaryChildren,
 			}
-			pathsCell := core.View{
-				TestID: "mcp-paths-state-" + mcp.Name, Style: core.Style{MinWidth: core.Pt(0)},
-			}
-			if insp, ok := inspectionByName[mcp.Name]; ok && len(insp.Paths) > 0 {
-				pills := make([]core.Node, 0, len(insp.Paths))
-				for _, snapPath := range insp.Paths {
-					statePath := snapPath
-					tone := shared.ToneNeutral
-					switch statePath.State {
-					case domain.PathStatePresent:
-						tone = shared.ToneSuccess
-					case domain.PathStateError:
-						tone = shared.ToneDanger
-					}
-					pills = append(pills, shared.Tooltip{
-						Text:    statePath.Detail,
-						Trigger: shared.BadgeTestID(statePath.PathID, tone, "mcp-state-"+mcp.Name+"-"+statePath.PathID),
-					})
-				}
-				pathsCell.Children = []core.Node{core.View{
-					Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4, MinWidth: core.Pt(0)},
-					Children: pills,
-				}}
-			} else {
-				pathsCell.Children = []core.Node{emptyCell("mcp-paths-state-empty-" + mcp.Name)}
-			}
 			rows = append(rows, core.View{
 				TestID:  "mcp-card-" + itoa(idx),
 				OnPress: func(core.PressEvent) { edit() },
@@ -377,7 +364,7 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					Padding: core.Symmetric(10, 8), Borders: core.Edges{Bottom: 1},
 				}),
 				StyleFunc: tableRowStyleTokens(cx),
-				Children:  []core.Node{nameCell, transportCell, summaryCell, pathsCell},
+				Children:  []core.Node{nameCell, transportCell, summaryCell},
 			})
 		}
 
@@ -411,4 +398,58 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			},
 		}
 	})
+}
+
+// mcpPathGroups 构建路径行的 MCP 列：只展示配置文件里已存在的条目。
+// 登记的命中显示为绿色，配置文件里存在但不在登记的显示为白色中性；
+// 读取失败整条路径单独提示；未关联的登记 server 不展示。
+func mcpPathGroups(cx *core.Scope, byPath map[string]domain.McpPathInspection, pathID string, idx int) []core.Node {
+	inspection, ok := byPath[pathID]
+	if !ok {
+		return nil
+	}
+	if inspection.State == domain.PathStateError {
+		return []core.Node{shared.Tooltip{
+			Text: inspection.Detail,
+			Trigger: core.View{
+				TestID: "mcp-path-failed-" + itoa(idx),
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)},
+				Children: []core.Node{core.Text{
+					Content: "读取失败", Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Danger),
+				}},
+			},
+		}}
+	}
+	if len(inspection.Entries) == 0 {
+		return nil
+	}
+	pills := make([]core.Node, 0, len(inspection.Entries))
+	for _, entry := range inspection.Entries {
+		testID := "mcp-state-" + entry.Name + "-" + pathID
+		tone := shared.ToneSuccess
+		if !entry.Managed {
+			testID = "mcp-state-unmanaged-" + entry.Name + "-" + pathID
+			tone = shared.ToneNeutral
+		}
+		pills = append(pills, shared.Tooltip{
+			Text:    entry.Detail,
+			Trigger: shared.BadgeTestID(entry.Name, tone, testID),
+		})
+	}
+	return []core.Node{core.View{
+		TestID:   "mcp-path-entries-" + itoa(idx),
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4, MinWidth: core.Pt(0)},
+		Children: pills,
+	}}
+}
+
+func mcpPathInspectionByID(inspection *domain.WorkspaceInspection) map[string]domain.McpPathInspection {
+	byPath := map[string]domain.McpPathInspection{}
+	if inspection == nil {
+		return byPath
+	}
+	for _, path := range inspection.McpPaths {
+		byPath[path.PathID] = path
+	}
+	return byPath
 }

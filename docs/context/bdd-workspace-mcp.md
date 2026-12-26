@@ -7,12 +7,12 @@
 
 **Given** MCP 顶层页（`id:mcp-page`，页头 MCP + `id:mcp-refresh`）已加载 MCP 服务与 MCP 路径（含巡检 paths present/missing/error、sseUnsupported、configPrefix 空/非空、createdAt/homepage、各类问题条目、文档级 `$zero` 问题）；首页只放 MCP 路径表（`mcp-paths-table`），服务通过页头「管理 MCP 服务」进入 MCP 服务子页（`PageHeaderWithBack` + `mcp-servers-back` + `mcp-servers-table`）。  
 **Then** 首页页头动作区 `id:mcp-panel-actions` 只保留管理 MCP 服务（secondary，进入服务子页）；MCP 路径表头动作区 `mcp-paths-actions` 放同步（primary）、新增 MCP 路径（secondary）、刷新，均 `disabled=runningAction`；服务子页页头只放返回按钮/标题/说明，MCP 服务表头上方动作区 `mcp-servers-actions` 放新增 MCP 服务（primary）与刷新；进入/返回子页不重新读取工作区状态，刷新保持当前子页，切换顶层模式回首页。  
-**And** 首页 MCP 路径表（标题「MCP 路径 · N 项」，`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀`，先 `mcpPathProblems` 错误行再路径行（`mcp-path-card-N` 无卡片表面、表头对齐、hairline 分隔），空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」；服务子页 MCP 服务表（标题「MCP 服务 · N 项」，解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要 | MCP 路径`，先 `mcpProblems` 错误行再服务行（`mcp-card-N`），无问题无服务显示「当前还没有 MCP 服务。」；页面上方文档级 `$zero` 问题提示条 hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。` 无删除且不成卡。  
+**And** 首页 MCP 路径表（标题「MCP 路径 · N 项」，`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀 | MCP`，先 `mcpPathProblems` 错误行再路径行（`mcp-path-card-N` 无卡片表面、表头对齐、hairline 分隔），空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」；服务子页 MCP 服务表（标题「MCP 服务 · N 项」，解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要`，先 `mcpProblems` 错误行再服务行（`mcp-card-N`），无问题无服务显示「当前还没有 MCP 服务。」；页面上方文档级 `$zero` 问题提示条 hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。` 无删除且不成卡。  
 **And** 整页读取错误 AppLoadError（retrying=runningAction，重试 retryWorkspaceState）；runningAction 显示「正在检查状态...」。  
 **When** 在服务子页渲染 MCP 服务表行。  
-**Then** 服务列 = 名称 + 有 createdAt 时第二行「新增于 {formatTimestamp}」；传输列 = `stdio`/`HTTP`/`SSE`；摘要列 = 命令或 URL（stdio `[command,...args].join(" ").trim()` 空则 `stdio`，远程 url 空则 `sse`/`http` 否则 url），有 homepage 时第二行 `主页 {homepage}`；「MCP 路径」列每巡检路径一个不可点 pill `mcp-state-{name}-{pathId}`，title=detail，present 高亮 / missing 中性 / error 危险，无 paths 显示弱化 `—`；整行或标题按钮（aria-label `编辑 MCP 服务：{name}`、disabled=loading/runningAction）打开编辑弹窗，整行 hover/active 高亮，行上无编辑/删除按钮。  
+**Then** 服务列 = 名称 + 有 createdAt 时第二行「新增于 {formatTimestamp}」；传输列 = `stdio`/`HTTP`/`SSE`；摘要列 = 命令或 URL（stdio `[command,...args].join(" ").trim()` 空则 `stdio`，远程 url 空则 `sse`/`http` 否则 url），有 homepage 时第二行 `主页 {homepage}`；整行或标题按钮（aria-label `编辑 MCP 服务：{name}`、disabled=loading/runningAction）打开编辑弹窗，整行 hover/active 高亮，行上无编辑/删除按钮。  
 **When** 在首页渲染 MCP 路径表行。  
-**Then** 名称单行截断 + Tooltip；配置文件列为等宽 `configPath` 单行截断 + Tooltip；前缀列 configPrefix 非空时等宽显示，空显示弱化 `—`；不显示 configType/格式说明；整行或标题按钮（aria-label `编辑 MCP 路径：{name}`、runningAction 禁用）打开编辑弹窗，整行 hover/active 高亮；无删除按钮。
+**Then** 名称单行截断 + Tooltip；配置文件列为等宽 `configPath` 最多两行换行截断 + Tooltip；前缀列 configPrefix 非空时等宽显示，空显示弱化 `—`；MCP 列只展示该路径配置文件里已存在的条目：登记的 server 已写入为成功色（绿色）pill `mcp-state-{name}-{pathId}`（title=detail），存在但不在登记/非 Reins 认领的条目为白色中性 pill `mcp-state-unmanaged-{name}-{pathId}`（title 说明非受管）；列内不显示「已关联 / 未关联 / 非受管」文字标签，分组只靠 pill 颜色区分；未关联（missing）不展示；路径读取失败显示 `读取失败` 危险提示（title=detail）；无可展示条目显示弱化 `—`；不显示 configType/格式说明；整行或标题按钮（aria-label `编辑 MCP 路径：{name}`、runningAction 禁用）打开编辑弹窗，整行 hover/active 高亮；无删除按钮。
 
 ## MCP-02 服务表单校验、解析与 payload
 

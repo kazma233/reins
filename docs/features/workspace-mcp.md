@@ -44,6 +44,7 @@
 - 配置视图 `McpPathView` **不含 configType**：包含 name、configPath(DisplayPath)、configPrefix、mcpFormatDescription、mcpFormatExamples、prefixRequired、sseUnsupported；按 pathId 字典序输出。
 - SSE 防呆知识在 `internal/agents`（当前 pi 的 `mcp.json` 不接受 legacy SSE），后端按**配置文件路径**判定（展开/项目相对路径后缀、大小写不敏感），与路径条目名无关，下发 `sseUnsupported`；矩阵禁用 SSE server 在该路径的格子并给出原因 `该工具不接受 SSE transport 的 MCP。`。
 - 巡检 `inspection.mcps`：每个解析得了的 server 对每条解析得了的路径按 writer 认领键查在场：存在 `present`（detail「目标配置里已经存在同名条目。」）；缺失 `missing`（detail「目标配置里还没有同名条目。」）；读取/解析失败 `error`（detail「读取目标配置失败：{err}」）。同一次巡检按路径缓存条目读取；只读不改文件。问题条目没有巡检。
+- 路径侧的条目视图 `inspection.mcpPaths`：每条解析得了的路径列出其配置文件里实际存在的条目（`entries`）：登记的 server 且按 writer 认领键命中为 `managed: true`（名称取登记 server 名）；配置文件里存在但不在 `config.mcps` 登记/不是 Reins 认领键的条目为 `managed: false`（名称取文件里的条目键，含工具自有前缀条目与手工条目）；登记 server 缺失不列出。路径读取失败时该路径 `state: error`、`detail` 带「读取目标配置失败：{err}」，`entries` 为空。未登记条目只读展示，不参与同步矩阵。
 
 ### 1.4 矩阵同步语义
 
@@ -68,16 +69,16 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 
 - 页头动作区：首页页头只保留**管理 MCP 服务**（secondary，进入服务子页）；MCP 路径表头动作区 `mcp-paths-actions` 为**同步**（primary）、**新增 MCP 路径**（secondary）、刷新 `mcp-refresh`，均按 runningAction 禁用；服务子页页头只放返回按钮与标题，MCP 服务表头上方动作区 `mcp-servers-actions` 放**新增 MCP 服务**（primary）与刷新 `mcp-refresh`（与首页不同时渲染）。
 - 首页与子页各自一个独立滚动区（`mcp-paths-scroll` / `mcp-servers-scroll`），表头固定在滚动区上方，展示区为单张全宽无卡片表格（共享 `GridTracks` 列模板、单行表头、行间 hairline、整行 hover/active 与点击编辑）：
-  - **MCP 路径表**（`mcp-paths-table`，标题 `mcp-paths-header`「MCP 路径 · N 项」，N=`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀`；先渲染 `mcpPathProblems` 作为同表错误行，再渲染 MCP 路径行；空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」。
-  - **MCP 服务表**（`mcp-servers-table`，标题 `mcp-servers-header`「MCP 服务 · N 项」，N=解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要 | MCP 路径`；先渲染 `mcpProblems` 错误行，再渲染 MCP 服务行；空态「当前还没有 MCP 服务。」。
+  - **MCP 路径表**（`mcp-paths-table`，标题 `mcp-paths-header`「MCP 路径 · N 项」，N=`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀 | MCP`；先渲染 `mcpPathProblems` 作为同表错误行，再渲染 MCP 路径行；空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」。
+  - **MCP 服务表**（`mcp-servers-table`，标题 `mcp-servers-header`「MCP 服务 · N 项」，N=解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要`；先渲染 `mcpProblems` 错误行，再渲染 MCP 服务行；空态「当前还没有 MCP 服务。」。
   - 两页视图上方渲染文档级问题提示条（kind `$zero`，hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。`，无删除，不成卡）。
   - 整页读取错误 `AppLoadError`（retrying=runningAction，重试 `retryWorkspaceState`）；`runningAction` 时显示「正在检查状态...」。
 - **MCP 服务行**：
   - 整行（`mcp-card-N`）或标题按钮（`mcp-card-edit-{name}`，`aria-label="编辑 MCP 服务：{name}"`，`disabled=runningAction`）点击打开编辑弹窗，hover/active 高亮整行；runningAction 时不可点；行上无编辑/删除按钮。
-  - 列显示：服务 = 名称 + 有 `createdAt` 时第二行「新增于 {formatTimestamp(createdAt)}」；传输 = `stdio` / `HTTP` / `SSE`；摘要 = 命令或 URL（stdio 为 `[command, ...args].join(" ").trim()` 空则 `stdio`，远程为 url 空则 `sse`/`http`），有 `homepage` 时第二行「主页 {homepage}」，等宽单行截断 + Tooltip；MCP 路径 = 遍历巡检 `paths`，每个显示 `mcp-state-{name}-{pathId}` pill（tooltip=detail，present 高亮 / missing 中性 / error 危险），无 paths 时显示弱化 `—`。
+  - 列显示：服务 = 名称 + 有 `createdAt` 时第二行「新增于 {formatTimestamp(createdAt)}」；传输 = `stdio` / `HTTP` / `SSE`；摘要 = 命令或 URL（stdio 为 `[command, ...args].join(" ").trim()` 空则 `stdio`，远程为 url 空则 `sse`/`http`），有 `homepage` 时第二行「主页 {homepage}」，等宽单行截断 + Tooltip。
 - **MCP 路径行**：
   - 整行（`mcp-path-card-N`）或标题按钮（`mcp-path-card-edit-{name}`，`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）点击打开编辑弹窗，hover/active 高亮整行；无删除按钮。
-  - 列显示：名称（单行截断 + Tooltip）；配置文件（等宽 `configPath` 单行截断 + Tooltip）；前缀（`configPrefix` 非空时等宽显示，空时弱化 `—`）；不显示 configType/格式说明。
+  - 列显示：名称（单行截断 + Tooltip）；配置文件（等宽 `configPath` 最多两行换行截断 + Tooltip）；前缀（`configPrefix` 非空时等宽显示，空时弱化 `—`）；MCP = 只展示该路径配置文件里已存在的条目，不展示未关联：登记的 server 且命中认领键为成功色（绿色）pill `mcp-state-{name}-{pathId}`（tooltip=detail）；存在但不在登记/非 Reins 认领的条目为中性（白色）pill `mcp-state-unmanaged-{name}-{pathId}`（tooltip=「该条目不在 Reins 登记里，非受管。」）；列内**不渲染「已关联 / 未关联 / 非受管」文字标签**，分组只靠 pill 颜色区分；路径读取失败时显示 `读取失败` 危险色提示（tooltip=detail）。登记 server 缺失（`missing`）不展示；没有可展示条目时显示弱化 `—`；不显示 configType/格式说明。
 - 问题条目：MCP 类（kind `mcp`）删除 → 打开删除 MCP 确认，`serverNames=[problem.id]`，`duplicate = config.mcps.some(name===problem.id)`；MCP 路径类（kind `mcpPath`）删除 → 打开路径删除确认，带问题原因作为 `cleanupBlockedReason`（跳过清理预演、只删登记）；无名字不可删；详见 §3、§4。
 
 ## 3. MCP 服务创建 / 编辑 / 删除

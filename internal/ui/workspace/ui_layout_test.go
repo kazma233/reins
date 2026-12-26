@@ -179,6 +179,7 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 		{"mcp-paths-table-header >> text:名称", "mcp-path-name-0"},
 		{"mcp-paths-table-header >> text:配置文件", "mcp-path-config-0"},
 		{"mcp-paths-table-header >> text:前缀", "mcp-path-prefix-0"},
+		{"mcp-paths-table-header >> text:MCP", "mcp-path-mcp-0"},
 	})
 	openMcpServers(t, app)
 	for _, id := range []string{
@@ -209,7 +210,6 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 		{"mcp-servers-table-header >> text:服务", "mcp-cell-0"},
 		{"mcp-servers-table-header >> text:传输", "mcp-transport-0"},
 		{"mcp-servers-table-header >> text:摘要", "mcp-summary-0"},
-		{"mcp-servers-table-header >> text:MCP 路径", "mcp-paths-state-alpha"},
 	})
 	if api.count("GetWorkspaceState") != 2 {
 		t.Fatalf("entering MCP loads once, calls=%d", api.count("GetWorkspaceState"))
@@ -333,8 +333,8 @@ func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 	waitExists(t, app, "id:mcp-path-card-0")
 	pathRow := app.Find("id:mcp-path-card-0").WindowFrame()
 	configLine := app.Find("id:mcp-path-config-0 >> text:/" + regexp.QuoteMeta(longConfig) + "/")
-	if configLine == nil || configLine.MaxLines != 1 {
-		t.Fatalf("MCP path line must be single-line: %+v", configLine)
+	if configLine == nil || configLine.MaxLines != 2 {
+		t.Fatalf("MCP path line should wrap up to two lines: %+v", configLine)
 	}
 	if frame := configLine.WindowFrame(); frame.Origin.X < pathRow.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > pathRow.Origin.X+pathRow.Size.Width+0.5 {
 		t.Fatalf("MCP path line overflows row: text=%+v row=%+v", frame, pathRow)

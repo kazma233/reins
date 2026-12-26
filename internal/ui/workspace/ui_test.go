@@ -166,8 +166,8 @@ func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
 	if app.Exists("id:skills-page") || app.Exists("text:本地来源") {
 		t.Fatal("skills content must not show on mcp page")
 	}
-	if app.Exists("text:alpha") {
-		t.Fatal("mcp servers belong to the MCP servers subpage, not the home page")
+	if app.Exists("id:mcp-servers-table") || app.Exists("id:mcp-card-0") {
+		t.Fatal("mcp server management table belongs to the MCP servers subpage, not the home page")
 	}
 	if api.count("GetWorkspaceState") != 2 {
 		t.Fatalf("entering MCP page should load its own state, calls = %d", api.count("GetWorkspaceState"))
@@ -1873,5 +1873,51 @@ func TestWS05ActionLockAndBackgroundReload(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool { return app.Enabled("id:skills-refresh") })
 	if app.Exists("id:skills-loading") {
 		t.Fatal("background reload must not show page loading")
+	}
+}
+
+func TestMCPPathMCPColumnShowsOnlyExistingEntries(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "beta", Transport: domain.TransportHTTP, URL: strPtr("https://beta.example.com"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	state.Document.Config.McpPaths = []domain.McpPathView{
+		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+		{Name: "p2", ConfigPath: "/tmp/p2.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+	}
+	state.Inspection.McpPaths = []domain.McpPathInspection{
+		{PathID: "p1", State: domain.PathStatePresent, Entries: []domain.McpPathEntryInspection{
+			{Name: "alpha", Managed: true, Detail: "目标配置里已经存在同名条目。"},
+			{Name: "manual-sse", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。"},
+		}},
+		{PathID: "p2", State: domain.PathStateError, Detail: "读取目标配置失败：磁盘坏", Entries: []domain.McpPathEntryInspection{}},
+	}
+	api := newFakeAPI(state)
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-path-mcp-0")
+	// p1 只展示已存在的条目：alpha 受管、manual-sse 非受管；未写入的 beta 不展示。
+	waitExists(t, app, "id:mcp-path-entries-0")
+	waitExists(t, app, "id:mcp-state-alpha-p1")
+	waitExists(t, app, "id:mcp-state-unmanaged-manual-sse-p1")
+	if app.Exists("id:mcp-state-beta-p1") {
+		t.Fatal("missing/unassociated servers must not render in the MCP column")
+	}
+	if app.Exists("text:已关联") || app.Exists("text:非受管") || app.Exists("text:未关联") {
+		t.Fatal("MCP column must convey groups by color only, without text labels")
+	}
+	// p2 读取失败只显示读取失败，不显示条目。
+	waitExists(t, app, "id:mcp-path-failed-1")
+	if app.Exists("id:mcp-path-entries-1") {
+		t.Fatal("failed path must not render entry pills")
+	}
+	// 服务表不再显示 MCP 路径列。
+	openMcpServers(t, app)
+	waitExists(t, app, "id:mcp-servers-table-header")
+	if app.Exists("text:MCP 路径") {
+		t.Fatal("MCP servers table must not keep the MCP 路径 column")
+	}
+	if app.Exists("id:mcp-state-alpha-p1") {
+		t.Fatal("inspection pills belong to the path table only")
 	}
 }
