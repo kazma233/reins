@@ -3,6 +3,7 @@ package providers
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -207,6 +208,28 @@ func TestZcodeApplyWritesEntryAndReadsBack(t *testing.T) {
 	}
 	if len(minimaxEntry.ModelIDs) != 1 || minimaxEntry.ModelIDs[0] != "MiniMax-M2.7" {
 		t.Fatalf("外部模板条目模型：%v", minimaxEntry.ModelIDs)
+	}
+}
+
+// ZCode 不支持默认思考等级：应用仍成功，只给黄色警告并跳过默认档写入。
+func TestZcodeUnsupportedDefaultLevelWarnsNotBlocks(t *testing.T) {
+	home := newIsolated(t)
+	path := mustZcodeProviderConfigPath(t, home.env)
+	zcodeSeedUserConfig(t, path)
+	home.seedProviderWithModels(t, "p1", ProtocolAnthropicMessages, "https://p1.test/v1", []string{"model-a"})
+
+	result, err := applyProviderInner(home.store, home.env,
+		plan("p1", agentsZcode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh)))
+	if err != nil {
+		t.Fatalf("ZCode 不支持默认思考等级不应阻断应用：%v", err)
+	}
+	if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "ZCode 不支持思考等级 high") ||
+		!strings.Contains(result.Warnings[0], "跳过默认思考等级写入") {
+		t.Fatalf("warnings = %+v", result.Warnings)
+	}
+	applied := mustJSON(t, mustRead(t, path))
+	if rule := zcodeRule(t, applied, "reins-p1"); rule == nil {
+		t.Fatal("reins 条目应写入")
 	}
 }
 

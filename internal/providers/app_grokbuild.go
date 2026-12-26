@@ -155,7 +155,7 @@ func (a *GrokbuildAdapter) Capability() AppCapability {
 		BehaviorNotes: []string{
 			"Grok 的思考档位是每个模型一份菜单：Reins 按模型声明的思考等级写 reasoning_efforts；模型未声明等级时沿用 Grok 默认菜单（low/medium/high/xhigh，端点自报菜单时以端点为准）。",
 			"每个菜单会标一个默认项：默认模型优先用工具默认档，其余模型取 high（未声明 high 时取最高档）；否则 Grok 会退回菜单第一项，按枚举序可能是「无」。",
-			"默认思考等级只作用于默认模型，且必须是该模型菜单中的一档；不在菜单内时会拒绝应用（Grok 的 /effort 与 --effort 也只接受菜单内的档位）。",
+			"默认思考等级只作用于默认模型；不在模型菜单内时降到菜单内最近低档并给黄色警告，没有更低可用档位或模型不支持推理时跳过默认档写入（不阻断模型应用）；Grok 的 /effort 与 --effort 仍只接受菜单内的档位。",
 			"「最高（max）」只在模型菜单声明 max 时按 max 写入；模型未声明等级时折算为 xhigh（Grok 旧式默认菜单没有 max）。",
 			"关闭档写作 none（Grok 不接受 off）；声明为不推理的模型写 supports_reasoning_effort = false，避免继承内置同名模型（grok-4.5/4.6）的菜单。",
 			"Anthropic Messages 协议下 Grok 固定请求 {Base URL}/messages，不自动补 /v1 段。",
@@ -466,36 +466,43 @@ func grokDefaultEffort(model *ProviderModelRecord, level ReasoningLevel) string 
 	return grokReasoning.Spell(level)
 }
 
-// ValidateDefaultReasoningLevel：默认档写进 [models].default_reasoning_effort，
+// CheckDefaultReasoningLevel：默认档写进 [models].default_reasoning_effort，
 // 只作用于默认模型；Grok 的 /effort 与 --effort 只接受当前模型菜单内的档位
-// （1.0.92 实测 error: unknown effort level ... use one of），所以默认模型
-// 声明了等级集时必须在写盘前校验。模型没有等级元数据时菜单由端点或内置
-// 默认决定，Reins 无从判断，保持旧式兜底不阻断。
-func (a *GrokbuildAdapter) ValidateDefaultReasoningLevel(provider *ResolvedProvider, plan *ApplyProviderInput) error {
+// （1.0.92 实测 error: unknown effort level ... use one of）。应用只更新模型
+// 目录，默认档不属于本次目标：菜单外档位优先降到菜单内最近低档并警告，没有
+// 更低可用档位或模型不支持推理时跳过写入并警告，不阻断模型应用。模型没有
+// 等级元数据时菜单由端点或内置默认决定，Reins 无从判断，保持旧式兜底。
+func (a *GrokbuildAdapter) CheckDefaultReasoningLevel(provider *ResolvedProvider, plan *ApplyProviderInput) (*ReasoningLevel, string) {
 	if plan.DefaultReasoningLevel == nil {
-		return nil
+		return nil, ""
 	}
 	model := findModel(provider, plan.DefaultModelID)
 	if model == nil {
-		return nil
+		return plan.DefaultReasoningLevel, ""
 	}
 	if model.Reasoning != nil && !*model.Reasoning {
-		return fmt.Errorf("默认模型 %s 声明为不支持思考等级，不能设置默认思考等级。", model.ID)
+		return nil, fmt.Sprintf("默认模型 %s 声明为不支持思考等级，本次跳过默认思考等级写入。", model.ID)
 	}
 	if len(model.ReasoningLevels) == 0 {
-		return nil
+		return plan.DefaultReasoningLevel, ""
 	}
+	requested := *plan.DefaultReasoningLevel
 	for _, level := range model.ReasoningLevels {
-		if level == *plan.DefaultReasoningLevel {
-			return nil
+		if level == requested {
+			return plan.DefaultReasoningLevel, ""
 		}
 	}
 	allowed := make([]string, 0, len(model.ReasoningLevels))
 	for _, level := range model.ReasoningLevels {
 		allowed = append(allowed, grokReasoning.Spell(level))
 	}
-	return fmt.Errorf("默认思考等级 %s 不在模型 %s 的菜单内（可选：%s）。",
-		grokReasoning.Spell(*plan.DefaultReasoningLevel), model.ID, strings.Join(allowed, "、"))
+	if fallback, ok := lowerSupportedReasoningLevel(model.ReasoningLevels, requested); ok {
+		fallbackCopy := fallback
+		return &fallbackCopy, fmt.Sprintf("默认思考等级 %s 不在模型 %s 的菜单内（可选：%s），已降为 %s。",
+			grokReasoning.Spell(requested), model.ID, strings.Join(allowed, "、"), grokReasoning.Spell(fallback))
+	}
+	return nil, fmt.Sprintf("默认思考等级 %s 不在模型 %s 的菜单内（可选：%s），没有更低的可用档位，本次跳过默认思考等级写入。",
+		grokReasoning.Spell(requested), model.ID, strings.Join(allowed, "、"))
 }
 
 func (a *GrokbuildAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {

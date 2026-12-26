@@ -228,6 +228,16 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 	for _, model := range providerCopy.Models {
 		items = append(items, selectionItem{ID: model.ID, Name: model.Label})
 	}
+	warningsArea := core.Dynamic(func(cx *core.Scope) core.Node {
+		preview := w.applyPreview.Get()
+		if preview == nil {
+			return core.Group(nil)
+		}
+		return previewWarnings{
+			Previews: []domain.ProviderApplyPreview{*preview},
+			TestID:   "provider-apply-warnings",
+		}
+	})
 	previewArea := core.Dynamic(func(cx *core.Scope) core.Node {
 		if w.applyPreviewError.Get() != "" {
 			return shared.LoadErrorBox(
@@ -300,6 +310,7 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 				TestID:    "provider-apply-model-list",
 			},
 			shared.Muted(fixedNote),
+			warningsArea,
 			previewArea,
 		},
 		Footer:      footer,
@@ -381,6 +392,15 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 	for _, model := range providerCopy.Models {
 		items = append(items, selectionItem{ID: model.ID, Name: model.Label})
 	}
+	warningsArea := core.Dynamic(func(cx *core.Scope) core.Node {
+		previews := w.syncPreviews.Get()
+		if len(previews) == 0 {
+			return core.Group(nil)
+		}
+		list := make([]domain.ProviderApplyPreview, len(previews))
+		copy(list, previews)
+		return previewWarnings{Previews: list, TestID: "provider-sync-warnings"}
+	})
 	previewArea := core.Dynamic(func(cx *core.Scope) core.Node {
 		if w.syncPreviewError.Get() != "" {
 			return shared.LoadErrorBox(
@@ -453,6 +473,7 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 				EmptyText: "该提供商还没有模型。",
 				TestID:    "provider-sync-model-list",
 			},
+			warningsArea,
 			previewArea,
 		},
 		Footer:      footer,

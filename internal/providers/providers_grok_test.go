@@ -244,9 +244,9 @@ func TestGrokApplyWritesExplicitFalseForNonReasoningModel(t *testing.T) {
 	}
 }
 
-// 默认档只作用于默认模型，必须是该模型菜单内的一档；Grok 的 /effort 与
-// --effort 只接受菜单值，写盘前必须拦住，不能等用户进 Grok 才报错。
-func TestGrokRejectsDefaultLevelOutsideModelMenu(t *testing.T) {
+// 默认档不在默认模型菜单内时不阻断应用：降到菜单内最近低档写入并给黄色
+// 警告（Grok 的 /effort 与 --effort 只接受菜单内档位）。
+func TestGrokWarnsDefaultLevelOutsideModelMenu(t *testing.T) {
 	home := newIsolated(t)
 	input := providerInput("p1", ProtocolOpenaiChatCompletions, "https://p1.test/v1")
 	reasoning := true
@@ -260,20 +260,71 @@ func TestGrokRejectsDefaultLevelOutsideModelMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := applyProviderInner(home.store, home.env,
+	preview, err := previewApplyInner(home.store, home.env,
 		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningXhigh)))
-	if err == nil {
-		t.Fatal("默认档不在菜单内应拒绝应用")
+	if err != nil {
+		t.Fatalf("默认档不在菜单内应降档不阻断：%v", err)
 	}
-	for _, expected := range []string{"不在模型", "low、high、max"} {
-		if !strings.Contains(err.Error(), expected) {
-			t.Fatalf("错误应包含 %s：%v", expected, err)
+	joined := strings.Join(preview.Warnings, "\n")
+	for _, expected := range []string{"不在模型", "low、high、max", "已降为 high"} {
+		if !strings.Contains(joined, expected) {
+			t.Fatalf("警告应包含 %s：%s", expected, joined)
 		}
+	}
+
+	result, err := applyProviderInner(home.store, home.env,
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningXhigh)))
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if !strings.Contains(strings.Join(result.Warnings, "\n"), "已降为 high") {
+		t.Fatalf("apply warnings = %+v", result.Warnings)
+	}
+	content := mustRead(t, mustGrokConfigPath(t, home.env))
+	if !strings.Contains(content, `default_reasoning_effort = "high"`) {
+		t.Fatalf("应降档写入 high：\n%s", content)
+	}
+	root := mustTOML(t, content)
+	assertGrokMenu(t, root, "reins-p1--model-a", "low", "high", "max")
+	assertGrokMenuDefault(t, root, "reins-p1--model-a", "high")
+	state := home.state(t)
+	grok := findAppState(t, state, agentsGrokbuild)
+	if grok.DefaultReasoningLevel == nil || *grok.DefaultReasoningLevel != ReasoningHigh {
+		t.Fatalf("反读默认档应为 high：%v", grok.DefaultReasoningLevel)
 	}
 }
 
-// 默认模型明确不支持思考等级时，默认档没有生效对象，应在写盘前拒绝。
-func TestGrokRejectsDefaultLevelForNonReasoningModel(t *testing.T) {
+// 菜单内没有更低可用档位时跳过默认档写入，只警告不阻断。
+func TestGrokSkipsDefaultLevelWhenNoLowerMenuLevel(t *testing.T) {
+	home := newIsolated(t)
+	input := providerInput("p1", ProtocolOpenaiChatCompletions, "https://p1.test/v1")
+	reasoning := true
+	input.Models = []ProviderModelInput{{
+		ID:              "model-a",
+		Label:           "Model A",
+		Reasoning:       &reasoning,
+		ReasoningLevels: []ReasoningLevel{ReasoningHigh, ReasoningMax},
+	}}
+	if _, err := home.store.Upsert(input); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := applyProviderInner(home.store, home.env,
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningLow)))
+	if err != nil {
+		t.Fatalf("无更低档时应跳过写入而非阻断：%v", err)
+	}
+	content := mustRead(t, mustGrokConfigPath(t, home.env))
+	if strings.Contains(content, "default_reasoning_effort") {
+		t.Fatalf("无更低可用档位时不应写入默认档：\n%s", content)
+	}
+	root := mustTOML(t, content)
+	assertGrokMenu(t, root, "reins-p1--model-a", "high", "max")
+	assertGrokMenuDefault(t, root, "reins-p1--model-a", "high")
+}
+
+// 默认模型明确不支持思考等级时，跳过默认档写入并给黄色警告，不阻断模型应用。
+func TestGrokWarnsDefaultLevelForNonReasoningModel(t *testing.T) {
 	home := newIsolated(t)
 	input := providerInput("p1", ProtocolOpenaiChatCompletions, "https://p1.test/v1")
 	reasoning := false
@@ -286,10 +337,29 @@ func TestGrokRejectsDefaultLevelForNonReasoningModel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := applyProviderInner(home.store, home.env,
+	preview, err := previewApplyInner(home.store, home.env,
 		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh)))
-	if err == nil || !strings.Contains(err.Error(), "不支持思考等级") {
-		t.Fatalf("应拒绝非推理模型的默认档：%v", err)
+	if err != nil {
+		t.Fatalf("非推理模型应只警告不阻断：%v", err)
+	}
+	joined := strings.Join(preview.Warnings, "\n")
+	if !strings.Contains(joined, "不支持思考等级") || !strings.Contains(joined, "跳过默认思考等级写入") {
+		t.Fatalf("warnings = %+v", preview.Warnings)
+	}
+	result, err := applyProviderInner(home.store, home.env,
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh)))
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if !strings.Contains(strings.Join(result.Warnings, "\n"), "不支持思考等级") {
+		t.Fatalf("apply warnings = %+v", result.Warnings)
+	}
+	content := mustRead(t, mustGrokConfigPath(t, home.env))
+	if !strings.Contains(content, "supports_reasoning_effort = false") {
+		t.Fatalf("非推理模型应写显式 false：\n%s", content)
+	}
+	if strings.Contains(content, "default_reasoning_effort") {
+		t.Fatalf("非推理模型不应写默认档：\n%s", content)
 	}
 }
 

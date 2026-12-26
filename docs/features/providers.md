@@ -151,9 +151,10 @@
   4. appState 缺失视为无 applied：整目录、默认首项、level nil；目录空则空选择/`""`。
 - 提示：additive → `该工具支持多个聚合提供商并存，本次应用只新增/更新本提供商的条目。`；非 additive → `该工具只保留一个活动聚合提供商，本次应用会替换旧提供商的配置。`；`unwrittenModelFieldsText` 非空显示；`appState.applyNotes` 逐条显示（Codex 为 `已运行的 Codex 不会自动读取本次变更：请完全退出 Codex 后重开；仍未生效时执行 codex app-server daemon restart（Codex 0.159 起模型目录由后台守护进程缓存）。`）；固定说明 `本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。`。
 - 阻断 `applyBlockers(appState, provider, selectedModelIds)`：协议/Key/空选（无空目录阻断那个由目标选择/同步用）；红色列表逐条展示；注意无 Key 时仍会发预览，预览可能报后端 Key 错误。
+- 默认思考等级不兼容（工具不支持 / Grok 默认模型不推理或档位不在模型菜单）不再阻断：后端把它降级为 `previews[*].warnings`（黄色），优先降到受支持的最近低档再写入，没有更低可用档位才跳过写入；预览成功、确认可用，已有配置中的默认档不被清空。
 - 模型列表 `ModelSelectionList`（关闭重开重置搜索态）：items = provider.models（id + label）；loading=runningAction；空态 `该提供商还没有模型。`；勾选按目录顺序归一；选择变化联动 `defaultModelId = defaultModelInSelection(defaultModelId, ids)`。
 - 输入组装 `providerApplyInput(appState, provider, app, selection)`：返回 `{providerId, app, modelIds, defaultModelId, defaultReasoningLevel}`；additive 工具强制用 `appState.defaultReasoningLevel`（忽略 chosen）；非 additive 仅当 chosen 非空、appState 存在且 `reasoningLevelChoices` 包含 chosen 时保留，否则 nil；appState 缺失 level nil；不校验 modelIds 是否在目录（后端 ValidatePlan）。
-- 自动预览：输入键变化或打开时发起 `PreviewProviderApply(input)`；latest-wins 丢弃过期响应；关闭/重开作废在途预览；失败清空预览并显示 LoadError 可重试。显示：错误 → `shared.LoadErrorBox` retrying=previewLoading 重试；有预览或 loading 时标题 `变更预览（密钥已脱敏）`；loading 文案已有预览 →「预览更新中…」，否则「生成预览中…」；`diffPreview` 展示预览。
+- 自动预览：输入键变化或打开时发起 `PreviewProviderApply(input)`；latest-wins 丢弃过期响应；关闭/重开作废在途预览；失败清空预览并显示 LoadError 可重试。显示：错误 → `shared.LoadErrorBox` retrying=previewLoading 重试；有预览或 loading 时标题 `变更预览（密钥已脱敏）`；loading 文案已有预览 →「预览更新中…」，否则「生成预览中…」；能力警告在「变更预览」卡片上方以黄色列出（`provider-apply-warnings`），`diffPreview` 只展示文件 diff。
 - 确认可用性：`!loading && blockers 为空 && preview 非空 && !previewLoading`；点击确认：清 error，调用 `ApplyProviderToApp(input)`（只刷新该工具卡片；成功关闭弹窗；失败弹窗保持 error 显示，可重试/取消）；关闭清 error。切换目标工具时表单/预览随之重置。
 
 ### 4.3 同步模型 / 批量应用
@@ -164,7 +165,8 @@
 - eyebrow/标题：sync「同步到工具」/`同步 {provider.label} 的模型目录`；apply「应用到工具」/`应用 {provider.label} 到所选工具`；确认按钮 sync「确认同步」/apply「确认应用」（loading 同步中…/应用中…）；关闭 disabled=loading；错误显示在按钮旁。
 - 说明条：sync `参与同步：{targetsText}。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。` + skipLines 非空显示 `未同步：{skipLines 用「；」连接}。`；apply `参与应用：…。勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型与思考等级保持当前值。` + skipLines（空则不显示）；targetsText = targetApps 映射为 appLabel 后用 `、` 连接；每个目标工具的 `appState.applyNotes` 逐条显示（Codex 提示同理）；固定提示 `变更预览会自动生成；确认前请先核对与当前选择一致的 diff。`。
 - 模型列表 `ModelSelectionList`（关闭重开重置搜索态），items provider.models（id+label）；loading=runningAction；空态 `该提供商还没有模型。`；选择为空显示阻断 `至少选择一个模型。`。
-- 自动预览：selection 变化或打开时调用 `runPreview`：若未打开、state 为空、targetApps 为空或 selectedIds 为空 → 作废并清空 previews；否则并行调用各目标 `PreviewProviderApply(providerSyncInput(state, provider, app, selectedIds))`，结果按 targetApps 顺序存入 previews；失败清空 previews；过期丢弃。显示：previewError → LoadError 重试；`previews` 非空或 loading 时标题 `变更预览（密钥已脱敏）`；loading 文案同应用弹窗；`diffPreview` 按多 app 分组展示。
+- 自动预览：selection 变化或打开时调用 `runPreview`：若未打开、state 为空、targetApps 为空或 selectedIds 为空 → 作废并清空 previews；否则并行调用各目标 `PreviewProviderApply(providerSyncInput(state, provider, app, selectedIds))`，结果按 targetApps 顺序存入 previews；失败清空 previews；过期丢弃。显示：previewError → LoadError 重试；`previews` 非空或 loading 时标题 `变更预览（密钥已脱敏）`；loading 文案同应用弹窗；能力警告在「变更预览」卡片上方以黄色列出（`provider-sync-warnings`，多目标时每条前缀 `{appLabel}：`），`diffPreview` 按多 app 分组展示文件 diff。
+- 某目标默认思考等级不兼容时只记入该目标 preview 的 warnings（黄色），并按同样规则降档或跳过；不阻断该目标或其他目标的同步/批量应用。
 - `providerSyncInput(state, provider, app, modelIds)`：用 `initialApplySelection(findAppState(state, app), provider)` 取 current defaultModelId/defaultReasoningLevel；返回 `{providerId, app, modelIds, defaultModelId: defaultModelInSelection(current.defaultModelId, modelIds), defaultReasoningLevel: current.defaultReasoningLevel}`；默认模型保持当前写入值，不在新选择内顺延首项，空选择清空 `""`；默认档位保持（工具不支持已为 nil；目录收窄仍保留已写档位；additive 同样保持工具当前默认）。
 - 确认可用性：`!loading && selectedIds 非空 && previews 非空 && !previewLoading`；点击确认：
   1. 取当前 provider/state；复制 targets 与 skipLines；verb = apply→应用，sync→同步；先清除该 provider 的旧 syncResults；
@@ -191,9 +193,9 @@
     - `toolDefaultModelInput(appState, option)`：`{providerId: option.providerId, modelIds: option.modelIds, defaultModelId: option.modelId, defaultReasoningLevel: appState.defaultReasoningLevel}`（只重写该模型所属条目，其他条目不动，档位保持当前工具默认）；
     - `toolDefaultReasoningInput(appState, value)`：写进当前默认条目 `{providerId, modelIds: entry.modelIds 或 [], defaultModelId: entry.defaultModelId, defaultReasoningLevel: value == "" ? nil : value}`；无当前默认条目返回 nil；
     - `toolDefaultModelValue` 当前默认 value 或空串；`toolDefaultReasoningValue` raw level 或空串。
-  - 提交 `saveToolDefault(appState, input)`：先删 `defaultErrors[app]`；调用 `ApplyProviderToApp({...input, app: appState.app})` 并单行刷新；成功静默由刷新行表达，失败错误就地显示在该工具行默认设置区。
+  - 提交 `saveToolDefault(appState, input)`：先清 `defaultErrors[app]` 与 `defaultWarnings[app]`；调用 `ApplyProviderToApp({...input, app: appState.app})` 并单行刷新；成功由刷新行表达，返回的 `warnings`（含默认档自动降档/跳过说明）在对应工具卡片内以黄色列出（`tool-default-warnings-<app>`），失败 `defaultErrors[app]` 红字原位显示；下一条动作或关闭/重开抽屉清空。
   - 工具元信息：配置路径（configPaths 每个路径，Tooltip 全路径、等宽）；支持协议（中文 ` · `）；`reasoningEffortMappingText` 非空显示「思考等级」+ 映射文本（只列 writes != level 如 `max→xhigh、off→none`）。
-  - 错误：`item.appState.loadError` → LoadError `读取失败：{loadError}` 重试 `reloadApp`；`appErrors[app]` → LoadError `刷新失败：{appErrors[app]}` 重试 `reloadApp`；defaultErrors 红字。
+  - 错误：`item.appState.loadError` → LoadError `读取失败：{loadError}` 重试 `reloadApp`；`appErrors[app]` → LoadError `刷新失败：{appErrors[app]}` 重试 `reloadApp`；defaultErrors 红字；`defaultWarnings[app]` 黄色警告。
   - 条目紧凑表格（每行 key `${app}-${entry.key}`；表格前始终显示与工具头对齐（不缩进）的标题 `tool-entries-title-{app}`：有条目时为「已配置供应商：」（正文色 Text）+ 右侧条目计数（筛选激活时「N 个匹配条目」否则「N 个条目」），无条目时只写「未配置供应商」且下方表格整体隐藏（不显示「无提供商」）；有条目时标题下先显示无卡片表头 `tool-entries-header-{app}` 列 提供商 / 协议 / 地址 / 模型 / 操作（协议与地址同列；模型列略宽且允许换行），列宽与行共用 `toolEntryTableColumns` 网格；表格本体相对工具头缩进 12pt，在缩进区域内表头下与行间允许 hairline、最后一行不加，工具之间的分隔仍是唯一的全宽 hairline）：
     - 提供商列（`tool-entry-provider-{app}-{key}`）：提供商主名称（外部条目 → `entry.label` 或「外部配置」；其他 → `entryProviderLabel(entry)` 或 `entry.key`；单行尾省略并保留完整 Tooltip）；完整名称 Tooltip 只包名称文字（`tool-entry-name-bubble-{app}-{key}`），notes 非空时名称右侧显示 `?`（`tool-entry-help-{app}-{key}`），hover Tooltip（`tool-entry-help-bubble-{app}-{key}`）用换行连接展示该条目的原始 notes 提示；两个气泡互斥触发，悬停 `?` 不弹名称 Tooltip；无 notes 不显示该问号；+ drifted 徽标「配置有偏差」；其下仅显示等宽注册键（primary 不等于 key 时，带 Tooltip），notes 不再平铺在行内；地址列（`tool-entry-address-{app}-{key}`）：协议（非空 protocol → protocolLabel，否则 `—`，最多 2 行尾省略）与 baseUrl（存在时等宽最多 3 行尾省略 + Tooltip）上下同格；模型列（`tool-entry-models-{app}-{key}`）：modelIds 非空 → 用「、」连接等宽最多 3 行尾省略 + Tooltip，否则 `—`；操作列右对齐按钮组：重新应用（`reapplyTarget(entry)` 非空：有 providerId 且当前 providers 能按 id 找到；external/已删平台漂移无）→ 打开单工具应用弹窗（抽屉内复用同一应用弹窗；loading=runningAction，小按钮）；移除（`entry.providerId != ""` 且非 external，含 drifted）→ 移除确认（managed：标题「移除应用」，描述 `将从 {label} 的配置文件中移除 {entryKey} 相关条目（默认模型仍引用时随移除清空）。`）；删除（仅 external 且 app 非 Claude）→ 删除确认（external：标题「删除外部条目」，描述 `将从 {label} 的配置文件中直接删除外部条目「{entryKey}」。这是工具配置中手工添加的内容，删除后无法从 Reins 恢复。`）；ConfirmDialog 确认统一「删除」，loading=runningAction，error 就地 `removeError`；确认 external → `RemoveExternalEntry(app, entryKey)`；managed → `RemoveProviderFromApp(providerId, app)`；单卡刷新 app；成功清 removeTarget；失败留确认弹窗错误；关闭清状态。
     - 长内容必须换行或截断在对应单元格内，不溢出抽屉或工具列表行边界；条目表格缩进区域外不得添加横线，工具之间的分隔线保持唯一。
@@ -204,7 +206,7 @@
   - **Claude Code**：单活动提供商：应用即替换 settings.json 里的 base URL、认证、模型与 effortLevel，文件中其他键保留；聚合模型对 Claude Code 是「不认识的模型 ID」，上下文窗口按内置同名模型推断。
   - **OpenCode**：手动选过的思考档位（变体）会覆盖这里写入的默认档并长期生效，要让默认档生效请在 OpenCode 的 Select variant 里选回 Default；模型声明的思考等级会写入 `capabilities.reasoning` 的 effort 列表（含 max，off 写成 none），由 OpenCode 生成对应变体；OpenCode 同时加载 opencode.json 与 opencode.jsonc（后者整键优先），Reins 写入两者中已存在的最高优先级文件。
   - **Pi**：默认 Provider、模型与思考档写在 settings.json；移除平台时这三项随删清空。
-  - **Grok Build**：思考档位是每模型菜单：Reins 按模型声明写 `reasoning_efforts`，未声明沿用默认菜单（low/medium/high/xhigh，端点自报菜单为准）；每个菜单标默认项：默认模型优先用工具默认档，其余模型取 high（未声明 high 取最高档）；否则 Grok 退回菜单第一项，按枚举序可能为「无」；默认思考等级只作用于默认模型且必须在模型菜单内，否则拒绝应用；「最高（max）」只在菜单声明 max 时写 max，模型未声明等级时折算 `xhigh`；关闭档写 none（Grok 不接受 off），不推理模型写 `supports_reasoning_effort = false`；Anthropic Messages 协议下 Grok 固定请求 `{Base URL}/messages`，不自动补 `/v1`。
+  - **Grok Build**：思考档位是每模型菜单：Reins 按模型声明写 `reasoning_efforts`，未声明沿用默认菜单（low/medium/high/xhigh，端点自报菜单为准）；每个菜单标默认项：默认模型优先用工具默认档，其余模型取 high（未声明 high 取最高档）；否则 Grok 退回菜单第一项，按枚举序可能为「无」；默认思考等级只作用于默认模型，不在模型菜单内时降到菜单内最近低档并给黄色警告，没有更低可用档位或模型不支持推理时跳过默认档写入并警告，不阻断模型应用（Grok 的 /effort 与 --effort 仍只接受菜单内档位）；「最高（max）」只在菜单声明 max 时写 max，模型未声明等级时折算 `xhigh`；关闭档写 none（Grok 不接受 off），不推理模型写 `supports_reasoning_effort = false`；Anthropic Messages 协议下 Grok 固定请求 `{Base URL}/messages`，不自动补 `/v1`。
   - **DeepSeek Harness**：桌面版对 settings.yaml 一次性导入语义（启动改名 .imported），Reins 不写它：路由与默认档以行级 patch 写入全局与 desktop profile 的 `cordis.patch.yml`；密钥写入 dsh 托管的 `.credentials.yaml`（严格名字映射），路由经 `apiKeyEnv` 引用。
   - **ZCode**：模型与思考档选择是会话级、不落盘：Reins 不写这两项；官方 OAuth 登录不经 Reins（凭据由 ZCode 自管理 credentials.json，不读写）。
 - 工具能力表（UI 展示/校验来源，后端 `agents.AgentSpecs` 派发）：
@@ -225,7 +227,7 @@
 - `sideBySideRows(file.diff)` 配对：后端 diff 行顺序为 context/add/remove；遇到 context 生成左右同文本 row（left/right context）；遇到连续非 context 段，分别按出现顺序收集 remove 与 add，行数 = max(len)，第 offset 行左取 removed[offset] 或 nil、右取 added[offset] 或 nil；`file.diff` 空当空；不完全按“删前后加”严格配对，只按收集顺序配对。
 - 渲染：两栏标题「当前」「应用后」；文件折叠展开表格从文件名标题文字左缘开始缩进（左 34 / 右 8，对齐 `ui.ListRow` 标题：8 + 18 + 8），不贴文件行/chevron 左缘；cell kind remove/add/context/空样式：empty 无文本；add/remove 使用语义 tint 背景与 `+ `/`- ` 前缀；cell 等宽不折行、溢出显示完整文本 Tooltip；无行号（后端只给 kind/text）；两栏各自独立横向滚动（每列独立 `core.Scroll` 横向），不设内部纵向滚动，高度交给弹窗唯一滚动区；文件路径 header 使用 sticky 吸顶；应用/同步弹窗宽可重设计。
 - 密钥脱敏：后端 preview 在内存用真实当前平台 Key 生成新内容，再把旧文件内容与新内容按同一规则将当前平台 Key 明文全量替换 `******` 后算 diff（两侧都不直接生成占位符，避免 YAML/TOML 引用差异把未变更行算成增删；新内容保留的既有同值凭据也一并脱敏）；前端标题固定含「（密钥已脱敏）」，不自行处理 Key；旧文件读取失败区分为预览失败（`Failed to read <path>`），不当作空文件展示全量新增；不存在的新目标文件 `exists=false` 左栏留空，不显示读取失败。
-- `previews[*].warnings`: 每条非空渲染列表（warning 语义色）；来源后端 `ValidatePlan` 能力警告（如 `模型 X 未填写上下文窗口。`、`模型 X 未填写最大输出。`）；不阻断 apply。
+- `previews[*].warnings`: 每条非空在「变更预览（密钥已脱敏）」区块上方渲染为黄色列表（warning 语义色），不进入 `diffPreview`；应用弹窗 `provider-apply-warnings`，同步/批量弹窗 `provider-sync-warnings`（多目标时每条前缀 `{appLabel}：`）；来源后端 `ValidatePlan` 能力警告（缺上下文窗口/最大输出，以及默认思考等级不兼容：`%s 不支持思考等级 %s，默认思考等级降为 %s。`、`%s 不支持思考等级 %s，本次跳过默认思考等级写入。`、`默认模型 X 声明为不支持思考等级，本次跳过默认思考等级写入。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），已降为 %s。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），没有更低的可用档位，本次跳过默认思考等级写入。`）；不阻断 apply。
 
 ## 6. 后端入口映射与关键约束
 
@@ -240,8 +242,8 @@
 | `DeleteProvider(id)` | 只做 Claude Code 引用检查（Claude 配置反读失败也阻断并透传错误；任一 Claude 条目 providerId == id → `Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。`）；不存在 `平台不存在：{id}`；删 providers.yaml 条目且不动任何工具配置（其他工具条目下次反读 drifted「平台已删除。」）；返回 details「平台 X 已删除。」 |
 | `FetchProviderModelsDirect(protocol, baseURL, apiKey)` | 用表单当前值拉取（不读已存 yaml）；协议未知 `未知协议：…`；空 Key/URL error 见 §3.4；请求失败返回 `{error, attempts}`（不 reject），成功返回 `{models, url, attempts}`；超时 10s；候选/解析/脱敏规则见 §3.4 |
 | `FetchModelsdevCatalog(providerID, modelID, forceRefresh?)` | 查 models.dev（缓存 TTL 24h/超时 45s/可选强制刷新）；返回 `{status, meta, candidates}`（exact/not_found/candidates）；错误文案见 §3.4；forceRefresh nil=false |
-| `PreviewProviderApply(input)` | 计算各工具写入计划（不写盘）；返回 `{app, files: [{path, exists?, diff: DiffLine[]}], warnings}`；校验错误（provider 不存在/app 未知/协议不兼容/空选择/模型不在目录/默认模型不在选择/默认思考等级工具不支持/Grok 专属菜单校验/缺 Key `请先设置平台 X 的 API Key。`）通过 error 返回；旧文件读取失败 error；新内容在内存用真实 Key 生成后与旧文件同口径脱敏当前 Key（两侧格式一致、无占位符引用假 diff）；diff 行 kind context/add/remove |
-| `ApplyProviderToApp(input)` | 同 plan + 实际原子写文件；只更新所选工具、只写本 provider 的管理条目（additive 保留其他、single 替换旧 provider 配置）；写文件后同锁内确保；敏感文件 owner-only 权限；返回 `{app, providerId, action:"apply", detail:"已写入：…（N 条能力警告）"}`；中途失败不回滚已写文件（幂等重试 + 预览收敛） |
+| `PreviewProviderApply(input)` | 计算各工具写入计划（不写盘）；返回 `{app, files: [{path, exists?, diff: DiffLine[]}], warnings}`；校验错误（provider 不存在/app 未知/协议不兼容/空选择/模型不在目录/默认模型不在选择/缺 Key `请先设置平台 X 的 API Key。`）通过 error 返回；默认思考等级与工具/模型不兼容时进 warnings 不阻断，并按最近低档降档、无低档才从实际写入计划移除；旧文件读取失败 error；新内容在内存用真实 Key 生成后与旧文件同口径脱敏当前 Key（两侧格式一致、无占位符引用假 diff）；diff 行 kind context/add/remove |
+| `ApplyProviderToApp(input)` | 同 plan + 实际原子写文件（不兼容默认思考等级按最近低档降档写入，降无可降则跳过写入）；只更新所选工具、只写本 provider 的管理条目（additive 保留其他、single 替换旧 provider 配置）；写文件后同锁内确保；敏感文件 owner-only 权限；返回 `{app, providerId, action:"apply", detail:"已写入：…（N 条能力警告）", warnings}`；中途失败不回滚已写文件（幂等重试 + 预览收敛） |
 | `RemoveProviderFromApp(providerId, app)` | app 未知 `未知的工具：…`；adapter.Remove 生成移除后文件内容再 restricted 写；识别规则（手工改过的条目拒绝 `条目 reins-x 已被手工修改，无法自动识别，请手动处理。`；找不到 `{app} 中没有可识别的 {name} 条目。`；Claude base_url 归属校验与元数据缺失拒删；移除同时清指向该条目的默认引用，Codex model 裸名不属于条目保留不动）；Claude 清理 env 中 base/auth token/legacy api key/max tokens 与匹配 model/effortLevel，保留其他键；detail `已从 %s 移除：…` |
 | `RemoveExternalEntry(app, entryKey)` | app 未知；跳过内容识别校验，按原样 key 结构化删外部条目；Claude 固定 `Claude 的外部配置不支持按条目删除。`；找不到 `{app} 中没有外部条目 {key}。`；同时清指向被删条目的默认引用（Codex active provider、OpenCode default model、Pi defaultProvider、Grok models/default）；不自动恢复；返回 providerId nil + action remove_external；写入 owner-only |
 
@@ -257,7 +259,7 @@
   - Claude Code：`CLAUDE_CONFIG_DIR`/默认 settings.json 的 env（ANTHROPIC_BASE_URL/AUTH_TOKEN/MODEL/SMALL_FAST_MODEL/默认 opus/sonnet/haiku 等、effortLevel、model）；清理遗留 `ANTHROPIC_API_KEY`；保留其他键；外部条目（非 reins-）不支持删除；移除需 base_url 归属与元数据校验；不写图像/推理；
   - OpenCode：同时读写 `opencode.json`/`opencode.jsonc`（jsonc 优先整键，写已有最高优先级文件），模型 `capabilities.reasoning` effort 列表（off→none），移除清理 default model；OpenCode 手动 variant 会覆盖默认档（行为说明）；
   - Pi：`PI_CODING_AGENT_DIR`/默认 `~/.pi/agent`（settings.json/models.json/auth 等），默认 Provider/模型/思考档移除时清空；支持全部档位 off→off；remove 要求条目仍带 baseURL 可识别；不写推理能力布尔；
-  - Grok Build：`GROK_HOME/config.toml`，支持协议拼写、思考菜单 `reasoning_efforts`、默认档优先、max→xhigh 旧式、off→none、模型不推理写 `supports_reasoning_effort=false`、Anthropic 协议 `/messages` 不补 `/v1`、不写最大输出/图像；默认档不在菜单拒绝；
+  - Grok Build：`GROK_HOME/config.toml`，支持协议拼写、思考菜单 `reasoning_efforts`、默认档优先、max→xhigh 旧式、off→none、模型不推理写 `supports_reasoning_effort=false`、Anthropic 协议 `/messages` 不补 `/v1`、不写最大输出/图像；默认档不可用时降到菜单内最近低档并警告，无低档则跳过写入（不阻断）；
   - DSH：全局+desktop profile `cordis.patch.yml` 行级 patch，密钥 `dsh` 托管 `.credentials.yaml` 按严格名字映射经 apiKeyEnv 引用；不写推理布尔；
   - ZCode：`~/.zcode/cli/config.json`（或重定向 root）；模型从 `modelOrder`/`personalModelIds` 反读，模板条目协议未知（note）；不写模型/思考档；不读写 credentials.json；模型能力字段在 `optionSpecs.reasoningLevel.values`（off→disabled）。
 - 各工具 `appState.loadError` 隔离（单工具反读失败不阻断整页）；`configExists` 字段当前 UI 未展示但保留数据；`appSettings` 旧默认档仅 fallback 初值。
@@ -265,12 +267,12 @@
 
 ## 7. 错误、边界与实现核对点
 
-- 文案契约：UI 校验文案见 §3.2/§3.3/§3.4；工具阻断/结果句见 §2.3/§4；后端错误见 §6.1；models.dev 错误（超时 `拉取 models.dev 目录失败：请求超时（>45s），可稍后重试或点「自动补全」刷新。`、连接 `拉取 models.dev 目录失败：无法连接到上游（%s）`、非 2xx `models.dev 请求失败：HTTP %d %s`、非 JSON `models.dev 返回的不是 JSON：<body head>` 等）；拉取模型错误见 §3.4；删除/移除/外部删除错误见 §6.1；`Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。`、`请先设置平台 %s 的 API Key。`、`至少选择一个模型。`、`模型 %s 不在平台 %s 的目录中。`、`默认模型必须在已选模型中。`、`%s 不支持思考等级 %s。`、Grok 专属校验、`%s 中没有外部条目 %s。`、`Claude 的外部配置不支持按条目删除。` 等。
+- 文案契约：UI 校验文案见 §3.2/§3.3/§3.4；工具阻断/结果句见 §2.3/§4；后端错误见 §6.1；models.dev 错误（超时 `拉取 models.dev 目录失败：请求超时（>45s），可稍后重试或点「自动补全」刷新。`、连接 `拉取 models.dev 目录失败：无法连接到上游（%s）`、非 2xx `models.dev 请求失败：HTTP %d %s`、非 JSON `models.dev 返回的不是 JSON：<body head>` 等）；拉取模型错误见 §3.4；删除/移除/外部删除错误见 §6.1；`Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。`、`请先设置平台 %s 的 API Key。`、`至少选择一个模型。`、`模型 %s 不在平台 %s 的目录中。`、`默认模型必须在已选模型中。`、`%s 中没有外部条目 %s。`、`Claude 的外部配置不支持按条目删除。` 等；能力警告见 §5（含默认思考等级不兼容的降档与跳过写入文案）。
 - 边界/易漏：
   - 新增两步第一步已落库不可回滚；step1 不要求模型、step2 必须至少一个模型；删除按钮仅非创建态；
   - 编辑弹窗模型行编辑 ID 允许重复由后端报；稳定 rowKey 不用 id 防止改 id 重建行；展开状态仅本次弹窗内存；模型目录错误/空态/操作位置细节见 §3.3；
   - Key 明文边界与显示：state `ProviderView.apiKey` 返回明文，列表行只显示有无；SecretInput 每次重开重置遮蔽；清空保存删 Key；预览/diff/错误/日志脱敏；旧文件中 Key 仅当前平台值可脱敏；
-  - 应用弹窗默认模型/思考等级隐藏但回写；默认模型取消选择顺延第一项；additive 强制当前工具默认档；非 additive current 档位在候选集外追加保留；`providerApplyInput` 不校验选择在目录/默认在目录，后端校验；
+  - 应用弹窗默认模型/思考等级隐藏但回写；默认模型取消选择顺延第一项；additive 强制当前工具默认档；非 additive current 档位在候选集外追加保留；`providerApplyInput` 不校验选择在目录/默认在目录，后端校验；默认思考等级与工具/模型不兼容时后端降级为 warnings，优先降到受支持最近低档，无低档才跳过该默认档写入（已有配置不变）；
   - 自动预览无按钮、旧预览在更新中保留文案、失败清空 preview、确认必须在非 loading 且 preview 完整；关闭重开作废旧请求；输入 key 变化防乱序；
   - 同步/批量应用：sync 候选只 applied/drifted 管理条目、不含外部；skipLines 规则与去句号；批量 apply 目标来自目标选择器当前无阻断且勾选；逐工具串行、失败不中断、部分失败仍关闭弹窗写列表行徽标 danger；外层异常才留 syncError；结果句动词/无成功/失败格式；reload 先于 onSuccess；开始前清旧 syncResults；目标选择器保留下层；工具抽屉先关再开目标选择器；嵌套弹窗顺序；工具抽屉通过焦点定位滚动到目标工具；
   - 模型选择列表：搜索只影响可见/全选范围，清空清全部，计数按全部可选项、全选只加可见未禁，禁用项显示勾选+标注，结果按 items 顺序归一，空搜索无结果 vs 空数据文案，关闭重开重置搜索；
@@ -292,7 +294,7 @@
 - 纯逻辑测试：`internal/ui/providers/*_test.go` 中的 Go 表驱动单测覆盖协议兼容/思考等级/三态/归一化/derived targets/initial apply 选择/reasoning 候选/工具默认输入/同步输入与结果/validateProviderForm/formToInput/defaultModelInSelection/mergeFetchedModels 等全部规则（如 `TestProtocolCompatible`、`TestReasoningLevelOptions`、`TestValidateProviderForm`、`TestFormToInput`、`TestInitialApplySelection`、`TestProviderSyncInput`、`TestProviderSyncResultText` 等）；覆盖矩阵逐项登记实际 Go 测试函数。
 - 控制器测试：`internal/ui/providers` 的 action 包装与状态控制器测试（`TestPROV19...` 系列）守住单卡/整页刷新、先刷新后回调、失败仍 onSuccess、错误兜底与 runningAction 复位。
 - UI 行为测试：`nsgotest` + BDD `docs/context/bdd-providers.md` PROV-01…PROV-20 场景（如 `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns`、`TestPROVLongProviderRowContentStaysInsideRow`、`TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV07ManualModelDialogDuplicateAndMeta`、`TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode`、`TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge`、`TestPROV12BatchApplyModeResultTextAndTargetRemains`、`TestPROV17DiffPreviewPairingScrollAndSecrets`、`TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` 等）；旧前端测试去向只登记在覆盖矩阵 §2–§6，不再作为本功能说明的实现依据。
-- 后端 `internal/providers/*_test.go` 与进程内入口 `service_test.go` 保持全绿；parse helper 断言由入口测试守护，未知 app/protocol/reasoning 文案保留。后端断言含：providers.yaml 读写/冲突/权限/归一化/模型去重排序；各工具适配器 apply/inspect/remove/remove_external 幂等、漂移、保留其他键、默认引用清理、旧键清理、owner-only、错误文案（逐字）；Codex 目录/settings/active provider；Claude env/legacy key/外部拒绝/base_url 归属；OpenCode json/jsonc 优先级与 capabilities.reasoning；Pi 条目识别/baseURL 守卫/默认清空；Grok 思考菜单/拒绝默认档/max→xhigh/off→none/Anthropic /messages；DSH patch/credentials/权限；ZCode modelOrder/personalModelIds/协议未知；catalog 候选/重试/脱敏/models.dev 缓存匹配/推理选项；dialect 方言表往返。
+- 后端 `internal/providers/*_test.go` 与进程内入口 `service_test.go` 保持全绿；parse helper 断言由入口测试守护，未知 app/protocol/reasoning 文案保留。后端断言含：providers.yaml 读写/冲突/权限/归一化/模型去重排序；各工具适配器 apply/inspect/remove/remove_external 幂等、漂移、保留其他键、默认引用清理、旧键清理、owner-only、错误文案（逐字）；Codex 目录/settings/active provider；Claude env/legacy key/外部拒绝/base_url 归属；OpenCode json/jsonc 优先级与 capabilities.reasoning；Pi 条目识别/baseURL 守卫/默认清空；Grok 思考菜单/默认档不兼容降档与黄色警告/max→xhigh/off→none/Anthropic /messages；DSH patch/credentials/权限；ZCode modelOrder/personalModelIds/协议未知；catalog 候选/重试/脱敏/models.dev 缓存匹配/推理选项；dialect 方言表往返。
 
 ## 9. 重设计自由度
 

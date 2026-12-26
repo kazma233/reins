@@ -144,11 +144,11 @@
 - 模型有 `reasoning_levels` → 逐档写 `reasoning_efforts = [{ value = ... }]`，不再写 `supports_reasoning_effort = true`；
 - 模型 `reasoning = false` → 写 `supports_reasoning_effort = false`，并忽略等级集；
 - 模型 `reasoning = true` 但没有等级元数据 → 保留 `supports_reasoning_effort = true` 旧式兜底；
-- 默认档按默认模型的菜单校验，不在菜单内拒绝应用；有菜单时 `max` 按 `max` 写，无等级元数据时折算 `xhigh`；
+- 默认档按默认模型的菜单校验：不在菜单内时优先降到菜单内最近低档并给黄色警告，无低档则跳过写入，不阻断应用（2026-12-26 调整，见 [决策](../decisions/2026-12-26-reasoning-level-warning-on-apply.md)）；有菜单时 `max` 按 `max` 写，无等级元数据时折算 `xhigh`；
 - 每个菜单标一个 `default = true` 项：默认模型优先用工具默认档，其余模型取 `high`（未声明 high 时取最高档）；没有 default 时 Grok 会取数组第一项，按枚举序可能是 `none`；
 - 能力表 `BehaviorNotes` 同步上述差异，展示在 Agent 页「?」弹窗。
 
-对应测试：`TestGrokApplyWritesReasoningMenuFromModelLevels`、`TestGrokDeclaredMaxWritesMax`、`TestGrokMaxFoldsToXhighWithoutModelLevels`、`TestGrokApplyWritesExplicitFalseForNonReasoningModel`、`TestGrokRejectsDefaultLevelOutsideModelMenu`、`TestGrokRejectsDefaultLevelForNonReasoningModel`。
+对应测试：`TestGrokApplyWritesReasoningMenuFromModelLevels`、`TestGrokDeclaredMaxWritesMax`、`TestGrokMaxFoldsToXhighWithoutModelLevels`、`TestGrokApplyWritesExplicitFalseForNonReasoningModel`、`TestGrokWarnsDefaultLevelOutsideModelMenu`、`TestGrokSkipsDefaultLevelWhenNoLowerMenuLevel`、`TestGrokWarnsDefaultLevelForNonReasoningModel`。
 
 ## 2026-09-27 补充：OpenCode openai_responses 复测（opencode v2.0.18）
 

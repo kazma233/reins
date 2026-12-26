@@ -14,6 +14,35 @@ type diffPreview struct {
 	TestID   string
 }
 
+// previewWarnings：应用/同步能力警告列表，由弹窗放在「变更预览」区块上方；
+// 多工具同步时用工具名作前缀区分归属。
+type previewWarnings struct {
+	Previews []domain.ProviderApplyPreview
+	TestID   string
+}
+
+func (p previewWarnings) Render(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	items := make([]core.Node, 0)
+	prefixApp := len(p.Previews) > 1
+	for _, preview := range p.Previews {
+		for _, warning := range preview.Warnings {
+			content := warning
+			if prefixApp {
+				content = appLabel(preview.App) + "：" + warning
+			}
+			items = append(items, core.Text{Content: content, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Warn)})
+		}
+	}
+	if len(items) == 0 {
+		return core.Group(nil)
+	}
+	return core.View{
+		TestID:   p.TestID,
+		Children: []core.Node{shared.StackGap(2, items...)},
+	}
+}
+
 func diffCellText(cell diffCell) string {
 	if !cell.Present {
 		return ""
@@ -79,23 +108,11 @@ func (p diffPreview) Render(cx *core.Scope) core.Node {
 			}
 			fileNodes = append(fileNodes, fileNode)
 		}
-		var warningsNode core.Node = core.Group(nil)
-		if len(previewCopy.Warnings) > 0 {
-			items := make([]core.Node, 0, len(previewCopy.Warnings))
-			for _, warning := range previewCopy.Warnings {
-				items = append(items, core.Text{Content: warning, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Warn)})
-			}
-			warningsNode = core.View{
-				TestID:   "models-providers-warnings",
-				Children: []core.Node{shared.StackGap(2, items...)},
-			}
-		}
 		sections = append(sections, core.View{
 			TestID: "diff-preview-app-" + string(previewCopy.App),
 			Children: []core.Node{shared.StackGap(6,
 				shared.SectionTitle(appLabel(previewCopy.App)),
 				shared.StackGap(6, fileNodes...),
-				warningsNode,
 			)},
 		})
 	}

@@ -73,6 +73,9 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T)
 	previewInputs := make(chan domain.ApplyProviderInput, 16)
 	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
 		previewInputs <- input
+		if input.App == agents.ProviderCodex {
+			return previewFor(input, "默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。"), nil
+		}
 		return previewFor(input), nil
 	}
 	applyInputs := make(chan domain.ApplyProviderInput, 4)
@@ -111,6 +114,13 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T)
 		t.Fatalf("opencode preview input = %+v", second)
 	}
 	app.WaitFor("id:provider-sync-diff", time.Second)
+	app.WaitFor("id:provider-sync-warnings", time.Second)
+	app.Find("text:Codex：默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。")
+	syncWarningsFrame := app.Find("id:provider-sync-warnings").WindowFrame()
+	syncPreviewFrame := app.Find("id:provider-sync-preview").WindowFrame()
+	if syncWarningsFrame.Origin.Y >= syncPreviewFrame.Origin.Y {
+		t.Fatalf("sync warnings must sit above the change preview: warnings=%+v preview=%+v", syncWarningsFrame, syncPreviewFrame)
+	}
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-sync-confirm").Props.Disabled })
 
 	// 取消 model-b：只留 model-a，默认模型顺延为 model-a，各工具重新预览。

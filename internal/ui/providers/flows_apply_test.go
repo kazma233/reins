@@ -223,7 +223,9 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	previewInputs := make(chan domain.ApplyProviderInput, 16)
 	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
 		previewInputs <- input
-		return previewFor(input, "模型 model-a 未填写最大输出。"), nil
+		return previewFor(input,
+			"模型 model-a 未填写最大输出。",
+			"默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。"), nil
 	}
 	applyInputs := make(chan domain.ApplyProviderInput, 4)
 	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
@@ -264,8 +266,14 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	}
 	app.WaitFor("id:provider-apply-diff", time.Second)
 	app.Find("text:变更预览（密钥已脱敏）")
-	app.WaitFor("id:models-providers-warnings", time.Second)
+	app.WaitFor("id:provider-apply-warnings", time.Second)
 	app.Find("text:模型 model-a 未填写最大输出。")
+	app.Find("text:默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。")
+	warningsFrame := app.Find("id:provider-apply-warnings").WindowFrame()
+	previewFrame := app.Find("id:provider-apply-preview").WindowFrame()
+	if warningsFrame.Origin.Y >= previewFrame.Origin.Y {
+		t.Fatalf("warnings must sit above the change preview: warnings=%+v preview=%+v", warningsFrame, previewFrame)
+	}
 	if app.Find("id:provider-apply-confirm").Props.Disabled {
 		t.Fatal("confirm should be enabled once preview settles")
 	}

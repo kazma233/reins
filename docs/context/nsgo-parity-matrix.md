@@ -183,11 +183,11 @@
 | PROV-10 | 单工具应用初始选择/默认顺延/最新预览/确认参数/先单卡刷新再关/失败留弹窗 | 单工具应用弹窗 | `TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins`、`TestPROV10AdditiveHintsAndSyncPreviewRetry`、`TestTOMLWriterKeepsNestedTablesAtColumnZero`、`TestDshPreviewMasksBothSidesWithoutSpuriousCredentialDiff` | 已覆盖 |
 | PROV-11 | 同步候选/跳过/初始选择/逐工具预览/串行部分成功/卡片结果徽标 | 同步模型弹窗 | `TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge`、`TestPROV11SyncClearsOldResultWhileRunningAndAllBlockedButton` | 已覆盖 |
 | PROV-12 | 批量应用 apply 语义、词句、目标与结果回写 | 同步弹窗 apply 模式 | `TestPROV12BatchApplyModeResultTextAndTargetRemains` | 已覆盖 |
-| PROV-13 | 前后端阻断/错误落点、Grok 等专属校验、能力 warnings 不阻断 | 应用/同步弹窗错误区 | `TestPROV13ApplyBlockersAndEmptyCatalog`、`TestApplyBlockers`、`TestProtocolCompatible`、`TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins` | 已覆盖 |
+| PROV-13 | 前后端阻断/错误落点、默认思考等级不兼容降档/跳过黄色警告不阻断（位于变更预览上方）、能力 warnings 不阻断 | 应用/同步弹窗错误区 | `TestPROV13ApplyBlockersAndEmptyCatalog`、`TestApplyBlockers`、`TestProtocolCompatible`、`TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins`、`TestCodexOffReasoningLevelWarnsAndSkipsDefaultLevel`、`TestGrokWarnsDefaultLevelOutsideModelMenu`、`TestGrokSkipsDefaultLevelWhenNoLowerMenuLevel`、`TestGrokWarnsDefaultLevelForNonReasoningModel`、`TestZcodeUnsupportedDefaultLevelWarnsNotBlocks` | 已覆盖 |
 | PROV-14 | 工具配置抽屉打开/搜索/筛选/空态/focusApp 首帧定位/本地错误重试/关闭重置 | 工具配置抽屉 | `TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp`、`TestPROV14ToolDrawerEmptyStateAndLoadErrors`、`TestPROV14FocusAppScrollsIntoView` | 已覆盖 |
 | PROV-15 | 工具配置条目表、重新应用/移除/删除 external 三类操作与确认 | 抽屉条目操作 | `TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays` | 已覆盖 |
-| PROV-16 | 工具默认模型/默认思考等级选项口径、写回仅目标条目、失败原位错误 | 抽屉默认设置控件 | `TestPROV16ToolDefaultsModelAndReasoning` | 已覆盖 |
-| PROV-17 | Diff 配对/分组/左右栏/独立横向滚动/唯一纵向滚动/展开表格与文件名左缘对齐/脱敏/错误重试 | Diff 预览组件 | `TestPROV17DiffPreviewPairingScrollAndSecrets` | 已覆盖 |
+| PROV-16 | 工具默认模型/默认思考等级选项口径、写回仅目标条目、失败原位错误、应用 warnings 卡片内黄色 | 抽屉默认设置控件 | `TestPROV16ToolDefaultsModelAndReasoning`、`TestPROV16ToolDefaultReasoningWarningShownInline` | 已覆盖 |
+| PROV-17 | Diff 配对/分组/左右栏/独立横向滚动/唯一纵向滚动/展开表格与文件名左缘对齐/脱敏/错误重试；能力警告位于变更预览上方而非 diff 内 | Diff 预览组件 | `TestPROV17DiffPreviewPairingScrollAndSecrets`、`TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge` | 已覆盖 |
 | PROV-18 | ModelSelectionList 搜索/计数/全选/清空/disabled/顺序归一/关闭销毁状态 | 共享模型选择列表 | `TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` | 已覆盖 |
 | PROV-19 | useProvidersAction/State：reloadApp/reload 时机、失败仍 onSuccess、错误兜底、单卡刷新 | providers 控制器单测 | `TestPROV19ActionWrapperReloadAppOnlySingleCard`、`TestPROV19ActionWrapperReloadAppFailureKeepsOldCardAndStillCallsOnSuccess`、`TestPROV19ActionWrapperReloadWholeStateBeforeOnSuccess`、`TestPROV19ActionWrapperReloadFailureStillCallsOnSuccessAndNoReloadDeclaration`、`TestPROV19ActionWrapperErrorHandling`、`TestPROV19StateControllerSingleCardReloadAndLoading` | 已覆盖 |
 | PROV-20 | 原 model.test.ts 全部规则逐条迁 Go 表驱动：兼容/阻断/三态/归一/选择/推理/同步/校验/标签镜像 | `internal/ui/providers` 模型 + Go 测试 | `TestProtocolCompatible`、`TestReasoningLevelOptions`、`TestReasoningEffortWriteAndMapping`、`TestUnwrittenModelFieldsText`、`TestApplyBlockers`、`TestTriStateCapabilityValues`、`TestNormalizeProviderIdInput`、`TestEntriesForProviderAndAppliedApps`、`TestProviderApplyTargets`、`TestReapplyProvider`、`TestInitialApplySelection`、`TestReasoningLevelChoices`、`TestToolLevelOptions`、`TestHasModelId`、`TestMergeFetchedModels`、`TestProviderApplyInput`、`TestProviderSyncApps`、`TestInitialSyncSelection`、`TestProviderSyncInput`、`TestProviderSyncTargets`、`TestProviderSyncResultText`、`TestAppLabelsMirrorAgents`、`TestValidateProviderForm`、`TestFormToInput`、`TestDefaultModelInSelection`、`TestToolDefaultInputs`、`TestModelRowTristateAndChips`、`TestSideBySideRowsAndAttempts`、`TestFormatTokens`、`TestApplyModelsDevMetaOnlyFillsBlanks`、`TestProtocolOptionsOrder` | 已覆盖 |
@@ -477,12 +477,12 @@
 | `GetProvidersState` | 页面加载/刷新/工具配置抽屉 | `internal/providers` 域；与 `GetProviderAppState` 查询边界保留 | 保留 |
 | `GetProviderAppState` | 单工具卡片刷新/抽屉 | 同上；不触发整页 loading | 保留 |
 | `UpsertProvider` | 新增两步/编辑保存 | 归一化 ID、Key 清空删除等语义保留；明文只在 providers.yaml/写入内存/目标配置，日志错误预览脱敏 | 保留 |
-| `SetProviderAppReasoningLevel` | 工具默认思考等级（及默认模型写入相关） | 只在受支持工具显示；Grok 专属校验等后端阻断保留 | 保留 |
+| `SetProviderAppReasoningLevel` | 工具默认思考等级（及默认模型写入相关） | 只在受支持工具显示；默认档不兼容改为黄色警告并降档/跳过写入，不阻断 | 保留 |
 | `DeleteProvider` | 提供商删除 | Claude 引用拒绝等约束保留 | 保留 |
 | `FetchProviderModelsDirect` | 拉取模型（当前表单 protocol/baseUrl/apiKey） | attempts 逐跳/脱敏语义保留 | 保留 |
 | `FetchModelsdevCatalog` | models.dev 补全（forceRefresh 参数） | 唯一/多候选/未找到/超时错误语义保留 | 保留 |
-| `PreviewProviderApply` | 单工具/同步/批量应用自动预览 | 脱敏 diff/warnings/failed；不落盘 | 保留 |
-| `ApplyProviderToApp` | 应用/同步/批量/默认模型切换 | 写前校验；成功后刷新目标卡片 | 保留 |
+| `PreviewProviderApply` | 单工具/同步/批量应用自动预览 | 脱敏 diff/warnings；默认思考等级不兼容进 warnings 并降档/跳过写入；不落盘 | 保留 |
+| `ApplyProviderToApp` | 应用/同步/批量/默认模型切换 | 写前校验；返回 warnings；成功后刷新目标卡片 | 保留 |
 | `RemoveProviderFromApp` | 工具配置抽屉移除受管条目 | drifted 可移除；清默认模型引用；external 拒绝 | 保留 |
 | `RemoveExternalEntry` | 工具配置抽屉删除外部条目 | Claude 外部无删除；失败留确认框 | 保留 |
 

@@ -84,18 +84,37 @@ func TestCodexApplyWritesCatalogBeforeConfig(t *testing.T) {
 	}
 }
 
-// off 档无文档依据（写入 "none"），能力表不放行。
-func TestCodexOffReasoningLevelIsRejected(t *testing.T) {
+// off 档无文档依据（写入 "none"），能力表不放行；应用仍继续，只给黄色
+// 警告并跳过该默认档写入。
+func TestCodexOffReasoningLevelWarnsAndSkipsDefaultLevel(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
-	_, err := applyProviderInner(home.store, home.env,
+	preview, err := previewApplyInner(home.store, home.env,
 		plan("p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningOff)))
-	if err == nil {
-		t.Fatal("off level should be rejected for codex")
+	if err != nil {
+		t.Fatalf("off 档应降级为警告而非阻断：%v", err)
 	}
-	if !strings.Contains(err.Error(), "不支持思考等级") {
-		t.Fatalf("错误文案不符：%s", err.Error())
+	if len(preview.Warnings) != 1 || !strings.Contains(preview.Warnings[0], "Codex 不支持思考等级 none") ||
+		!strings.Contains(preview.Warnings[0], "跳过默认思考等级写入") {
+		t.Fatalf("warnings = %+v", preview.Warnings)
+	}
+	if rendered := renderAllPreviews(t, preview); strings.Contains(rendered, "model_reasoning_effort") ||
+		strings.Contains(rendered, "default_reasoning_level") {
+		t.Fatalf("不兼容默认档不应写入 preview：\n%s", rendered)
+	}
+
+	result, err := applyProviderInner(home.store, home.env,
+		plan("p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningOff)))
+	if err != nil {
+		t.Fatalf("apply 应成功：%v", err)
+	}
+	if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "不支持思考等级") {
+		t.Fatalf("apply warnings = %+v", result.Warnings)
+	}
+	content := mustRead(t, mustCodexConfigPath(t, home.env))
+	if strings.Contains(content, "model_reasoning_effort") {
+		t.Fatalf("不兼容默认档不应写入 config.toml：\n%s", content)
 	}
 }
 

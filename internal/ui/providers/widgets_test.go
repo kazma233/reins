@@ -28,7 +28,6 @@ func TestPROV17DiffPreviewPairingScrollAndSecrets(t *testing.T) {
 				}},
 				{Path: "models.json", Exists: false, Diff: []domain.DiffLine{{Kind: domain.DiffAdd, Text: "line"}}},
 			},
-			Warnings: []string{"模型 m 未填写上下文窗口。", "模型 m 未填写最大输出。"},
 		},
 		{
 			App: "claude",
@@ -38,7 +37,6 @@ func TestPROV17DiffPreviewPairingScrollAndSecrets(t *testing.T) {
 					{Kind: domain.DiffAdd, Text: `"token": "******"`},
 				}},
 			},
-			Warnings: []string{},
 		},
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -91,10 +89,6 @@ func TestPROV17DiffPreviewPairingScrollAndSecrets(t *testing.T) {
 	if !app.Exists(`text:"+ new-a"`) || !app.Exists(`text:"- old-a"`) {
 		t.Fatal("add/remove markers missing")
 	}
-	// warnings 在 preview 下方列出。
-	app.Find("id:models-providers-warnings")
-	app.Find("text:模型 m 未填写上下文窗口。")
-	app.Find("text:模型 m 未填写最大输出。")
 	// 文件折叠默认展开，点击 header 折叠后再展开。
 	app.Press("id:diff-file-toggle-0-0")
 	app.WaitForGone(`text:"ctx"`, time.Second)

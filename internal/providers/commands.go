@@ -196,7 +196,7 @@ func computeApply(store *ProviderConfigStore, env *support.Environment, input *A
 	if err := EnsureProtocolSupported(adapter, provider); err != nil {
 		return nil, nil, "", err
 	}
-	warnings, err := ValidatePlan(adapter, provider, input)
+	effective, warnings, err := ValidatePlan(adapter, provider, input)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -205,7 +205,7 @@ func computeApply(store *ProviderConfigStore, env *support.Environment, input *A
 	if !hasKey {
 		return nil, nil, "", fmt.Errorf("请先设置平台 %s 的 API Key。", input.ProviderID)
 	}
-	files, err := adapter.Apply(env, provider, input, storedKey)
+	files, err := adapter.Apply(env, provider, effective, storedKey)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -290,6 +290,7 @@ func applyProviderInner(store *ProviderConfigStore, env *support.Environment, in
 		ProviderID: stringPtr(input.ProviderID),
 		Action:     "apply",
 		Detail:     detail,
+		Warnings:   warnings,
 	}, nil
 }
 

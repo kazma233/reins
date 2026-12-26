@@ -36,17 +36,18 @@ type workspace struct {
 	searchQuery   *core.Signal[string]
 	syncResults   *core.Signal[map[string]syncResult]
 
-	toolsOpen          *core.Signal[bool]
-	toolsFocusApp      *core.Signal[string]
-	toolsQuery         *core.Signal[string]
-	toolsStatus        *core.Signal[string]
-	toolsDefaultErrors *core.Signal[map[domain.ProviderApp]string]
-	removeOpen         *core.Signal[bool]
-	removeExternal     *core.Signal[bool]
-	removeApp          *core.Signal[string]
-	removeProviderID   *core.Signal[string]
-	removeEntryKey     *core.Signal[string]
-	removeError        *core.Signal[string]
+	toolsOpen            *core.Signal[bool]
+	toolsFocusApp        *core.Signal[string]
+	toolsQuery           *core.Signal[string]
+	toolsStatus          *core.Signal[string]
+	toolsDefaultErrors   *core.Signal[map[domain.ProviderApp]string]
+	toolsDefaultWarnings *core.Signal[map[domain.ProviderApp][]string]
+	removeOpen           *core.Signal[bool]
+	removeExternal       *core.Signal[bool]
+	removeApp            *core.Signal[string]
+	removeProviderID     *core.Signal[string]
+	removeEntryKey       *core.Signal[string]
+	removeError          *core.Signal[string]
 
 	editOpen            *core.Signal[bool]
 	editCreating        *core.Signal[bool]
@@ -134,6 +135,7 @@ func newWorkspace(cx *core.Scope, api API) *workspace {
 	w.toolsQuery = core.NewSignal(cx, "")
 	w.toolsStatus = core.NewSignal(cx, "all")
 	w.toolsDefaultErrors = newMapSignal(cx, map[domain.ProviderApp]string{})
+	w.toolsDefaultWarnings = newMapSignal(cx, map[domain.ProviderApp][]string{})
 	w.removeOpen = core.NewSignal(cx, false)
 	w.removeExternal = core.NewSignal(cx, false)
 	w.removeApp = core.NewSignal(cx, "")
@@ -1538,6 +1540,7 @@ func (w *workspace) openToolsDrawer(focus domain.ProviderApp) {
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
 	w.toolsDefaultErrors.Set(map[domain.ProviderApp]string{})
+	w.toolsDefaultWarnings.Set(map[domain.ProviderApp][]string{})
 	w.removeOpen.Set(false)
 	w.removeError.Set("")
 	w.removeEntryKey.Set("")
@@ -1553,6 +1556,7 @@ func (w *workspace) closeToolsDrawer() {
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
 	w.toolsDefaultErrors.Set(map[domain.ProviderApp]string{})
+	w.toolsDefaultWarnings.Set(map[domain.ProviderApp][]string{})
 	w.removeOpen.Set(false)
 	w.removeError.Set("")
 	w.removeEntryKey.Set("")
@@ -1582,8 +1586,25 @@ func (w *workspace) setToolDefaultError(app domain.ProviderApp, message string) 
 	w.toolsDefaultErrors.Set(next)
 }
 
+func (w *workspace) setToolDefaultWarnings(app domain.ProviderApp, warnings []string) {
+	current := w.toolsDefaultWarnings.GetUntracked()
+	next := make(map[domain.ProviderApp][]string, len(current)+1)
+	for k, v := range current {
+		next[k] = v
+	}
+	if len(warnings) == 0 {
+		delete(next, app)
+	} else {
+		copied := make([]string, len(warnings))
+		copy(copied, warnings)
+		next[app] = copied
+	}
+	w.toolsDefaultWarnings.Set(next)
+}
+
 func (w *workspace) saveToolDefault(app domain.ProviderApp, input toolDefaultInput) {
 	w.setToolDefaultError(app, "")
+	w.setToolDefaultWarnings(app, nil)
 	full := domain.ApplyProviderInput{
 		ProviderID: input.ProviderID, App: app, ModelIDs: input.ModelIDs,
 		DefaultModelID: input.DefaultModelID, DefaultReasoningLevel: input.DefaultReasoningLevel,
@@ -1592,8 +1613,14 @@ func (w *workspace) saveToolDefault(app domain.ProviderApp, input toolDefaultInp
 		Action:    func() (domain.ProviderMutationResult, error) { return w.api.ApplyProviderToApp(full) },
 		ReloadApp: app,
 		Error:     "保存失败。",
-		OnSuccess: func(domain.ProviderMutationResult) { w.setToolDefaultError(app, "") },
-		OnError:   func(message string) { w.setToolDefaultError(app, message) },
+		OnSuccess: func(result domain.ProviderMutationResult) {
+			w.setToolDefaultError(app, "")
+			w.setToolDefaultWarnings(app, result.Warnings)
+		},
+		OnError: func(message string) {
+			w.setToolDefaultWarnings(app, nil)
+			w.setToolDefaultError(app, message)
+		},
 	})
 }
 

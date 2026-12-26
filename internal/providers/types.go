@@ -321,6 +321,9 @@ type ProviderMutationResult struct {
 	ProviderID *string             `json:"providerId,omitempty"`
 	Action     string              `json:"action"`
 	Detail     string              `json:"detail"`
+	// Warnings 是本次写入的非阻断能力警告（如默认思考等级自动降档/跳过），
+	// 预览已展示过同一组文案；工具抽屉默认设置直接用返回结果就地显示。
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // ---------------------------------------------------------------------------

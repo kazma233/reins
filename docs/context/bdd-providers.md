@@ -108,6 +108,7 @@
 **When** 预览失败但 blockers 为空。  
 **Then** 确认仍禁用，错误在预览区就地展示并可重试。  
 **And** Codex 与 Grok 落盘的 `config.toml` 整文件重写时表头与键都不缩进（所有行从行首开始），嵌套表与 `[[...]]` 数组表同样对齐列 0。
+**And** 当前默认思考等级与工具/模型不兼容时，预览仍成功并在「变更预览」区块上方的 `provider-apply-warnings` 黄色列出降档/跳过警告，确认按钮保持可用；实际写入按受支持的最近低档降档、无低档则跳过该默认档（已有配置不变）。
 
 ## PROV-11 同步模型：候选/跳过、初始选择、逐工具预览与结果
 
@@ -119,17 +120,19 @@
 **When** 点确认且逐工具结果部分成功/部分失败。  
 **Then** 按 targetApps 顺序串行 ApplyProviderToApp，每个工具 try/catch 不中断其他；写用 providerSyncInput（含各自默认/档位）；`reload` 整页状态先于 onSuccess；onSuccess 关闭同步弹窗、删旧 syncResults、写列表行结果徽标 `providerSyncResultText(synced, failures, skipLines, verb=sync)`（失败 tone danger）；结果句格式（仅成功/合成成功+跳过+失败/无成功动词/失败项 `${appLabel}：${error}`）；成功靠列表行状态与徽标表达、无全局 toast；全部成功 tone 非 danger；若外层 action 抛错则 syncError 留弹窗、选择/预览保留可重试。  
 **And** 关闭重开同步弹窗重新取最新 targets/初始选择/预览；旧结果徽标在开始新同步前被清除。
+**And** 某目标默认思考等级不兼容时只进入 preview warnings 并降档/跳过，不阻断该目标或其他目标同步；警告位于「变更预览」区块上方的 `provider-sync-warnings`（黄色，多目标时前缀 `{appLabel}：`）。
 
 ## PROV-12 批量应用（apply 模式）
 
 **Given** 目标选择器勾选多个无阻断工具，点击批量应用打开同步弹窗（mode=apply）。  
 **Then** eyebrow/标题/按钮/说明/结果句动词为 apply 语义；skipLines 为空不显示未同步/未应用前缀；初始选择=整目录全部 ID（包括目录空则不可确认）；targetApps=所选工具；自动预览调用目标逐个 preview；无目标/无选择时清空预览；确认后 `runSync` 使用 verb=应用逐工具调用 providerSyncInput 并写列表行 danger/正常结果徽标格式 `已应用到 …`/`没有可应用的工具`；成功后目标选择器仍在后面（关闭批量弹窗返回）；失败/部分成功后行为同 PROV-11。
 
-## PROV-13 Key/协议/空目录/默认值后端阻断错误落点
+## PROV-13 Key/协议/空目录/默认值后端阻断错误与思考等级警告落点
 
-**Given** provider 无 Key/协议不支持/模型目录空/默认模型不在已选/默认思考等级工具不支持/Grok 默认档不在模型菜单等后端 `ValidatePlan` 错误。  
-**Then** 目标选择/应用弹窗前端 blockers 立即呈现对应文案（协议/Key/空模型/空选）；后端错误（含 Grok 专属、模型不在目录、默认模型不在选择、Key 缺失）通过 Preview/Apply 的 error 显示在预览区或按钮旁，不关闭弹窗；预览失败时确认禁用；后端不满足时不得执行写入；`appState` 缺失边界不 panic，按初始选择/输入规则处理。  
-**And** 应用/同步后端成功但存在 warnings（缺 contextWindow/maxOutputTokens）时 preview 渲染 `models-providers-warnings` 列表；不阻断应用；apply detail 可含能力警告数（UI 不展示 detail）。
+**Given** provider 无 Key/协议不支持/模型目录空/默认模型不在已选等后端 `ValidatePlan` 阻断错误；以及默认思考等级工具不支持 / Grok 默认模型不推理或默认档不在模型菜单等不兼容输入。  
+**Then** 目标选择/应用弹窗前端 blockers 立即呈现对应文案（协议/Key/空模型/空选）；后端阻断错误（模型不在目录、默认模型不在选择、缺 Key 等）通过 Preview/Apply 的 error 显示在预览区或按钮旁，不关闭弹窗；预览失败时确认禁用；后端不满足时不得执行写入；`appState` 缺失边界不 panic，按初始选择/输入规则处理。  
+**And** 默认思考等级不兼容不阻断：Preview/Apply 成功，warning（如 `%s 不支持思考等级 %s，默认思考等级降为 %s。`、`%s 不支持思考等级 %s，本次跳过默认思考等级写入。`、`默认模型 X 声明为不支持思考等级，本次跳过默认思考等级写入。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），已降为 %s。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），没有更低的可用档位，本次跳过默认思考等级写入。`）在「变更预览」区块上方以黄色列出（应用弹窗 `provider-apply-warnings`；同步/批量弹窗 `provider-sync-warnings`），确认按钮保持可用；实际写入按最近低档降档，无低档则跳过该默认档（已有配置中的值不变），Apply 结果 `warnings` 携带同一组文本。  
+**And** 应用/同步后端成功但存在其他 warnings（缺 contextWindow/maxOutputTokens）时同样在「变更预览」区块上方渲染黄色警告列表；不阻断应用；apply detail 可含能力警告数（UI 不展示 detail）。
 
 ## PROV-14 工具配置抽屉：打开、筛选搜索、空态、定位
 
@@ -155,14 +158,16 @@
 **Given** 工具列表行 state 条目含不同 provider/modelIds/defaultModelId/defaultReasoningLevel、工具 supportedReasoningLevels、providers 含/不含对应 provider。  
 **Then** 默认模型下拉选项来自所有受管条目实际写入的 modelIds（跳过无 providerId/空 modelIds；一个模型一个候选；label provider.label/model.label 回退 id；即使 provider 删除或模型不在目录也出项；重复 provider+model 可出现重复 value）；value 为当前默认条目（JSON stringify pair）或空；placeholder「未设置」；disabled=runningAction 或 options 空。  
 **When** 切换默认模型。  
-**Then** 调用 ApplyProviderToApp，仅重写所选模型所属 provider 条目：modelIds=该条目原 modelIds、defaultModelId=所选模型、defaultReasoningLevel=当前工具默认档位（保持），不传其他条目；先 reloadApp 后清默认错误；失败 `defaultErrors[app]` 就地红字显示，不改动卡片默认值，不静默。  
+**Then** 调用 ApplyProviderToApp，仅重写所选模型所属 provider 条目：modelIds=该条目原 modelIds、defaultModelId=所选模型、defaultReasoningLevel=当前工具默认档位（保持），不传其他条目；先 reloadApp 后清默认错误；成功返回的 warnings 在对应工具卡片内以黄色列出（`tool-default-warnings-<app>`）；失败 `defaultErrors[app]` 就地红字显示，不改动卡片默认值，不静默。  
+**When** 后端 Apply 成功但返回非空 warnings（如默认思考等级不在默认模型菜单、已降档或跳过写入）。  
+**Then** 保存成功并刷新卡片，warnings 以黄色常驻在默认设置区；下一条默认设置动作或关闭/重开抽屉时清空；错误与警告互斥（新动作先清两者）。  
 **And** 默认思考等级控件只在 supportedReasoningLevels 非空时显示（ZCode 不显示）；选项含「不设置（应用不改档位）」空值与 supported 顺序各档（label 中文（wire）或带「写入 X」映射）；value 当前默认 raw level 或空；disabled=runningAction 或没有当前默认条目（providerId 且 defaultModelId 的条目）；切换写进当前默认条目（保持其 providerId/modelIds/defaultModelId），档位空→null；无当前默认条目时不发请求（控件 disabled/输入 null）。
 
 ## PROV-17 Diff 预览配对、滚动与脱敏
 
-**Given** 后端 previews 含多个 app、多文件、diff 行序列含 context/连续 remove/add（含 add 先于 remove/多出 remove 或 add 的情况）、warnings、旧文件含明文 Key / 新内容脱敏。  
+**Given** 后端 previews 含多个 app、多文件、diff 行序列含 context/连续 remove/add（含 add 先于 remove/多出 remove 或 add 的情况）、旧文件含明文 Key / 新内容脱敏。  
 **When** 打开单工具应用或同步/批量应用预览（或直接对 ProviderDiffPreview 组件 fixture 测试）。  
-**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 吸顶；展开表格从文件名标题文字左缘开始缩进（不贴文件行/chevron 左缘）；左右两栏标题「当前」「应用后」；context 行左右同文本；连续非 context 段按出现顺序将 removed 与 added 分别配对到行 offset，多出侧留空；add/remove 有 `+ `/`- `/语义 tint；cell 不折行、完整文本在 tooltip/title；两栏各自独立横向滚动且不产生内部纵向滚动，高度交给 DialogShell 唯一滚动区；无行号；warnings 在 preview 块下方列出；标题含「（密钥已脱敏）」，页面任何位置不出现明文 Key（预览由后端脱敏，前端不二次拼接）；旧文件读取错误使预览失败显示错误并允许重试，不展示伪造全量新增。  
+**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 吸顶；展开表格从文件名标题文字左缘开始缩进（不贴文件行/chevron 左缘）；左右两栏标题「当前」「应用后」；context 行左右同文本；连续非 context 段按出现顺序将 removed 与 added 分别配对到行 offset，多出侧留空；add/remove 有 `+ `/`- `/语义 tint；cell 不折行、完整文本在 tooltip/title；两栏各自独立横向滚动且不产生内部纵向滚动，高度交给 DialogShell 唯一滚动区；无行号；能力警告不进入 diff 组件，由应用/同步弹窗渲染在「变更预览」区块上方（黄色列表）；标题含「（密钥已脱敏）」，页面任何位置不出现明文 Key（预览由后端脱敏，前端不二次拼接）；旧文件读取错误使预览失败显示错误并允许重试，不展示伪造全量新增。  
 **And** 同一平台 Key 在「当前」旧文件与「应用后」新内容中按同一规则脱敏：两侧不出现明文，且因占位符引用/转义差异产生的伪增删不出现（如 DSH `.credentials.yaml` 无实际变化时两栏同值掩码行是 context）；
 
 ## PROV-18 模型选择列表共享组件

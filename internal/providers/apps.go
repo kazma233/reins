@@ -222,18 +222,19 @@ func ProtocolLabel(protocol ProviderProtocol) string {
 	return ""
 }
 
-// DefaultReasoningLevelValidator：需要按模型菜单校验默认档的适配器实现。
-// ValidatePlan 在通用能力校验后调用；Grok 的 reasoning_efforts 菜单只接受
-// 菜单内的档位，写盘前必须按默认模型再校验一次。
-type DefaultReasoningLevelValidator interface {
-	ValidateDefaultReasoningLevel(provider *ResolvedProvider, plan *ApplyProviderInput) error
+// DefaultReasoningLevelChecker：需要按默认模型能力调整默认档的适配器实现。
+// ValidatePlan 在工具能力校验后调用；返回实际写入档位（nil 表示跳过默认档
+// 写入）与不阻断警告，空 warning 表示按传入档位写入。
+type DefaultReasoningLevelChecker interface {
+	CheckDefaultReasoningLevel(provider *ResolvedProvider, plan *ApplyProviderInput) (*ReasoningLevel, string)
 }
 
-// ValidatePlan：应用前置校验——模型选择合法 + 必填元数据齐全；返回能力
-// 警告（不阻断）。
-func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyProviderInput) ([]string, error) {
+// ValidatePlan：应用前置校验——模型选择合法 + 必填元数据齐全；返回实际写入
+// 计划与不阻断警告。默认思考等级不可用时优先降为受支持的最近低档，没有更低
+// 可用档位才从计划中移除，不阻断模型目录应用。
+func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyProviderInput) (*ApplyProviderInput, []string, error) {
 	if len(plan.ModelIDs) == 0 {
-		return nil, errors.New("至少选择一个模型。")
+		return nil, nil, errors.New("至少选择一个模型。")
 	}
 	known := map[string]bool{}
 	for i := range provider.Models {
@@ -241,7 +242,7 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 	}
 	for _, modelID := range plan.ModelIDs {
 		if !known[modelID] {
-			return nil, fmt.Errorf("模型 %s 不在平台 %s 的目录中。", modelID, provider.ID)
+			return nil, nil, fmt.Errorf("模型 %s 不在平台 %s 的目录中。", modelID, provider.ID)
 		}
 	}
 	hasDefault := false
@@ -252,29 +253,42 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 		}
 	}
 	if !hasDefault {
-		return nil, errors.New("默认模型必须在已选模型中。")
+		return nil, nil, errors.New("默认模型必须在已选模型中。")
 	}
+
+	effective := *plan
+	var warnings []string
 	capability := adapter.Capability()
 	if plan.DefaultReasoningLevel != nil {
+		requested := *plan.DefaultReasoningLevel
 		supported := false
 		for _, level := range capability.SupportedReasoningLevels {
-			if level == *plan.DefaultReasoningLevel {
+			if level == requested {
 				supported = true
 				break
 			}
 		}
 		if !supported {
-			return nil, fmt.Errorf("%s 不支持思考等级 %s。",
-				ProviderAppLabel(adapter.ID()), plan.DefaultReasoningLevel.WriteForm())
+			if fallback, ok := lowerSupportedReasoningLevel(capability.SupportedReasoningLevels, requested); ok {
+				fallbackCopy := fallback
+				effective.DefaultReasoningLevel = &fallbackCopy
+				warnings = append(warnings, fmt.Sprintf("%s 不支持思考等级 %s，默认思考等级降为 %s。",
+					ProviderAppLabel(adapter.ID()), requested.WriteForm(), adapter.ReasoningDialect().Spell(fallback)))
+			} else {
+				effective.DefaultReasoningLevel = nil
+				warnings = append(warnings, fmt.Sprintf("%s 不支持思考等级 %s，本次跳过默认思考等级写入。",
+					ProviderAppLabel(adapter.ID()), requested.WriteForm()))
+			}
 		}
 	}
-	if validator, ok := adapter.(DefaultReasoningLevelValidator); ok {
-		if err := validator.ValidateDefaultReasoningLevel(provider, plan); err != nil {
-			return nil, err
+	if checker, ok := adapter.(DefaultReasoningLevelChecker); ok && effective.DefaultReasoningLevel != nil {
+		adjusted, warning := checker.CheckDefaultReasoningLevel(provider, &effective)
+		effective.DefaultReasoningLevel = adjusted
+		if warning != "" {
+			warnings = append(warnings, warning)
 		}
 	}
 
-	var warnings []string
 	for _, modelID := range plan.ModelIDs {
 		var model *ProviderModelRecord
 		for i := range provider.Models {
@@ -290,7 +304,7 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 			}
 		}
 		if len(missing) > 0 {
-			return nil, fmt.Errorf("模型 %s 缺少 %s 必填项：%s",
+			return nil, nil, fmt.Errorf("模型 %s 缺少 %s 必填项：%s",
 				modelID, ProviderAppLabel(adapter.ID()), strings.Join(missing, "、"))
 		}
 		if model.ContextWindow == nil {
@@ -301,7 +315,26 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 		}
 	}
 	warnings = dedupStrings(warnings)
-	return warnings, nil
+	return &effective, warnings, nil
+}
+
+// lowerSupportedReasoningLevel：在受支持档位中取低于 requested 的最高档，
+// 用于默认档不可用时降档保留可用默认档；没有更低档返回 false。
+func lowerSupportedReasoningLevel(supported []ReasoningLevel, requested ReasoningLevel) (ReasoningLevel, bool) {
+	requestedRank := reasoningRank(requested)
+	best := ReasoningLevel("")
+	found := false
+	for _, level := range supported {
+		rank := reasoningRank(level)
+		if rank >= requestedRank {
+			continue
+		}
+		if !found || rank > reasoningRank(best) {
+			best = level
+			found = true
+		}
+	}
+	return best, found
 }
 
 func dedupStrings(values []string) []string {

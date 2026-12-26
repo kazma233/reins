@@ -524,6 +524,48 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 	app.WaitForGone("id:provider-tools-drawer", time.Second)
 }
 
+func TestPROV16ToolDefaultReasoningWarningShownInline(t *testing.T) {
+	state := drawerState()
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	var mu sync.Mutex
+	warnings := []string{"默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。"}
+	firstWarning := warnings[0]
+	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
+		mu.Lock()
+		ws := append([]string{}, warnings...)
+		mu.Unlock()
+		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入：…（1 条能力警告）", Warnings: ws}, nil
+	}
+	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+		for i := range state.Apps {
+			if string(state.Apps[i].App) == app {
+				cp := state.Apps[i]
+				return &cp, nil
+			}
+		}
+		return nil, nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:providers-open-tools")
+	app.WaitFor("id:provider-tools-drawer", time.Second)
+	app.WaitFor("id:tool-card-codex", time.Second)
+
+	app.Press("id:tool-default-model-codex")
+	app.Press("role:option Alpha · Model B")
+	app.WaitFor("id:tool-default-warnings-codex", time.Second)
+	app.Find("text:" + firstWarning)
+
+	// 下一条默认设置动作先清旧警告；成功且无警告时警告区消失。
+	mu.Lock()
+	warnings = nil
+	mu.Unlock()
+	app.WaitUntil(time.Second, func() bool { return !app.Find("id:tool-default-level-codex").Props.Disabled })
+	app.Press("id:tool-default-level-codex")
+	app.Press("role:option 不设置（应用不改档位）")
+	app.WaitForGone("id:tool-default-warnings-codex", time.Second)
+}
+
 func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T) {
 	state := drawerState()
 	api := &fakeAPI{}
