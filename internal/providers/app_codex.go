@@ -32,6 +32,57 @@ func wireAPI() string {
 
 const catalogFileName = "reins-models.json"
 
+// codexCatalogPath：Reins 自有的 Codex 模型目录文件（与 config.toml 同目录）。
+func codexCatalogPath(env *support.Environment) (string, error) {
+	home, err := codexHomeDir(env)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, catalogFileName), nil
+}
+
+// codexOwnsCatalog：config.toml 的 model_catalog_json 指针是否仍指向 Reins
+// 自有目录文件；Inspect 反读与 Remove 清理共用同一归属口径。
+func codexOwnsCatalog(root map[string]any, catalogPath string) bool {
+	pointer, ok := nodeAsTOMLStr(tomlGet(root, "model_catalog_json"))
+	return ok && pointer == catalogPath
+}
+
+// readCodexCatalogModelIDs：按目录文件顺序反读 models[].slug（重复只保留
+// 首个）。文件缺失/结构非法时返回错误：该配置会让 Codex 自身加载失败，不能
+// 静默回退默认模型掩盖损坏。
+func readCodexCatalogModelIDs(path string) ([]string, error) {
+	if !fileExists(path) {
+		return nil, fmt.Errorf("Codex 模型目录文件不存在：%s", support.DisplayPath(path))
+	}
+	root, err := readJSONObject(path)
+	if err != nil {
+		return nil, err
+	}
+	models, ok := asArray(root["models"])
+	if !ok || len(models) == 0 {
+		return nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
+	}
+	modelIDs := make([]string, 0, len(models))
+	seen := map[string]bool{}
+	for _, raw := range models {
+		model, ok := asObject(raw)
+		if !ok {
+			return nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
+		}
+		slug, ok := asString(model["slug"])
+		if !ok || slug == "" {
+			return nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
+		}
+		if seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		modelIDs = append(modelIDs, slug)
+	}
+	return modelIDs, nil
+}
+
 // codexPrompt：codex 内置兜底提示词（Apache-2.0，取自 openai/codex
 // rust-v0.145.0 的 codex-rs/models-manager/prompt.md；0.158.0 起同一内容另存
 // 于 codex-rs/protocol/src/prompts/base_instructions/default.md，两路径并存，
@@ -187,7 +238,11 @@ func (a *CodexAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []string{path}, nil
+	catalogPath, err := codexCatalogPath(env)
+	if err != nil {
+		return nil, err
+	}
+	return []string{path, catalogPath}, nil
 }
 
 func (a *CodexAdapter) RestrictedPaths(env *support.Environment) []string {
@@ -230,7 +285,11 @@ func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*R
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderCodex, []string{path})
+	catalogPath, err := codexCatalogPath(env)
+	if err != nil {
+		return nil, err
+	}
+	state := EmptyState(agents.ProviderCodex, []string{path, catalogPath})
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -270,7 +329,15 @@ func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*R
 			entry = classifyReinsEntry(key, baseURL, hasBaseURL, protocol, providers)
 			if modelProvider == key {
 				entry.DefaultModelID = stringPtrOrNil(model)
-				if model != "" {
+				// 已选模型在 Reins 自有目录文件里；config.toml 只有默认模型。
+				// 只读指针仍指向自有文件的目录：用户自有目录不属于本条目。
+				if codexOwnsCatalog(root, catalogPath) {
+					modelIDs, err := readCodexCatalogModelIDs(catalogPath)
+					if err != nil {
+						return nil, err
+					}
+					entry.ModelIDs = modelIDs
+				} else if model != "" {
 					entry.ModelIDs = []string{model}
 				}
 			}
@@ -353,11 +420,10 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 	rootTable["model"] = plan.DefaultModelID
 	// 目录文件先于 config.toml 生成：model_catalog_json 一旦指向缺失或
 	// 非法文件，Codex 配置加载整体失败，两个文件由 commands 层按序原子写。
-	home, err := codexHomeDir(env)
+	catalogPath, err := codexCatalogPath(env)
 	if err != nil {
 		return nil, err
 	}
-	catalogPath := filepath.Join(home, catalogFileName)
 	rootTable["model_catalog_json"] = catalogPath
 	if contextWindow := defaultModelContextWindow(provider, plan.DefaultModelID); contextWindow != nil {
 		rootTable["model_context_window"] = *contextWindow
@@ -436,12 +502,11 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 	// model_catalog_json 只在仍指向 Reins 的目录文件时清；用户自己
 	// 的目录指向不动。目录文件本身留在原地（写入契约只产出文件
 	// 内容），下次 apply 覆盖，不再被引用即无害。
-	home, err := codexHomeDir(env)
+	catalogPath, err := codexCatalogPath(env)
 	if err != nil {
 		return nil, err
 	}
-	catalogPath := filepath.Join(home, catalogFileName)
-	if pointer, ok := nodeAsTOMLStr(tomlGet(rootTable, "model_catalog_json")); ok && pointer == catalogPath {
+	if codexOwnsCatalog(rootTable, catalogPath) {
 		delete(rootTable, "model_catalog_json")
 	}
 

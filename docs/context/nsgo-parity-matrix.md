@@ -20,7 +20,7 @@
 - 自动化验证口径：NSGo `go tool nsgo test` + Go 域测试；不做安装器分发打包（本地 `task build`/`task install` 仍保留）；旧 `frontend` 及其测试已随旧前端清理删除。
 - **状态阅读说明**：§1 的场景条目反映已实现 UI 与测试证据；§2–§6 的旧 Vue 组件、TS/CSS、测试清单与旧后端方法清单保留作历史去向记录，其中旧文件/测试状态为 `已删除（旧前端清理）`，后端能力条目 `保留` 表示已迁移到 Go 域入口。
 
-## 1. 功能条目覆盖矩阵（113 个场景 ID）
+## 1. 功能条目覆盖矩阵（114 个场景 ID）
 
 ### 1.1 应用壳（SHELL，9 项）
 
@@ -40,7 +40,7 @@
 
 ### 1.2 共享 UI（UI，11 项 + 控制器单测）
 
-对应：[features/shared-ui.md](../features/shared-ui.md) / [bdd-shared-ui.md](bdd-shared-ui.md)。旧入口：`frontend/src/shared/**`（14 组件 + 12 模块）与公共样式；新目标：`internal/ui/shared`（不依赖任何 feature）。共享组件层见 `docs/context/ui-design-language.md`「自定义组件层与视觉层级」：`PageHeader`/`Card`/`SectionCard`/`Panel`/`Section`/`Inset`/`Dialog`/`Field`/`SecretInput`/`LoadErrorBox`/`ResultBadge`/`InfoTip`，原生控件用 NSGo `ui`/`base`；视觉层级改版不改 113 个场景行为契约。
+对应：[features/shared-ui.md](../features/shared-ui.md) / [bdd-shared-ui.md](bdd-shared-ui.md)。旧入口：`frontend/src/shared/**`（14 组件 + 12 模块）与公共样式；新目标：`internal/ui/shared`（不依赖任何 feature）。共享组件层见 `docs/context/ui-design-language.md`「自定义组件层与视觉层级」：`PageHeader`/`Card`/`SectionCard`/`Panel`/`Section`/`Inset`/`Dialog`/`Field`/`SecretInput`/`LoadErrorBox`/`ResultBadge`/`InfoTip`，原生控件用 NSGo `ui`/`base`；视觉层级改版不改 114 个场景行为契约。
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
@@ -165,7 +165,7 @@
 | MCP-17 | 严格解析整份拒绝 vs 逐条问题、`enabled` 废弃、错误文案原文契约 | 域测试 + 问题卡 UI | `TestConfigDocumentListsProblemEntryAndKeepsTheRest`、`TestStrictReadsStillRejectInvalidEntries`、`TestUnknownEnumeratedValueMakesDocumentUnreadable`、`TestGrokbuildRejectsJSONAndMalformedConfigWithoutWriting`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches` | 已覆盖 |
 | MCP-18 | 共享工作区锁/重读/无全局 toast/弹窗栈/对象结果回写/不重复实现 writer 规则 | workspace 共享 + 各 MCP 面板 | `TestWS05ActionLockAndBackgroundReload`、`TestWS08WorkspaceLeaveDiscardsInFlight`、`TestWorkspaceDialogsFitWindowAndMatrixScrolls`、`TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh` | 已覆盖 |
 
-### 1.8 模型配置（PROV，20 项）
+### 1.8 模型配置（PROV，21 项）
 
 对应：[features/providers.md](../features/providers.md) / [bdd-providers.md](bdd-providers.md)。旧入口：`frontend/src/features/providers/**`（13 `.vue`、5 非测 `.ts`、2 测试）与 `internal/providers/service.go`（11 方法）。
 
@@ -191,6 +191,7 @@
 | PROV-18 | ModelSelectionList 搜索/计数/全选/清空/disabled/顺序归一/关闭销毁状态 | 共享模型选择列表 | `TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` | 已覆盖 |
 | PROV-19 | useProvidersAction/State：reloadApp/reload 时机、失败仍 onSuccess、错误兜底、单卡刷新 | providers 控制器单测 | `TestPROV19ActionWrapperReloadAppOnlySingleCard`、`TestPROV19ActionWrapperReloadAppFailureKeepsOldCardAndStillCallsOnSuccess`、`TestPROV19ActionWrapperReloadWholeStateBeforeOnSuccess`、`TestPROV19ActionWrapperReloadFailureStillCallsOnSuccessAndNoReloadDeclaration`、`TestPROV19ActionWrapperErrorHandling`、`TestPROV19StateControllerSingleCardReloadAndLoading` | 已覆盖 |
 | PROV-20 | 原 model.test.ts 全部规则逐条迁 Go 表驱动：兼容/阻断/三态/归一/选择/推理/同步/校验/标签镜像 | `internal/ui/providers` 模型 + Go 测试 | `TestProtocolCompatible`、`TestReasoningLevelOptions`、`TestReasoningEffortWriteAndMapping`、`TestUnwrittenModelFieldsText`、`TestApplyBlockers`、`TestTriStateCapabilityValues`、`TestNormalizeProviderIdInput`、`TestEntriesForProviderAndAppliedApps`、`TestProviderApplyTargets`、`TestReapplyProvider`、`TestInitialApplySelection`、`TestReasoningLevelChoices`、`TestToolLevelOptions`、`TestHasModelId`、`TestMergeFetchedModels`、`TestProviderApplyInput`、`TestProviderSyncApps`、`TestInitialSyncSelection`、`TestProviderSyncInput`、`TestProviderSyncTargets`、`TestProviderSyncResultText`、`TestAppLabelsMirrorAgents`、`TestValidateProviderForm`、`TestFormToInput`、`TestDefaultModelInSelection`、`TestToolDefaultInputs`、`TestModelRowTristateAndChips`、`TestSideBySideRowsAndAttempts`、`TestFormatTokens`、`TestApplyModelsDevMetaOnlyFillsBlanks`、`TestProtocolOptionsOrder` | 已覆盖 |
+| PROV-21 | Codex 模型目录反读与配置路径：Reins 自有 `reins-models.json` 读回 modelIds、非自有指针/缺失回退默认模型、目录损坏暴露读取错误 | `internal/providers` Codex 适配器 + `ConfigPaths` | `TestCodexInspectReadsReinsCatalogModelIDs`、`TestCodexInspectDedupesCatalogModelIDs`、`TestCodexInspectIgnoresNonReinsCatalogPointer`、`TestCodexInspectReportsBrokenReinsCatalog`、`TestCodexConfigPathsIncludeCatalog` | 已覆盖 |
 ## 2. 旧 Vue 组件清单（71 个，含 18 个 dialog 类组件）
 
 标记：`[D]` = 位于 `components/dialogs/` 的弹窗/抽屉组件，共 18 个；`[R]` = 面板内可复用行/卡组件。目标列给出 NSGo 视图/组件归属包；实现可重新设计布局与拆分，但不得丢失对应 BDD 覆盖的行为。
@@ -528,10 +529,10 @@
 ## 9. 文档链接与验收出口
 
 - 功能规格 9 篇：`docs/features/{README,app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`。
-- BDD 8 篇：`docs/context/bdd-{app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`（共 113 个场景 ID：SHELL 9 + UI 11 + SESS 18 + USAGE 10 + WS 9 + SKILLS 18 + MCP 18 + PROV 20）。
+- BDD 8 篇：`docs/context/bdd-{app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`（共 114 个场景 ID：SHELL 9 + UI 11 + SESS 18 + USAGE 10 + WS 9 + SKILLS 18 + MCP 18 + PROV 21）。
 - 决策：[2026-12-23-nsgo-native-ui.md](../decisions/2026-12-23-nsgo-native-ui.md)、[2026-12-24-skills-mcp-toplevel-information-architecture.md](../decisions/2026-12-24-skills-mcp-toplevel-information-architecture.md)；架构：[architecture.md](../architecture.md)；runbook：[nsgo-development.md](../runbooks/nsgo-development.md)；设计语言：[ui-design-language.md](ui-design-language.md)。
 - 当前实现阶段出口（2026-12-24 复核后）：
-  - 已实现并通过测试：`internal/ui/{shared,app,sessions,usage,workspace,providers}`；`internal/{session,workspace,providers}` 业务域保留并全量通过；§1 的 113 个场景均映射到仓库内真实存在的 Go 测试函数（见各行测试列），不再引用未落地的建议测试名。
+  - 已实现并通过测试：`internal/ui/{shared,app,sessions,usage,workspace,providers}`；`internal/{session,workspace,providers}` 业务域保留并全量通过；§1 的 114 个场景均映射到仓库内真实存在的 Go 测试函数（见各行测试列），不再引用未落地的建议测试名。
   - 删除门禁记录：旧 Wails/Vue `frontend/` 与旧打包 `build/` 于 2026-12-24 实际删除，删除当时 §8 尚有未固定口径且矩阵测试名存在漂移；本文件不追溯宣称删除前门禁已完整满足，已将流程偏差与后续修复/测试证据如实记录在本节与 §8。§2–§6 旧文件/测试清单状态为 `已删除（旧前端清理）`。
   - 已执行并通过：`gofmt -w`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**735 passed / 0 failed / 5 skipped**）及此前记录的 `go tool nsgo build -target macos_arm64 -installers=false`、`task build`、隔离 HOME 下 `task install`（旧前端删除与当前代码无打包分发变更）。
 - 控制器统一收口（2026-12-23）：`internal/ui/shared` 提供 `LatestWins`（单发 latest-wins 状态机：loading/error、过期丢弃、isCurrent 额外丢弃、invalidate）、`PagedMachine`（分页列表状态机，自 sessions 迁入）、`LoadElapsed`（统一加载耗时，sessions/usage 已改用）、`Debouncer`（防抖，sessions 已改用）与 `Guard`/error/format；对应测试 `TestLatestWinsControllerRules`、`TestPagedListControllerRules`、`TestLoadElapsedControllerRules`、`TestDebouncerResetsAndCancels`、`TestFormatTokenCount`、`TestFormatTimestampUnknownAndLocal`、`TestErrorMessageFallback`。usage 加载路径已改用 `LatestWins`。
@@ -650,3 +651,8 @@
     - 移除关于页全部 `SectionCard`/`InsetBox`/版本徽标/成功 `ResultBadge` 外壳，改为铺满可用页面宽度的单列文字排版（不限制最大宽度）：按「本地缓存」（标题 + 说明 + 成功状态文本 + 清缓存按钮，在上）与「应用信息」（标题 + 版本 caption + 功能说明 + 支持工具，在下）用字号/字重/颜色层级与 32pt 段距组织，保留全部确认弹窗/成功/失败/loading 行为。
     - `TestAboutLayoutSideBySideAndNoOverflow` 替换为 `TestAboutLayoutSingleColumnNoCards`：断言两段同一左缘纵向堆叠、段根无背景/边框/圆角、内容铺满可用页面宽度且窗口内不溢出、成功反馈保留 RoleStatus/Label 且不溢出内容列；文档同步 `app-shell.md`、`ui-design-language.md`、对应 BDD 与本矩阵。
     - 验收：`gofmt -w`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**735 passed / 0 failed / 5 skipped**）。
+  - 第二十六轮（2026-12-26 Codex 模型目录反读修复，issue #3）：
+    - 问题：Codex 应用把多模型写入 `reins-models.json`，但 `CodexAdapter.Inspect` 只把 `config.toml` 的默认 `model` 当 `ModelIDs`，导致工具抽屉模型列/默认模型下拉只剩默认模型，重开应用/同步弹窗只预选默认模型并可能静默裁掉其他已写模型；`ConfigPaths` 也未展示目录文件路径。
+    - 修复：`Inspect` 在当前活跃 `reins-` 条目的 `model_catalog_json` 指向 Reins 自有 `$CODEX_HOME/reins-models.json` 时，按目录顺序反读 `models[].slug` 填充 `modelIds`（重复保留首个），默认模型仍取 `config.toml` 的 `model`；指针缺失或指向用户自有目录时沿用默认模型回退；指针仍指向 Reins 目录但文件缺失/空目录/结构非法时返回读取错误进入 `loadError`；`ConfigPaths` 与空态路径清单纳入 `reins-models.json`，Apply/Remove/Inspect 共用 `codexCatalogPath` / `codexOwnsCatalog` 归属口径。
+    - 测试：新增 `TestCodexInspectReadsReinsCatalogModelIDs`、`TestCodexInspectDedupesCatalogModelIDs`、`TestCodexInspectIgnoresNonReinsCatalogPointer`、`TestCodexInspectReportsBrokenReinsCatalog`、`TestCodexConfigPathsIncludeCatalog`；本地 `codex-cli 0.180.0` `codex debug models` 复核目录条目可被 Codex 加载（两模型 `visibility=list`）；文档同步 `docs/features/providers.md`、`docs/context/bdd-providers.md`（PROV-21）与本矩阵。
+    - 验收：`gofmt -w`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**748 passed / 0 failed / 8 skipped**）通过。

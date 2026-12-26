@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reins/internal/support"
 )
 
 func TestCodexApplyWritesEntryAndPointer(t *testing.T) {
@@ -358,4 +360,159 @@ func TestCodexRemoveKeepsUserModelCatalogJSON(t *testing.T) {
 	if pointer, ok := after["model_catalog_json"].(string); !ok || pointer != "C:/custom/models.json" {
 		t.Fatalf("用户自设指针不应被清掉：%v", after["model_catalog_json"])
 	}
+}
+
+// 应用多模型后反读：modelIds 来自 reins-models.json 目录（保持目录顺序），
+// 不是只回显 config.toml 的默认 model；默认模型仍取 config.toml 的 model。
+// 全量状态与写操作后的单工具定点刷新必须同源。
+func TestCodexInspectReadsReinsCatalogModelIDs(t *testing.T) {
+	home := newIsolated(t)
+	home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1",
+		[]string{"model-b", "model-a", "model-c"})
+	home.apply(t, "p1", agentsCodex, []string{"model-b", "model-a", "model-c"}, "model-a", nil)
+
+	state := home.state(t)
+	codex := findAppState(t, state, agentsCodex)
+	if len(codex.Entries) != 1 {
+		t.Fatalf("entries: %d", len(codex.Entries))
+	}
+	entry := codex.Entries[0]
+	assertStringSlice(t, entry.ModelIDs, "model-b", "model-a", "model-c")
+	if entry.DefaultModelID == nil || *entry.DefaultModelID != "model-a" {
+		t.Fatalf("default model: %v", entry.DefaultModelID)
+	}
+
+	single, err := appStateInner(home.store, home.env, agentsCodex)
+	if err != nil {
+		t.Fatalf("app state: %v", err)
+	}
+	if len(single.Entries) != 1 {
+		t.Fatalf("entries: %d", len(single.Entries))
+	}
+	assertStringSlice(t, single.Entries[0].ModelIDs, "model-b", "model-a", "model-c")
+}
+
+// 目录 slug 重复时只保留首个，避免界面出现重复模型。
+func TestCodexInspectDedupesCatalogModelIDs(t *testing.T) {
+	home := newIsolated(t)
+	home.seedModel(t, "p1", "model-a")
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
+
+	catalogPath := filepath.Join(mustCodexHome(t, home.env), catalogFileName)
+	mustWriteJSON(t, catalogPath, map[string]any{"models": []any{
+		map[string]any{"slug": "model-a"},
+		map[string]any{"slug": "model-b"},
+		map[string]any{"slug": "model-a"},
+	}})
+
+	state := home.state(t)
+	entry := findAppState(t, state, agentsCodex).Entries[0]
+	assertStringSlice(t, entry.ModelIDs, "model-a", "model-b")
+}
+
+// model_catalog_json 缺失或指向用户自有目录时，不把用户目录的模型算进 Reins
+// 条目，回退到 config.toml 的默认模型。
+func TestCodexInspectIgnoresNonReinsCatalogPointer(t *testing.T) {
+	home := newIsolated(t)
+	home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1",
+		[]string{"model-a", "model-b"})
+	home.apply(t, "p1", agentsCodex, []string{"model-a", "model-b"}, "model-a", nil)
+
+	configPath := mustCodexConfigPath(t, home.env)
+	base := mustTOML(t, mustRead(t, configPath))
+	customCatalog := filepath.Join(home.homeDir, "user-models.json")
+	mustWriteJSON(t, customCatalog, map[string]any{"models": []any{map[string]any{"slug": "foreign-model"}}})
+
+	cases := []struct {
+		name    string
+		pointer any
+	}{
+		{name: "user catalog", pointer: customCatalog},
+		{name: "missing pointer", pointer: nil},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			root := make(map[string]any, len(base))
+			for key, value := range base {
+				root[key] = value
+			}
+			if testCase.pointer == nil {
+				delete(root, "model_catalog_json")
+			} else {
+				root["model_catalog_json"] = testCase.pointer
+			}
+			mustWriteTOML(t, configPath, root)
+
+			state := home.state(t)
+			entry := findAppState(t, state, agentsCodex).Entries[0]
+			assertStringSlice(t, entry.ModelIDs, "model-a")
+			if entry.DefaultModelID == nil || *entry.DefaultModelID != "model-a" {
+				t.Fatalf("default model: %v", entry.DefaultModelID)
+			}
+		})
+	}
+}
+
+// 指针仍指向 Reins 自有目录但目录文件缺失/结构非法时，Codex 配置本身无法
+// 加载；反读必须暴露读取错误而不是静默回退默认模型。
+func TestCodexInspectReportsBrokenReinsCatalog(t *testing.T) {
+	providersOf := func(t *testing.T, home *isolated) map[string]*ResolvedProvider {
+		t.Helper()
+		providers, err := home.store.Load()
+		if err != nil {
+			t.Fatalf("load providers: %v", err)
+		}
+		return providers
+	}
+	newApplied := func(t *testing.T) (*isolated, string) {
+		t.Helper()
+		home := newIsolated(t)
+		home.seedModel(t, "p1", "model-a")
+		home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
+		return home, filepath.Join(mustCodexHome(t, home.env), catalogFileName)
+	}
+	assertBroken := func(t *testing.T, home *isolated) {
+		t.Helper()
+		if _, err := codexAdapter.Inspect(home.env, providersOf(t, home)); err == nil || !strings.Contains(err.Error(), "模型目录") {
+			t.Fatalf("应暴露模型目录读取错误：%v", err)
+		}
+		state := home.state(t)
+		codex := findAppState(t, state, agentsCodex)
+		if codex.LoadError == nil || !strings.Contains(*codex.LoadError, "模型目录") {
+			t.Fatalf("工具卡片应携带 loadError：%v", codex.LoadError)
+		}
+	}
+
+	t.Run("missing file", func(t *testing.T) {
+		home, catalogPath := newApplied(t)
+		if err := os.Remove(catalogPath); err != nil {
+			t.Fatalf("remove catalog: %v", err)
+		}
+		assertBroken(t, home)
+	})
+	t.Run("malformed models", func(t *testing.T) {
+		home, catalogPath := newApplied(t)
+		mustWrite(t, catalogPath, `{"models":"not-an-array"}`)
+		assertBroken(t, home)
+	})
+}
+
+// Codex 管理两个配置文件：config.toml 与 reins-models.json；两者都在
+// ConfigPaths 与空态/兜底状态中暴露，工具配置抽屉才能看到目录文件路径。
+func TestCodexConfigPathsIncludeCatalog(t *testing.T) {
+	home := newIsolated(t)
+	paths, err := codexAdapter.ConfigPaths(home.env)
+	if err != nil {
+		t.Fatalf("config paths: %v", err)
+	}
+	configPath := mustCodexConfigPath(t, home.env)
+	catalogPath := filepath.Join(mustCodexHome(t, home.env), catalogFileName)
+	assertStringSlice(t, paths, configPath, catalogPath)
+
+	state, err := codexAdapter.Inspect(home.env, map[string]*ResolvedProvider{})
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	assertStringSlice(t, state.ConfigPaths,
+		support.DisplayPath(configPath), support.DisplayPath(catalogPath))
 }

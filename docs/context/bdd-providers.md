@@ -206,6 +206,13 @@
 - `TestPROV19ProvidersActionAndStateControllers`
 - `TestPROV20ProvidersModelRulesTableTests`
 
+## PROV-21 Codex 模型目录反读与配置路径
+
+**Given** Codex `config.toml` 有活跃 `reins-` 条目与默认 `model`，同目录存在 Reins 写出的 `reins-models.json`；或 `model_catalog_json` 缺失/指向用户自有目录；或指针指向 Reins 目录但文件缺失/格式非法。  
+**When** `GetProvidersState` / `GetProviderAppState` 反读 Codex，或打开工具配置抽屉/单工具应用弹窗。  
+**Then** Codex 卡片 `configPaths` 始终包含 `config.toml` 与 `reins-models.json` 两个路径（配置不存在时也展示）；`model_catalog_json` 指向 Reins 自有 `reins-models.json` 时活跃条目 `modelIds` = 目录 `models[].slug` 按目录顺序（重复 slug 保留首个），`defaultModelId` 仍取 `config.toml` 的 `model`，工具抽屉模型列与默认模型下拉、应用/同步弹窗初始选择据此包含全部已写模型；指针缺失或指向用户自有目录时回退 `modelIds = [model]`（非空）；指针指向 Reins 目录但文件缺失或 `models` 结构非法时 Codex 卡片进入读取错误（`loadError`），不静默回退。  
+**And** `reins-models.json` 的改动经单工具刷新（`GetProviderAppState`）与全量状态给出同一组 `modelIds`。
+
 ## 旧测试去向
 
 - `frontend/src/features/providers/model.test.ts`（1084 行）→ Go 表驱动单测 `TestPROV20`（全部规则逐条迁移，不得删弱断言；另补 UI 集成的 PROV-04/05/06/07/08/09/10/11/12/13/16 场景）。
