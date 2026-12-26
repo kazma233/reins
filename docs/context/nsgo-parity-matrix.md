@@ -28,7 +28,7 @@
 
 | ID | 功能约束摘要 | 新 UI 目标（`internal/ui/...`） | 实际测试 | 状态 |
 |---|---|---|---|---|
-| SHELL-01 | 启动进入 Skills 模式（标题 Reins、1200×800、最小同尺寸） | `app` 根 scope + `app.OpenMainWindow` shell window | `TestSHELL01StartInSkillsMode` | 已覆盖 |
+| SHELL-01 | 启动进入 Skills 模式（标题 Reins、1200×800、最小同尺寸、自绘标题栏并保留平台窗口按钮） | `app` 根 scope + `app.OpenMainWindow` shell window | `TestSHELL01StartInSkillsMode`、`TestSHELLCustomTitleBarReservesPlatformControls` | 已覆盖 |
 | SHELL-02 | 模式栏六项（Skills/MCP/模型配置/历史会话/会话统计/关于）切换、选中态、键盘可达 | `app` 模式导航 | `TestRailModesSwitchAndAboutSelected` | 已覆盖 |
 | SHELL-03 | 仅历史会话页跨模式保留视图/筛选/列表/详情/滚动；离开时抓拍、挂载回放 | `sessions` 根 scope/状态控制器、`app` 切页编排 | `TestSESS15ScrollAndStatePreservation`、`TestSESS15ListScrollResetsOnReplace`、`TestSESS18LazyEntryAndLeaveInvalidatesInFlightList`、`TestRailModesSwitchAndAboutSelected` | 已覆盖 |
 | SHELL-04 | 其他模式切离后重进重建（筛选偏好除外） | `app` 页面生命周期 | `TestRailModesSwitchAndAboutSelected`、`TestWS08WorkspaceLeaveDiscardsInFlight`、`TestUSAGE01ReentryPreservesPrefsAndReloads`、`TestUSAGE01ReentryDiscardsInFlightLoad` | 已覆盖 |
@@ -123,7 +123,7 @@
 |---|---|---|---|---|
 | SKILLS-01 | 首页技能路径表 / 来源子页导航、动作分配、来源搜索/导出集合、统一返回按钮、表头列对齐无卡片行、进入返回不重读、刷新保持子页 | Skills 面板 | `TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS07ImportDialogModesAndDebounce`、`TestWS01WorkspaceSkillsAndMcpToplevelBootstrap` | 已覆盖 |
 | SKILLS-02 | 来源表标题/描述/分支拉取/patterns、编辑入口、管理关联禁用与提示、表格式行对齐 | 来源表 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside` | 已覆盖 |
-| SKILLS-03 | 路径表计数（纯数字/tooltip/可访问名）/别名按钮/目录七态/摘要扫描失败只表头提示 | 路径表 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
+| SKILLS-03 | 路径表计数（已装独立列、外部/待清理合并为 0/0 形式、可访问名）/别名按钮/目录七态/摘要扫描失败只表头提示 | 路径表 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS03PathTableMergesExternalAndPendingCounts`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
 | SKILLS-04 | 路径创建/编辑表单校验、预设加载回填、选择目录只锁弹窗、提交重读 | 路径创建弹窗 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestSKILLS04SkillProjectComposerUsesUniqueName` | 已覆盖 |
 | SKILLS-05 | 项目内路径 composer：校验/按需加载/竞态/选择/清除/applyAgent | 共享项目路径 composer（workspace） | `TestSKILLS04SkillProjectComposerUsesUniqueName`、`TestProjectPathPresetsComposeFromProjectRoot`、`TestProjectPathPresetsRejectRelativeRoot` | 已覆盖 |
 | SKILLS-06 | 删除技能路径只删登记保留内容、无清理预演、问题条目可删、失败留弹窗 | 路径删除确认 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestDeleteSkillPathInnerKeepsManagedLinksAndForeignContent`、`TestDeleteSkillPathRemovesInvalidEntry` | 已覆盖 |
@@ -175,7 +175,7 @@
 | PROV-02 | 卡片编辑入口、删除确认、后端错误透传、runningAction 守卫 | 卡片 + 删除确认 | `TestPROV02CardEditDeleteConfirmAndBackendError` | 已覆盖 |
 | PROV-03 | 新增两步（step1 元数据落库→step2 模型目录）、关闭不回滚、模型必填 | 提供商编辑弹窗 | `TestPROV03CreateProviderTwoSteps` | 已覆盖 |
 | PROV-04 | 元数据字段、ID 归一化、secret 显示/遮蔽/清空删 Key、明文不进日志/错误 | 编辑弹窗元数据区 | `TestPROV04ProviderMetadataAndSecretInput` | 已覆盖 |
-| PROV-05 | 模型目录行折叠摘要、三态图像/推理联动、移除无确认、空列表、数字 null 化、展开编辑器与标题左缘对齐 | 模型目录编辑器 | `TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV05ModelRowToggleKeyboard` | 已覆盖 |
+| PROV-05 | 模型目录行折叠摘要、行尾自动补全/移除、三态图像/推理联动、移除无确认、空列表、数字输入框可空、展开编辑器与标题左缘对齐 | 模型目录编辑器 | `TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV05ModelRowToggleKeyboard` | 已覆盖 |
 | PROV-06 | 拉取模型弹窗自动请求当前表单值、去重合并确认、空列表、失败逐跳 attempts 脱敏 | 拉取模型弹窗 | `TestPROV06FetchModelsSuccessDuplicatesAndAttempts`、`TestPROV06FetchEmptyListAndValidationError`、`TestPROV06FetchValidationErrorOnlyLoadErrorWithoutAttempts` | 已覆盖 |
 | PROV-07 | 手工新增模型弹窗校验/重复确认/models.dev 空白补全 | 模型弹窗 | `TestPROV07ManualModelDialogDuplicateAndMeta` | 已覆盖 |
 | PROV-08 | models.dev 唯一/多候选/未找到/错误重试/迟到丢弃/删行不回填 | models.dev 补全弹窗 | `TestPROV08ModelsDevCompletionDialog` | 已覆盖 |

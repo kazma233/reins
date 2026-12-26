@@ -92,7 +92,7 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
   - 名称 trim 空 → `请填写 MCP 名称。`；trim 后新名 != `originalName` 且不匹配 `^[A-Za-z0-9_-]+$` → `MCP 名称只能包含字母、数字、- 和 _。`（存量名未改豁免）。
   - stdio 且 command trim 空 → `stdio 模式需要填写 command。`。
   - 非 stdio 且 url trim 空 → `远程模式需要填写 MCP 链接。`。
-  - timeout trim 非空且非有限数或 `< 0` → `timeout 需要是大于等于 0 的数字。`（**注意旧前端允许小数/科学计数，Go wire 为 `*uint64`；见 §7 重写需明确整数口径并统一校验与错误，不允许前端通过、后端拒绝的静默错配**）。
+  - 弹窗 Timeout 使用数字输入框（`base.NumberInput` 自定义语义样式）：非负整数毫秒（最小值 0、step 100、snap 1），留空表示 `nil` 不写入，清空/删除可恢复为空；非法文本由数字控件拒绝或恢复，不产生字段错误。`buildMcpErrors` 仍保留 `timeout 需要是大于等于 0 的数字。` 作为非 UI 入口/逻辑状态校验兜底，与 Go `*uint64` 整数契约一致。
   - stdio 校验 `env`（不校验 headers）；远程校验 `headers`（不校验 env）：逐行 `KEY=VALUE`，分隔取第一个 `=`（值内 `=` 保留）；空行忽略；trim 后行无 `=` 或 `=` 在首位 → `Env 第「{该行 trim 文本}」行缺少 “=”，每行需要写成 KEY=VALUE。`（Headers 同理，label 为 Headers/Env）；错误只报第一条坏行。
   - 其余（homepage、args）无错误槽；不解析引号、不支持注释；`args` 按行 split、trim、去空行；env/headers 值 trim、重复 key 后者覆盖；空值解析为 `{}`。
 - Payload 组装（只带当前 transport 字段，提交前后端 normalize 也再做一次）：
@@ -104,9 +104,9 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
   - 名称（必填 `*`，tip `唯一标识。会作为配置里的 MCP 名称，只能包含字母、数字、- 和 _。`，错误槽 `mcp-name-error`）；
   - 主页（选填，tip `选填。用于记录作者主页、项目地址或文档地址，不参与连接。`，无错误槽）；
   - 传输方式：三段 choice chips `stdio` / `http` / `sse`（`mcp-transport-stdio/http/sse`，`RoleButton` + `Pressed`；tip 说明 stdio 本地命令、http/sse 远程连接）；选中项 Accent tint 底 + Accent 边框/文字 + 实心点，未选中项 Surface 底 + Line 边框 + 空心点；
-  - stdio：`Command`（必填，tip 示例 npx/uvx/docker，错误槽 `mcp-command-error`）、`Args`（每行一个参数，按序写数组，空行忽略）、`Env`（每行 `KEY=VALUE`，错误槽 `mcp-env-error`）；
-  - 远程：`连接地址`（必填，tip http/sse 都填这里，错误槽 `mcp-url-error`）、`Headers`（每行 `KEY=VALUE`，错误槽 `mcp-headers-error`）；
-  - `Timeout`（选填，毫秒，留空不写，错误槽 `mcp-timeout-error`，输入 text）。
+  - stdio：`Command`（必填，tip 示例 npx/uvx/docker，错误槽 `mcp-command-error`）、`Args`（每行一个参数，按序写数组，空行忽略；多行输入固定高度 72pt，内容超出在输入框内滚动）、`Env`（每行 `KEY=VALUE`，错误槽 `mcp-env-error`；固定高度 72pt，超出滚动）；
+  - 远程：`连接地址`（必填，tip http/sse 都填这里，错误槽 `mcp-url-error`）、`Headers`（每行 `KEY=VALUE`，错误槽 `mcp-headers-error`；固定高度 86pt，超出滚动）；
+  - `Timeout`（选填，毫秒，留空不写；数字输入框 + 增减步进按钮，输入框 placeholder「毫秒」，最小值 0，错误槽 `mcp-timeout-error`）。
   字段错误通过 `aria-invalid`/`aria-describedby` 与对应输入关联（错误 id 固定语义，可重设计改名但关联与可读性保留）；错误一次展示全部字段。
 
 ### 3.2 保存与重命名确认
@@ -227,7 +227,7 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 - `enabled` 废弃：不展示开关，不写回工具配置；旧配置含 enabled 被忽略/丢弃。
 - 别名路径/SSE 防呆/格式只看扩展名/未知 config_type 整份拒绝/问题条目删除只删登记/删除先清理后提交/改名失败登记保留旧名/同步严格配置拒绝/勾选空集移除行为/默认纯刷新/构造失败不执行但标格/执行失败标格/单失败不中断/成功靠矩阵刷新/预演 warnings 丢落。
 - 现有实现遗留待重写修正（记录，不作为旧行为强制复刻的缺陷）：
-  1. 前端 `parseTimeoutText` 接受小数/科学计数等任意 finite 非负，Go wire 为 `*uint64`；需统一为整数毫秒（>=0）校验/文案并让前后端一致，避免前端通过后端拒绝；如选保留小数需改后端契约并新增决策（推荐整数与后端一致）。
+  1. 前端 timeout 已改为数字输入框（整数毫秒 >=0、留空非法不写入），与 Go wire `*uint64` 对齐；`buildMcpErrors` 的 `timeout 需要是大于等于 0 的数字。` 仅作为逻辑/非 UI 状态兜底。
   2. OpenCode JSON 新建/空文件时 `$schema` 根注入依赖 `root==nil` 但 `readJSONConfig` 对缺失/空返回空 map；重写需核对新建 `opencode.json` 是否实际写入 `$schema` 并补测试。
   3. `useMcpSync` 预演阶段丢弃 preview warnings；重写应纳入可观察结果（执行阶段 warnings 仍展示，语义不静默丢失）。
   4. MCP 服务弹窗主页字段无错误槽；切换 transport/格式不清对应旧错误；创建时格式信息加载失败时 prefixRequired 前端拿不到（后端兜底）；以“一次算全字段错误、切换清理过期错误、前后端同规则”重写。

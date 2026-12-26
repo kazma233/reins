@@ -42,7 +42,7 @@ const MODELSDEV_TIMEOUT: Duration = Duration::from_secs(45);
 
 `fetch_modelsdev(client, url)` 走 `bytes()` + `serde_json::from_slice()`，与 `fetch_provider_models_inner` 同模式，错误按 `reqwest::Error::is_timeout / is_connect` 分层：
 
-- 超时 → `拉取 models.dev 目录失败：请求超时（>45s），可稍后重试或点「从 models.dev 补全」刷新。`
+- 超时 → `拉取 models.dev 目录失败：请求超时（>45s），可稍后重试或点「自动补全」刷新。`
 - 无法连接 → `拉取 models.dev 目录失败：无法连接到上游（<reqwest 错误串>）`
 - 真非 JSON → `models.dev 返回的不是 JSON：<响应体开头，单行 1000 字截断>`
 

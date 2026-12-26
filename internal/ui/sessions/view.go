@@ -237,9 +237,9 @@ func sessionListBody(cx *core.Scope, st *State) core.Node {
 				hasUsage:   item.TokenUsage != nil,
 			}
 		},
-		EstimatedSize: 70,
-		Gap:           8,
-		Style:         ui.FillRest.Merge(core.Style{Padding: core.Symmetric(10, 4)}),
+		EstimatedSize: 65,
+		Gap:           0,
+		Style:         ui.FillRest.Merge(core.Style{Padding: core.Symmetric(6, 4)}),
 		ContentOffset: core.Point{Y: core.Points(st.listScrollY)},
 		OnScroll: func(event core.ScrollEvent) {
 			st.OnListScroll(float64(event.Offset.Y))
@@ -294,17 +294,31 @@ func sessionListBody(cx *core.Scope, st *State) core.Node {
 }
 
 func sessionListSkeleton() core.Node {
-	cards := make([]core.Node, 0, 6)
-	for i := range 6 {
-		cards = append(cards, shared.Card([]core.Node{
-			ui.SkeletonBlock{Width: core.Pct(54), Height: core.Pt(14), Index: i * 2},
-			ui.SkeletonBlock{Width: core.Pct(34), Height: core.Pt(10), Index: i*2 + 1},
-		}, fmt.Sprintf("sessions-skeleton-card-%d", i)))
-	}
-	return core.View{
-		TestID:   "sessions-list-skeleton",
-		Children: []core.Node{shared.Stack(cards...)},
-	}
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		rows := make([]core.Node, 0, 6)
+		for i := range 6 {
+			index := i
+			rows = append(rows, core.View{
+				TestID: fmt.Sprintf("sessions-skeleton-card-%d", index),
+				Style: core.Style{
+					Direction: core.Column, Gap: 6, MinWidth: core.Pt(0),
+					Padding: core.Symmetric(10, 14), Borders: core.Edges{Bottom: 1},
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					ui.SkeletonBlock{Width: core.Pct(54), Height: core.Pt(14), Index: index * 2},
+					ui.SkeletonBlock{Width: core.Pct(34), Height: core.Pt(10), Index: index*2 + 1},
+				},
+			})
+		}
+		return core.View{
+			TestID:   "sessions-list-skeleton",
+			Children: []core.Node{core.View{Style: core.Style{Direction: core.Column, MinWidth: core.Pt(0)}, Children: rows}},
+		}
+	})
 }
 
 type cardRowType struct {
@@ -475,16 +489,20 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 		TestIDFunc: func() string { return "session-card-" + keyFunc() },
 		Selected:   func() bool { return keyFunc() != "" && st.selectedKey.Get() == keyFunc() },
 		StyleFunc: func() core.Style {
-			base := shared.CardSurfaceStyle(cx).Merge(core.Style{
-				Padding:      core.Symmetric(12, 14),
+			keys := ui.ColorsOf(cx)
+			base := core.Style{
+				Padding:      core.Symmetric(10, 14),
 				Gap:          8,
 				Hover:        ui.Hovered(cx),
-				FocusVisible: ui.FocusRing(cx, 2),
-			})
+				FocusVisible: ui.FocusRing(cx, -2),
+				Borders:      core.Edges{Bottom: 1},
+				BorderColors: core.EdgeColors{Bottom: keys.Line()},
+			}
 			if keyFunc() != "" && st.selectedKey.Get() == keyFunc() {
-				base.Background = ui.TintsOf(cx).Accent()
-				base.BorderColor = colors.Accent()
-				base.Hover = &core.Style{Background: ui.TintsOf(cx).Accent()}
+				tint := ui.TintsOf(cx).Accent()
+				base.Background = tint
+				base.BorderColors = core.EdgeColors{Bottom: keys.Accent()}
+				base.Hover = &core.Style{Background: tint}
 			}
 			return base
 		},

@@ -672,16 +672,14 @@ func (e ProviderFormErrors) empty() bool {
 }
 
 type ProviderModelForm struct {
-	RowKey              string
-	ID                  string
-	Label               string
-	ContextWindow       *int64
-	MaxOutputTokens     *int64
-	ContextWindowText   string
-	MaxOutputTokensText string
-	SupportsImages      *bool
-	Reasoning           *bool
-	ReasoningLevels     []domain.ReasoningLevel
+	RowKey          string
+	ID              string
+	Label           string
+	ContextWindow   *int64
+	MaxOutputTokens *int64
+	SupportsImages  *bool
+	Reasoning       *bool
+	ReasoningLevels []domain.ReasoningLevel
 }
 
 type ProviderFormState struct {
@@ -758,13 +756,11 @@ func (f *ProviderFormState) clone() ProviderFormState {
 }
 
 func applyModelsDevMeta(target *ProviderModelForm, meta domain.ModelsDevMeta) {
-	if target.ContextWindow == nil && strings.TrimSpace(target.ContextWindowText) == "" && meta.ContextWindow != nil {
+	if target.ContextWindow == nil && meta.ContextWindow != nil {
 		target.ContextWindow = cloneInt64Ptr(meta.ContextWindow)
-		target.ContextWindowText = formatNullableInt(target.ContextWindow)
 	}
-	if target.MaxOutputTokens == nil && strings.TrimSpace(target.MaxOutputTokensText) == "" && meta.MaxOutputTokens != nil {
+	if target.MaxOutputTokens == nil && meta.MaxOutputTokens != nil {
 		target.MaxOutputTokens = cloneInt64Ptr(meta.MaxOutputTokens)
-		target.MaxOutputTokensText = formatNullableInt(target.MaxOutputTokens)
 	}
 	if target.SupportsImages == nil && meta.SupportsImages != nil {
 		target.SupportsImages = cloneBoolPtr(meta.SupportsImages)
@@ -794,8 +790,6 @@ func formFromProvider(provider domain.ProviderView) ProviderFormState {
 		row.Label = model.Label
 		row.ContextWindow = cloneInt64Ptr(model.ContextWindow)
 		row.MaxOutputTokens = cloneInt64Ptr(model.MaxOutputTokens)
-		row.ContextWindowText = formatNullableInt(row.ContextWindow)
-		row.MaxOutputTokensText = formatNullableInt(row.MaxOutputTokens)
 		row.SupportsImages = cloneBoolPtr(model.SupportsImages)
 		row.Reasoning = cloneBoolPtr(model.Reasoning)
 		row.ReasoningLevels = cloneReasoningLevels(model.ReasoningLevels)
@@ -846,53 +840,24 @@ func numberOrNull(value any) *int64 {
 	}
 }
 
-func parseNullableIntStrict(value string) (*int64, bool) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return nil, true
-	}
-	if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
-		return &n, true
-	}
-	f, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) ||
-		f < -9223372036854775808.0 || f >= 9223372036854775808.0 {
-		return nil, false
-	}
-	n := int64(f)
-	return &n, true
-}
-
-func parseNullableIntInput(value string) *int64 {
-	parsed, ok := parseNullableIntStrict(value)
-	if !ok {
+// int64PtrToFloatPtr 与 numberInputFloatToInt64 适配 base.NumberInput 的可空浮点值。
+func int64PtrToFloatPtr(value *int64) *float64 {
+	if value == nil {
 		return nil
 	}
-	return parsed
+	v := float64(*value)
+	return &v
 }
 
-func nullableIntInputError(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return ""
-	}
-	if _, ok := parseNullableIntStrict(value); !ok {
-		return "请输入有效的整数。"
-	}
-	return ""
-}
-
-func nullableIntInputText(raw string, value *int64) string {
-	if raw != "" {
-		return raw
-	}
-	return formatNullableInt(value)
-}
-
-func formatNullableInt(value *int64) string {
+func numberInputFloatToInt64(value *float64) *int64 {
 	if value == nil {
-		return ""
+		return nil
 	}
-	return strconv.FormatInt(*value, 10)
+	v := int64(math.Round(*value))
+	if v < 0 {
+		v = 0
+	}
+	return &v
 }
 
 func normalizeProviderIdInput(value string) string {
@@ -930,18 +895,6 @@ func validateProviderForm(form ProviderFormState, validation providerFormValidat
 	}
 	if !validation.AllowEmptyModels && len(form.Models) == 0 {
 		errors.Models = "至少添加一个模型。"
-	}
-	if errors.Models == "" {
-		for _, model := range form.Models {
-			if msg := nullableIntInputError(model.ContextWindowText); msg != "" {
-				errors.Models = msg
-				break
-			}
-			if msg := nullableIntInputError(model.MaxOutputTokensText); msg != "" {
-				errors.Models = msg
-				break
-			}
-		}
 	}
 	return errors
 }

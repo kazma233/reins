@@ -16,10 +16,10 @@
 
 ## MCP-02 服务表单校验、解析与 payload
 
-**Given** 创建/编辑弹窗表单状态（originalName、transport、args/env/headers 多行、timeout 文本）。  
-**Then** 创建标题「新增 MCP 服务」/eyebrow MCP/确认「添加」/无删除按钮；编辑标题「编辑 MCP 服务」/确认「保存」/左下「删除 MCP 服务」/关闭 disabled=loading；字段：名称必填+tip（唯一标识、字母数字-_）、主页选填、传输方式 choice chips `mcp-transport-stdio/http/sse`（stdio/http/sse；`Pressed` 选中语义，选中 Accent tint+边框+实心点、未选中 Surface+Line+空心点）、stdio Command 必填+Args 每行一个参数+Env 每行 KEY=VALUE、远程连接地址必填+Headers 每行 KEY=VALUE、Timeout 选填毫秒；字段错误与对应输入 aria-invalid/aria-describedby 关联、顶部 form 错误。  
+**Given** 创建/编辑弹窗表单状态（originalName、transport、args/env/headers 多行固定高度滚动、timeout 数字输入）。  
+**Then** 创建标题「新增 MCP 服务」/eyebrow MCP/确认「添加」/无删除按钮；编辑标题「编辑 MCP 服务」/确认「保存」/左下「删除 MCP 服务」/关闭 disabled=loading；字段：名称必填+tip（唯一标识、字母数字-_）、主页选填、传输方式 choice chips `mcp-transport-stdio/http/sse`（stdio/http/sse；`Pressed` 选中语义，选中 Accent tint+边框+实心点、未选中 Surface+Line+空心点）、stdio Command 必填+Args 每行一个参数+Env 每行 KEY=VALUE、远程连接地址必填+Headers 每行 KEY=VALUE、Timeout 选填毫秒数字输入框（带增减步进、最小值 0、留空不写入、超出高度的多行内容在框内滚动）；字段错误与对应输入 aria-invalid/aria-describedby 关联、顶部 form 错误。  
 **When** 提交非法字段（一次展示全部字段错误，输入/字段修改清对应错误）。  
-**Then** 名称 trim 空 → `请填写 MCP 名称。`；trim 新名≠originalName 且不匹配 `^[A-Za-z0-9_-]+$` → `MCP 名称只能包含字母、数字、- 和 _。`（存量名未改豁免）；stdio command 空 → `stdio 模式需要填写 command。`；远程 url 空 → `远程模式需要填写 MCP 链接。`；timeout 非有限或 <0 → `timeout 需要是大于等于 0 的数字。`（重写统一整数毫秒口径，与 Go `*uint64` 一致并可测，不得前端通过后端拒绝）；env/headers 逐行按第一个 `=` 分 KEY=VALUE，空行忽略，值内 `=` 保留，无 `=` 或 `=` 在首位报 `Env 第「{trim line}」行缺少 “=”，每行需要写成 KEY=VALUE。` / Headers 同理，只报第一条坏行；stdio 只校验 env，远程只校验 headers。  
+**Then** 名称 trim 空 → `请填写 MCP 名称。`；trim 新名≠originalName 且不匹配 `^[A-Za-z0-9_-]+$` → `MCP 名称只能包含字母、数字、- 和 _。`（存量名未改豁免）；stdio command 空 → `stdio 模式需要填写 command。`；远程 url 空 → `远程模式需要填写 MCP 链接。`（Timeout 使用数字输入框拒绝非法文本；`buildMcpErrors` 仍对逻辑状态校验非负整数并提供 `timeout 需要是大于等于 0 的数字。` 兜底）；env/headers 逐行按第一个 `=` 分 KEY=VALUE，空行忽略，值内 `=` 保留，无 `=` 或 `=` 在首位报 `Env 第「{trim line}」行缺少 “=”，每行需要写成 KEY=VALUE。` / Headers 同理，只报第一条坏行；stdio 只校验 env，远程只校验 headers。  
 **And** 解析：args split 行/trim/去空；env/headers 值 trim、重复 key 后者覆盖、空值 `{}`；payload 只带当前 transport 字段（stdio：command/args/env、url=null/headers={}；非 stdio：command=null/args=[]/env={}/url/headers）；homepage trim 空→null；name trim；timeout trim 空→null 否则数字。编辑回填 `formFromMcp`：args `\n` 连接、env/headers `KEY=VALUE\n` 枚举顺序保持、timeout null→空串、errors 清空；切换 transport 清理过期错误并重新一次算全。  
 **And** 旧 `mcpForm.test.ts` 全部解析/校验/往返用例迁 Go 单测保留：key-value 解析/错误/往返、args 行、name 字符集/存量豁免、transport 分支、timeout、一次收集全部错误、payload 裁剪、formFromMcp roundtrip。
 

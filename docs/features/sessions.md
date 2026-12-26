@@ -56,8 +56,8 @@
 - **加载更多**：无限滚动阈值 240px（距底 ≤240 触发）；`canLoadMore` 门控 = 机器 canLoadMore（nextOffset 非空、hasMore、!loading、!loadingMore）且页面门 `!loadMoreError`；`autoFillDeps` = loading/loadingMore/hasMore/loadMoreError/sessions.length/queryKey/reverse/sourceKey，挂载/deps 变时自动 check 内容短于视口自动补拉；错误未清停止自动重试；重试按钮点击先清 loadMoreError 再 loadMore（机器门控不含 error）。追加成功后 `nextOffset` 推进，resultKey 字符串不变（不触发滚动回顶）。
 - 列表展示：
   - loading 且 query 由即时 `query.trim()` 判断显示顶部状态条：`正在筛选会话...`（输入非空）/`正在加载会话...` + `已用时 {秒}`；有旧数据保留旧行（不清空）。
-  - 骨架 `loading && !sessions.length`：6 张卡片（title 线 + meta 线）；空态 `!loading && !sessions.length`：有 query.trim()「没有匹配的会话。」否则「该来源下暂无会话。」；列表容器累计 busy 语义（旧 aria-busy loading||loadingMore）。
-  - 卡片（button，key 身份）：标题最多显示 4 行省略；卡片本身不挂 Tooltip（不随每项弹出标题提示）；meta 行顺序：更新时间（formatTimestamp，null/0→「未知」）；合并视图显示来源产品名；模型角标（无模型不占位；单 model 名，多 `primary.model +N`，title 全部模型 `provider/model` 用、连接，角标不带 provider）；`archived` chip「已归档」+ tooltip 工具归档语义（warning）；`compressed` chip「已压缩」+ tooltip 压缩存储需解压（中性）；tokenUsage 存在显示 `⛁ 缩写总量 (命中率)`（等宽数字靠右可换行）；时间/用量不拆字。选中卡片 active 态（tint 边/底）。
+  - 骨架 `loading && !sessions.length`：6 条骨架行（title 线 + meta 线，行间 hairline，无卡片表面）；空态 `!loading && !sessions.length`：有 query.trim()「没有匹配的会话。」否则「该来源下暂无会话。」；列表容器累计 busy 语义（旧 aria-busy loading||loadingMore）。
+  - 列表行（button，key 身份，无卡片表面、行间 hairline、Gap 0、行内边距 10/14）：标题最多显示 4 行省略；行本身不挂 Tooltip（不随每项弹出标题提示）；meta 行顺序：更新时间（formatTimestamp，null/0→「未知」）；合并视图显示来源产品名；模型角标（无模型不占位；单 model 名，多 `primary.model +N`，title 全部模型 `provider/model` 用、连接，角标不带 provider）；`archived` chip「已归档」+ tooltip 工具归档语义（warning）；`compressed` chip「已压缩」+ tooltip 压缩存储需解压（中性）；tokenUsage 存在显示 `⛁ 缩写总量 (命中率)`（等宽数字靠右可换行）；时间/用量不拆字。选中行 active 态（tint 背景 + Accent 底部 hairline）。
   - 页脚按优先级：loadingMore → `已加载 N / total` +「正在加载更多...」；loadMoreError → role=alert 错误 +「重试」按钮（手动重试）；hasMore → `已加载 N / total` +「向下滚动以加载更多」；否则 totalCount>0 → `共加载 N 条会话`（右对齐）；无数据/无总数不渲染。
   - 滚动回顶：watch resultKey（replace/身份变化 version 变化时）在 nextTick 将列表容器 scrollTop 置 0；append 不触发。
 - 列表页头显示/刷新/搜索防抖等旧 CSS 细节可重设计，但状态/文案语义、行为时序、选中/滚动保持、错误分区必须保留。

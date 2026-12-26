@@ -151,7 +151,7 @@ func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
 	completeButton := shared.Tooltip{
 		TextFunc: hint,
 		Trigger: ui.Button{
-			Text: "从 models.dev 补全", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+			Text: "自动补全", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 			Disabled: func() bool {
 				return loading() || w.manualModelsDevProviderID() == "" || strings.TrimSpace(draft().ID) == ""
 			},
@@ -165,33 +165,23 @@ func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
 			TestID: "manual-model-modelsdev",
 		},
 	}
-	contextField := shared.Field(shared.FieldProps{
+	zero := 0.0
+	minZero := func() *float64 { return &zero }
+	contextField := shared.NumberField(shared.NumberFieldProps{
 		Label: "上下文窗口", TestID: "manual-model-context",
-		Value: func() string {
-			model := draft()
-			return nullableIntInputText(model.ContextWindowText, model.ContextWindow)
+		Value: func() *float64 { return int64PtrToFloatPtr(draft().ContextWindow) },
+		OnChange: func(value *float64) {
+			w.setManualContextWindow(numberInputFloatToInt64(value))
 		},
-		OnChange: func(value string) {
-			w.setManualContextWindow(value)
-		},
-		Error: func() string {
-			return nullableIntInputError(draft().ContextWindowText)
-		},
-		Disabled: loading,
+		Min: minZero, Step: 1, Snap: true, Precision: 1, Disabled: loading,
 	})
-	maxField := shared.Field(shared.FieldProps{
+	maxField := shared.NumberField(shared.NumberFieldProps{
 		Label: "最大输出", TestID: "manual-model-max-output",
-		Value: func() string {
-			model := draft()
-			return nullableIntInputText(model.MaxOutputTokensText, model.MaxOutputTokens)
+		Value: func() *float64 { return int64PtrToFloatPtr(draft().MaxOutputTokens) },
+		OnChange: func(value *float64) {
+			w.setManualMaxOutputTokens(numberInputFloatToInt64(value))
 		},
-		OnChange: func(value string) {
-			w.setManualMaxOutputTokens(value)
-		},
-		Error: func() string {
-			return nullableIntInputError(draft().MaxOutputTokensText)
-		},
-		Disabled: loading,
+		Min: minZero, Step: 1, Snap: true, Precision: 1, Disabled: loading,
 	})
 	imagesField := shared.StackGap(4,
 		core.Text{Content: "图像输入", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},

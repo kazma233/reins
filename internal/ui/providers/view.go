@@ -109,7 +109,6 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 				TestID:    "provider-remove-dialog",
 			})
 		}},
-		core.Show{When: func() bool { return w.toolsHelpApp.Get() != "" }, Then: func(cx *core.Scope) core.Node { return w.buildHelpDialog(cx) }},
 		core.Show{When: func() bool { return w.applyOpen.Get() }, Then: func(cx *core.Scope) core.Node { return w.buildApplyDialog(cx) }},
 	}
 	return core.View{
@@ -427,37 +426,4 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 		},
 		Children: []core.Node{providerCell, protocolCell, baseURLCell, modelsCell, keyCell, appliedCell, actionsCell},
 	}
-}
-
-func (w *workspace) buildHelpDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	app := domain.ProviderApp(w.toolsHelpApp.Get())
-	state := w.state.Get()
-	var notes []string
-	if state != nil {
-		if appState := findAppState(state, app); appState != nil {
-			notes = appState.BehaviorNotes
-		}
-	}
-	items := make([]core.Node, 0, len(notes))
-	for _, note := range notes {
-		items = append(items, core.Text{Content: "• " + note, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Text)})
-	}
-	return shared.Dialog(shared.DialogProps{
-		Open: func() bool { return w.toolsHelpApp.Get() != "" },
-		OnOpenChange: func(open bool) {
-			if !open {
-				w.closeBehaviorHelp()
-			}
-		},
-		TestID:      "provider-app-help-dialog",
-		Title:       appLabel(app) + " 的隐形行为",
-		Eyebrow:     "工具行为",
-		CloseTestID: "provider-help-close",
-		Width:       shared.DialogWidthMedium,
-		Body: []core.Node{core.View{
-			TestID:   "provider-app-help",
-			Children: []core.Node{shared.Stack(items...)},
-		}},
-	})
 }

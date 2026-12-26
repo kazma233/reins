@@ -5,6 +5,7 @@ package app
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
@@ -80,12 +81,51 @@ func Root(cx *core.Scope, deps *Deps) core.Node {
 		TestID: "app-root",
 		Style: core.Style{
 			Width: core.Pct(100), Height: core.Pct(100),
-			Direction: core.Row, AlignItems: core.AlignStretch,
+			Direction: core.Column, AlignItems: core.AlignStretch,
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Background(), Color: colors.Text()}
 		},
-		Children: []core.Node{rail(cx, st), mainPane(cx, st)},
+		Children: []core.Node{
+			titleBar(cx),
+			core.View{
+				TestID: "app-body",
+				Style:  ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch, MinWidth: core.Pt(0)}),
+				Children: []core.Node{
+					rail(cx, st),
+					mainPane(cx, st),
+				},
+			},
+		},
+	}
+}
+
+// titleBar 是应用自绘标题栏：整条可拖动窗口，并用 TitleBar/Insets 避让平台
+// 窗口按钮与安全区；系统标题栏隐藏时各平台窗口按钮仍由系统绘制。
+func titleBar(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID:  "app-titlebar",
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		StyleFunc: func() core.Style {
+			safe := core.Insets(cx)
+			controls := desktop.TitleBar(cx)
+			return core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink,
+				Height: core.Pt(WindowTitleBarHeight + safe.Top),
+				Padding: core.Edges{
+					Top: safe.Top, Left: 12 + safe.Left + controls.Left,
+					Right: 12 + safe.Right + controls.Right,
+				},
+				Background:   colors.Inset(),
+				Color:        colors.Text(),
+				Borders:      core.Edges{Bottom: 1},
+				BorderColors: core.EdgeColors{Bottom: colors.Line()},
+			}
+		},
+		Children: []core.Node{
+			core.Text{Content: WindowTitle, Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+		},
 	}
 }
 
@@ -159,12 +199,6 @@ func rail(cx *core.Scope, st *appState) core.Node {
 		},
 	}
 	about := railButton(st, ModeAbout, "关于", "rail-about", lucide.Info)
-	brand := core.View{
-		Style: core.Style{Padding: core.Edges{Top: 14, Bottom: 6, Left: 18, Right: 10}},
-		Children: []core.Node{
-			core.Text{Content: "Reins", Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
-		},
-	}
 	footer := core.View{
 		Style: core.Style{
 			Padding: core.Edges{Top: 8, Right: 10, Bottom: 12, Left: 10},
@@ -186,7 +220,7 @@ func rail(cx *core.Scope, st *appState) core.Node {
 				BorderColors: core.EdgeColors{Right: colors.Line()},
 			}
 		},
-		Children: []core.Node{brand, list, footer},
+		Children: []core.Node{list, footer},
 	}
 }
 

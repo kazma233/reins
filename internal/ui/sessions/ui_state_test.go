@@ -114,6 +114,7 @@ func TestSESS15ScrollAndStatePreservation(t *testing.T) {
 	}
 	app.Press("id:test-sessions")
 	app.WaitFor("id:session-card-codex:s00", 2*time.Second)
+	app.Settle()
 	restored := app.Find("id:sessions-list").Offset.Y
 	if restored <= 0 || restored < savedListOffset-2 || restored > savedListOffset+2 {
 		t.Fatalf("list scroll not restored: saved=%v restored=%v", savedListOffset, restored)

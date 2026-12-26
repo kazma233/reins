@@ -21,9 +21,9 @@
 ## SKILLS-03 技能路径表行、计数与目录七态
 
 **Given** 技能路径配置与 inspection（dirState 各值/ dirStateDetail / dirLink.target+linkedPathId）、overview（installedCount/pendingCleanupCount/externalCount/dirLinkTarget）。  
-**When** 在 Skills 首页渲染技能路径表行（列模板 `名称 | 已装 | 外部 | 待清理 | 技能目录 | 操作`，行 TestID `skill-path-card-N` 无卡片表面、表头对齐、hairline 分隔）。  
+**When** 在 Skills 首页渲染技能路径表行（列模板 `名称 | 已装 | 外部 / 待清理 | 技能目录 | 操作`，行 TestID `skill-path-card-N` 无卡片表面、表头对齐、hairline 分隔）。  
 **Then** 标题按钮 aria-label：overview 存在且非别名时 `编辑技能路径：<name>，已装 N 个技能`，否则 `编辑技能路径：<name>`；整行或标题按钮可点（runningAction 禁用）打开创建/编辑弹窗，整行 hover/active 高亮；操作列「管理技能」/别名「查看技能」（runningAction 禁用）独立可点不触发编辑。  
-**And** 显示：已装数、外部数与待清理徽标在各自独立列中同一行对齐；已装数与外部数只渲染为彩色纯数字（已装绿色 Success 等宽 Semibold + tooltip「已装 N 个技能：…」与可访问名称「已装 N 个技能」；外部数 Danger 红色同款仅 externalCount > 0 时显示 + tooltip 外部技能语义与可访问名称「外部/非受管 N 个技能」；行内不出现字面标签文案，缺失/为 0/别名显示弱化 `—`）；目录文本按七态着色（ready/$zero muted、missing warning、alias info、brokenLink/notDirectory/inaccessible/unreadable danger）并带 dirStateDetail tooltip（无 inspection 时 muted/detail 兜底「正在读取目录状态。」）；别名路径第二行显示落点（linkTarget）与归属 id；非别名且 pendingCleanup>0 显示「待清理 N」pill；overview 未返回/缺失时仍渲染行（无计数，动作默认管理技能，aria-label 无已装数）。  
+**And** 显示：已装数为独立列；外部数与待清理数合并为「外部 / 待清理」一列，始终展示 `<外部>/<待清理>` 形式文本（含 `0/0`，Tooltip 分别说明外部技能与待清理语义，wrapper 可访问标签形如「外部/非受管 2 个技能，待清理 1 项」）；已装数只渲染为彩色纯数字（已装绿色 Success 等宽 Semibold + tooltip「已装 N 个技能：…」与可访问名称「已装 N 个技能」）；外部数大于 0 为 Danger 红、为 0 弱化 Muted，待清理数大于 0 为 Warn、为 0 弱化 Muted；overview 缺失或别名路径该列显示弱化 `—`；行内不出现字面标签文案；目录文本最多换行 2 行 + 尾省略 + Tooltip，按七态着色（ready/$zero muted、missing warning、alias info、brokenLink/notDirectory/inaccessible/unreadable danger）并带 dirStateDetail tooltip（无 inspection 时 muted/detail 兜底「正在读取目录状态。」）；别名路径第二行显示落点（linkTarget）与归属 id；overview 未返回/缺失时仍渲染行（无计数，动作默认管理技能，aria-label 无已装数）。  
 **When** overview 读取失败。  
 **Then** 不阻塞面板/表格行操作；路径表头显示「计数读取失败」（title 含错误原因）；成功/刷新后恢复计数；configDocument/inspection 变化自动重读 overview（无 configDocument 时不请求并清空计数）。
 
@@ -109,7 +109,7 @@
 **Then** 每来源一个可折叠区块：标题（description 优先否则 label）、副标题（description 存在时 label）、chevron/行可点击（aria-expanded/aria-controls），状态点/pill 规则：失败时红色 pill `应用失败`/`已跳过`（role=status、aria-label `label：text`）并隐藏状态点、区块行下显示失败原因；读取来源失败 danger pill、有未应用改动 warning pill；正常态「已关联 N 项 / 未关联」不使用彩色 pill，而是弱化状态点（实心=已关联、空心=未关联）+ `Muted` caption；tooltip 文案按读取失败/未应用改动/已关联/未关联语义。
 **And** 区块标题是机器值（来源没有 description，label 即路径或 repo·分支）时用 `TypeCode` 单行尾省略 + Tooltip，不换行成两行；有 description 时标题用 `TypeLabel`、最多 2 行尾省略。  
 **When** 展开未加载来源。  
-**Then** 仅一个来源加载（loadingSourceId 单槽；busy/当前 loading 时其他展开排队，前一个完成后自动接续 nextSectionToLoad；读失败区块不自动重试，可点重试/收起再展开）；加载中区块保持展开不能收起；body 显示「正在读取来源技能...」+「取消拉取」按钮（调 CancelSkillSourceFetch，失败不阻塞，结果按实际回写）；有缓存刷新被取消返回旧缓存正常展示、无缓存首次 clone 取消显示错误可重试；成功 loaded=true 计算默认勾选（已装且匹配）并清 error；失败 section.error 保留 fallback「读取来源技能失败。」；刷新技能按钮 disabled busy 或 dirty（有未应用勾选）；加载/刷新期间整窗关闭 disabled=busy。  
+**Then** 仅一个来源加载（loadingSourceId 单槽；busy/当前 loading 时其他展开排队，前一个完成后自动接续 nextSectionToLoad；读失败区块不自动重试，body 错误行显示「重试」`skill-manage-retry-<sourceId>`，收起再展开不自动重试）；加载中区块保持展开不能收起；body 显示「正在读取来源技能...」+「取消拉取」按钮（调 CancelSkillSourceFetch，失败不阻塞，结果按实际回写）；有缓存刷新被取消返回旧缓存正常展示、无缓存首次 clone 取消显示错误可重试；成功 loaded=true 计算默认勾选（已装且匹配）并清 error；失败 section.error 保留 fallback「读取来源技能失败。」；来源行不提供加载/刷新按钮（展开即加载）；加载期间整窗关闭 disabled=busy。  
 **And** 展开未 loaded 区块显示该来源已存在的链接列表（状态 pill/源路径/sourceMissing 可移除）或空态「这个路径还没有该来源的技能。」；已 loaded 空技能「这个来源里没有发现技能。」；搜索无匹配「没有匹配的技能。」；展开 body 内容左缘与区块标题文字左缘对齐（不贴卡片或 chevron 左缘），未匹配组与已匹配组同款组头（全选 + 右侧项数 + 右端 chevron），默认收起，展开后行与已匹配行同列。
 
 ## SKILLS-13 路径侧勾选、全选、搜索、待清理与提交范围

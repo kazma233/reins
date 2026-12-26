@@ -651,7 +651,7 @@ func (d *skillPathManageDialog) node() core.Node {
 		Disabled: func() bool {
 			return d.loading.Get() && d.content.Get() == nil
 		},
-		Style: core.Style{MaxWidth: core.Pt(420)},
+		Style: core.Style{Width: core.Pt(280)},
 	}
 	body := []core.Node{
 		core.Dynamic(func(cx *core.Scope) core.Node {
@@ -838,14 +838,10 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 	unmatchedOpen := d.unmatchedOpen.Get()
 	busy := d.busy()
 
-	sectionCards := make([]core.Node, 0, len(sections)+2)
+	sourceSections := make([]core.Node, 0, len(sections))
 	for _, snapshot := range sections {
 		section := snapshot
-		title := skillPathDisplayTitle(section.Source)
-		var subtitle string
-		if section.Source.Description != nil && strings.TrimSpace(*section.Source.Description) != "" && section.Source.Label != title {
-			subtitle = section.Source.Label
-		}
+		title, subtitle, titleIsMachine := skillSourceSectionLines(section.Source)
 		sectionLinksList := linksForSource(links, section.SourceID, sectionsOrder)
 		linkCount := len(sectionLinksList)
 		needsApply := sectionNeedsApply(section, links, sectionsOrder)
@@ -880,14 +876,23 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 				core.Text{Content: linkLabel, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
 			)})
 		}
-		statusArea := ui.HStack{Gap: 6, Children: statusAreaChildren}
-		// 标题是描述时用正文比例字体；没有描述时标题就是 label（本地来源是路径、
-		// git 来源是 repo·分支），属于机器值：等宽、单行尾省略 + Tooltip，避免长
-		// 路径在标题位置换行成两行、把条目高度撑乱。
-		titleIsMachine := section.Source.Description == nil || strings.TrimSpace(*section.Source.Description) == ""
-		titleChildren := []core.Node{sourceSectionTitle(section.SourceID, title, titleIsMachine, c.Text)}
-		if subtitle != "" {
-			titleChildren = append(titleChildren, truncatedCodeLine(subtitle, c.Muted))
+		statusCell := core.View{
+			TestID:   "skill-manage-section-status-" + section.SourceID,
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Width: core.Pt(116), FlexShrink: core.NoShrink, MinWidth: core.Pt(0)},
+			Children: statusAreaChildren,
+		}
+		var subtitleNode core.Node
+		if subtitle == "本地来源" {
+			subtitleNode = core.View{Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{core.Text{
+				Content: subtitle, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+			}}}
+		} else {
+			subtitleNode = truncatedCodeLine(subtitle, c.Muted)
+		}
+		sourceCell := core.View{
+			Style:    core.Style{Direction: core.Column, Gap: 1, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Children: []core.Node{sourceSectionTitle(section.SourceID, title, titleIsMachine, c.Text), subtitleNode},
 		}
 		headerMainChildren := []core.Node{
 			ui.IconOf(func() *core.SVG {
@@ -896,52 +901,25 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 				}
 				return lucide.ChevronRight()
 			}, 14, c.Muted),
-			fillStack(2, titleChildren...),
-			statusArea,
+			sourceCell,
+			statusCell,
 		}
 		headerMain := core.View{
-			TestID: "skill-manage-section-header-" + section.SourceID,
-			Role:   core.RoleButton, Label: title,
+			TestID:        "skill-manage-section-header-" + section.SourceID,
+			Role:          core.RoleButton,
+			Label:         title,
 			Expanded:      func() bool { return d.sectionExpanded(section.SourceID) },
 			ShowsExpanded: true,
 			OnPress:       func(core.PressEvent) { d.toggleSection(section.SourceID) },
 			Disabled:      func() bool { return d.sectionLoading(section.SourceID) },
-			Style:         core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(4, 4)},
-			StyleFunc:     pressableStateStyle(cx),
-			Children:      headerMainChildren,
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+				MinWidth: core.Pt(0), MinHeight: core.Pt(56),
+				Padding: core.Edges{Top: 6, Right: 8, Bottom: 6, Left: 8},
+			},
+			StyleFunc: pressableStateStyle(cx),
+			Children:  headerMainChildren,
 		}
-		actions := []core.Node{}
-		if !readOnly {
-			if !section.Loaded && !section.Loading {
-				label := "加载技能"
-				if section.Error != "" {
-					label = "重试"
-				}
-				actions = append(actions, ui.Button{
-					Text: label, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-					TestID:   "skill-manage-load-" + section.SourceID,
-					Disabled: func() bool { return d.busy() },
-					OnPress: func() {
-						if section.Error != "" {
-							d.retrySection(section.SourceID)
-						} else {
-							d.loadSource(section.SourceID)
-						}
-					},
-				})
-			}
-			if section.Loaded {
-				actions = append(actions, ui.Button{
-					Text: "刷新技能", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-					TestID: "skill-manage-refresh-" + section.SourceID,
-					Disabled: func() bool {
-						return d.busy() || !d.sectionDirty(section.SourceID)
-					},
-					OnPress: func() { d.loadSource(section.SourceID) },
-				})
-			}
-		}
-		header := shared.ToolbarRow(append([]core.Node{headerMain}, actions...)...)
 		bodyChildren := []core.Node{}
 		if hasFailure {
 			bodyChildren = append(bodyChildren, core.View{TestID: "skill-manage-section-failure-text", Children: []core.Node{
@@ -949,7 +927,22 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			}})
 		}
 		if section.Error != "" {
-			bodyChildren = append(bodyChildren, core.Text{Content: section.Error, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)})
+			errorChildren := []core.Node{core.Text{
+				Content: section.Error, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+				Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(c.Danger),
+			}}
+			if !readOnly {
+				errorChildren = append(errorChildren, ui.Button{
+					Text: "重试", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+					TestID:   "skill-manage-retry-" + section.SourceID,
+					Disabled: func() bool { return d.busy() },
+					OnPress:  func() { d.retrySection(section.SourceID) },
+				})
+			}
+			bodyChildren = append(bodyChildren, core.View{
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)},
+				Children: errorChildren,
+			})
 		}
 		if section.Expanded {
 			bodyChildren = append(bodyChildren, d.sectionBody(section, content, links, sectionsOrder, search, readOnly, busy, unmatchedOpen)...)
@@ -957,22 +950,43 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		bodyNodes := []core.Node(nil)
 		if len(bodyChildren) > 0 {
 			bodyNodes = []core.Node{core.View{
-				TestID:   "skill-manage-section-body-" + section.SourceID,
-				Style:    core.Style{Gap: 10, Padding: core.Edges{Left: disclosureBodyIndent}, MinWidth: core.Pt(0)},
+				TestID: "skill-manage-section-body-" + section.SourceID,
+				Style: core.Style{
+					Gap: 10, Padding: core.Edges{Top: 4, Right: 8, Bottom: 10, Left: 30}, MinWidth: core.Pt(0),
+				},
 				Children: bodyChildren,
 			}}
 		}
-		sectionCards = append(sectionCards, shared.SectionCard(shared.SectionCardProps{
-			Header:   []core.Node{header},
-			Children: bodyNodes,
-			BodyGap:  10,
-			TestID:   "skill-manage-section-" + section.SourceID,
-			Flat:     true,
-		}))
+		sectionChildren := append([]core.Node{headerMain}, bodyNodes...)
+		sourceSections = append(sourceSections, core.View{
+			TestID: "skill-manage-section-" + section.SourceID,
+			Style: core.Style{
+				Direction: core.Column, MinWidth: core.Pt(0), Borders: core.Edges{Bottom: 1},
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{BorderColors: core.EdgeColors{Bottom: c.Line()}}
+			},
+			Children: sectionChildren,
+		})
+	}
+	sectionsOut := make([]core.Node, 0, len(sourceSections)+2)
+	if len(sourceSections) > 0 {
+		sourcesChildren := make([]core.Node, 0, len(sourceSections)+1)
+		sourcesChildren = append(sourcesChildren, skillManageSourcesHeader(c))
+		sourcesChildren = append(sourcesChildren, sourceSections...)
+		sectionsOut = append(sectionsOut, core.View{
+			TestID:   "skill-manage-sources",
+			Style:    core.Style{Direction: core.Column, MinWidth: core.Pt(0)},
+			Children: sourcesChildren,
+		})
 	}
 	unmanaged := unmanagedLinks(links, sectionsOrder)
 	if len(unmanaged) > 0 {
-		rows := make([]core.Node, 0, len(unmanaged))
+		rows := make([]core.Node, 0, len(unmanaged)+1)
+		rows = append(rows, core.View{
+			Style:    core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 6}},
+			Children: []core.Node{shared.Muted("这些链接不属于任何已登记来源，可以按条移除。")},
+		})
 		for _, snapshotLink := range unmanaged {
 			link := snapshotLink
 			info := skillLinkStateLabel(link.State)
@@ -986,20 +1000,21 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 					OnPress:  func() { d.askRemoveLink(linkCopy) },
 				}
 			}
-			rows = append(rows, skillEntryRow(
+			rows = append(rows, manageFlatRow(c, skillEntryRow(
 				"skill-manage-unmanaged-row", link.SkillName, shared.Badge(info.Label, shared.ToneNeutral),
 				link.SourcePath, "", action,
-			))
+			)))
 		}
-		sectionCards = append(sectionCards, shared.SectionCard(shared.SectionCardProps{
-			Title: "非受管链接", Meta: itoa(len(unmanaged)) + " 项",
-			Children: append([]core.Node{shared.Muted("这些链接不属于任何已登记来源，可以按条移除。")}, rows...),
-			TestID:   "skill-manage-unmanaged-section",
-			Flat:     true,
-		}))
+		sectionsOut = append(sectionsOut, manageFlatSection(
+			c, "skill-manage-unmanaged-section", "非受管链接", itoa(len(unmanaged))+" 项", rows,
+		))
 	}
 	if len(content.ExternalSkills) > 0 {
-		rows := make([]core.Node, 0, len(content.ExternalSkills))
+		rows := make([]core.Node, 0, len(content.ExternalSkills)+1)
+		rows = append(rows, core.View{
+			Style:    core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 6}},
+			Children: []core.Node{shared.Muted("这些是路径里直接存在的真实技能目录，不是 Reins 写入的链接。删除会移除目录内容。")},
+		})
 		for _, snapshotSkill := range content.ExternalSkills {
 			skill := snapshotSkill
 			var action core.Node
@@ -1016,17 +1031,13 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			if skill.Description != nil {
 				description = strings.TrimSpace(*skill.Description)
 			}
-			rows = append(rows, skillEntryRow(
+			rows = append(rows, manageFlatRow(c, skillEntryRow(
 				"skill-manage-external-row", skill.Name, nil, skill.Path, description, action,
-			))
+			)))
 		}
-		children := []core.Node{shared.Muted("这些是路径里直接存在的真实技能目录，不是 Reins 写入的链接。删除会移除目录内容。")}
-		children = append(children, rows...)
-		sectionCards = append(sectionCards, shared.SectionCard(shared.SectionCardProps{
-			Title: "外部技能", Meta: itoa(len(content.ExternalSkills)) + " 项",
-			Children: children, TestID: "skill-manage-external-section",
-			Flat: true,
-		}))
+		sectionsOut = append(sectionsOut, manageFlatSection(
+			c, "skill-manage-external-section", "外部技能", itoa(len(content.ExternalSkills))+" 项", rows,
+		))
 	}
 	if len(sections) == 0 && len(unmanaged) == 0 && len(content.ExternalSkills) == 0 {
 		if !readOnly {
@@ -1036,7 +1047,72 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			return shared.Muted("这个路径还是空的。")
 		}
 	}
-	return shared.StackGap(10, sectionCards...)
+	return shared.StackGap(14, sectionsOut...)
+}
+
+func skillManageSourcesHeader(c ui.Colors) core.Node {
+	caption := func(text string) core.Node {
+		return core.Text{
+			Content: text, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
+			StyleFunc: ui.Colored(c.Muted),
+		}
+	}
+	return core.View{
+		TestID: "skill-manage-sources-header",
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			Padding: core.Edges{Top: 6, Right: 8, Bottom: 6, Left: 8},
+			Borders: core.Edges{Bottom: 1}, MinWidth: core.Pt(0),
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: c.Line()}}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Width: core.Pt(14), FlexShrink: core.NoShrink}},
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{caption("来源")}},
+			core.View{Style: core.Style{Width: core.Pt(116), FlexShrink: core.NoShrink}, Children: []core.Node{caption("关联状态")}},
+		},
+	}
+}
+
+func manageFlatSection(c ui.Colors, testID, title, meta string, rows []core.Node) core.Node {
+	header := core.View{
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8,
+			Padding: core.Symmetric(8, 8), MinWidth: core.Pt(0),
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: title, Role: core.RoleHeader,
+				Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(c.Text),
+			},
+			core.Text{Content: meta, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+		},
+	}
+	children := append([]core.Node{header}, rows...)
+	return core.View{
+		TestID: testID,
+		Style: core.Style{
+			Direction: core.Column, MinWidth: core.Pt(0), Borders: core.Edges{Bottom: 1},
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: c.Line()}}
+		},
+		Children: children,
+	}
+}
+
+func manageFlatRow(c ui.Colors, child core.Node) core.Node {
+	return core.View{
+		Style: core.Style{
+			Direction: core.Column, Padding: core.Edges{Left: 8, Right: 8},
+			Borders: core.Edges{Bottom: 1}, MinWidth: core.Pt(0),
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: c.Line()}}
+		},
+		Children: []core.Node{child},
+	}
 }
 
 func (d *skillPathManageDialog) sectionExpanded(sourceID string) bool {
@@ -1421,25 +1497,38 @@ func sectionStatusDot(c ui.Colors, associated bool) core.Node {
 	}
 }
 
-// sourceSectionTitle 渲染来源区块标题：人写的描述用控件标题字号并允许 2 行；
-// 机器值（路径/repo·分支）用等宽单行尾省略，避免长路径占两行撑高条目。
-func sourceSectionTitle(sourceID, title string, machine bool, color func() core.Color) core.Node {
-	if machine {
-		return shared.Tooltip{
-			Text:  title,
-			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-			Trigger: core.Text{
-				TestID: "skill-manage-section-title-" + sourceID, Content: title,
-				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeCode.Merge(core.Style{MaxWidth: core.Pct(100)}),
-				StyleFunc: ui.Colored(color),
-			},
-		}
+// skillSourceSectionLines 统一管理技能弹窗里的来源两行信息：第一行是描述（无描述
+// 时是 repo / 本地路径），第二行是机器标识、分支或「本地来源」，保证每行固定两行。
+func skillSourceSectionLines(source domain.SkillSourceConfigView) (title, subtitle string, machine bool) {
+	description := ""
+	if source.Description != nil {
+		description = strings.TrimSpace(*source.Description)
 	}
-	return core.Text{
-		TestID: "skill-manage-section-title-" + sourceID, Content: title,
-		MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-		Style: ui.TypeLabel, StyleFunc: ui.Colored(color),
+	if description != "" {
+		return description, source.Label, false
+	}
+	if source.Type == "git" && strings.TrimSpace(source.Repo) != "" {
+		return source.Repo, "分支：" + sourceRefLabel(source), true
+	}
+	return source.Label, "本地来源", true
+}
+
+// sourceSectionTitle 渲染来源行标题：固定单行尾省略 + Tooltip；人写的描述用
+// TypeLabel，机器值用等宽 TypeCode，避免长路径换行撑乱行高。
+func sourceSectionTitle(sourceID, title string, machine bool, color func() core.Color) core.Node {
+	style := ui.TypeLabel
+	if machine {
+		style = ui.TypeCode
+	}
+	return shared.Tooltip{
+		Text:  title,
+		Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Trigger: core.Text{
+			TestID: "skill-manage-section-title-" + sourceID, Content: title,
+			MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style:     style.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+			StyleFunc: ui.Colored(color),
+		},
 	}
 }
 

@@ -45,16 +45,16 @@
 ## PROV-05 模型目录编辑、三态与折叠摘要
 
 **Given** 编辑弹窗打开，模型列表有若干模型（含不同能力/元数据）。  
-**Then** 每行默认收起；折叠行标题为模型 ID 或「未命名模型」，摘要 chip 按规则显示（上下文、输出、图像/不支持图像、思考等级/推理/无推理；null 不显示；token 格式化 K 规则）；行展开按钮支持点击/Enter/Space 且 aria-expanded 切换，展开显示 ID/显示名/数字字段/三态图像/三态推理/思考等级；展开编辑器与同行的模型 ID 标题文字左缘对齐（不贴齐行或 chevron 左缘），右侧留同胞内边距；关闭重开全部收起、展开集合清空；行稳定 key 不随改 ID 重建（可通过输入焦点/展开态验证）。  
+**Then** 每行默认收起；折叠行标题为模型 ID 或「未命名模型」，摘要 chip 按规则显示（上下文、输出、图像/不支持图像、思考等级/推理/无推理；null 不显示；token 格式化 K 规则）；折叠与展开行最右侧固定「自动补全」「移除」操作，不进入展开编辑区；行展开按钮支持点击/Enter/Space 且 aria-expanded 切换，展开显示 ID/显示名/数字字段/三态图像/三态推理/思考等级；展开编辑器与同行的模型 ID 标题文字左缘对齐（不贴齐行或 chevron 左缘），右侧留同胞内边距；关闭重开全部收起、展开集合清空；行稳定 key 不随改 ID 重建（可通过输入焦点/展开态验证）。  
 **When** 编辑同一模型行把推理能力从「未设置」切到「支持」。  
 **Then** 若 reasoningLevels 为空/null 填默认 `[low, medium, high]`，思考等级控件变为可用；切回「未设置」保留已有等级；切到「不支持」reasoning=false 并清空 reasoningLevels；为空数组 `[]` 切「支持」时不覆盖（保留为空数组，按现有规则；重写若修正为 null/空都填需记录并测试）。  
-**When** 点「移除」某行（其 models.dev 弹窗若开则同时关闭）。  
-**Then** 行立即从列表移除无确认；模型数大于 0 时清 models 错误；空列表显示内联 `还没有模型。可以从提供商拉取，或手工新增。`；数字输入空串保持空并在保存时写 null（不写 0）；非整数文本保留原文并在字段下方报 `请输入有效的整数。`，修正前不能保存。
+**When** 点行尾「移除」某行（其 models.dev 弹窗若开则同时关闭）。  
+**Then** 行立即从列表移除无确认；模型数大于 0 时清 models 错误；空列表显示内联 `还没有模型。可以从提供商拉取，或手工新增。`；上下文窗口/最大输出使用数字输入框（空保持空并在保存时写 null、不写 0；非数字输入不保留；负数提交收敛 0）。
 
 ## PROV-06 拉取模型：成功、去重、空列表与失败逐跳
 
 **Given** 编辑弹窗的模型目录；`FetchProviderModelsDirect` fake 可控制返回/错误，传入表单当前 protocol/baseUrl/apiKey（未保存值，trim 后）。  
-**When** 点击「从提供商拉取」打开拉取弹窗。  
+**When** 点击「从提供商拉取」主色按钮（与「新增提供商」同色）打开拉取弹窗。  
 **Then** 打开即调一次拉取（不用手动点击），使用表单当前值而非已存 providers.yaml；loading「拉取中…」；成功后显示 `拉取地址：<url>` 与 ModelSelectionList（已有目录 ID 勾选禁用并标注「已在模型目录」；可搜索/全选可见/清空全部/计数分母全部可选/归一按目录顺序）。  
 **When** 勾选新模型（不含已有）点 `加入已选（N）`。  
 **Then** emit 仅新勾选项（FetchedModel 含 name，按拉取顺序）；父层合并 `mergeFetchedModels`：新 model 以新 row 加入并保留字段，列表已有或本批重复（trim、大小写敏感）跳过；若有跳过弹 Confirm「部分模型未加入」列出 ID，只确认「知道了」；关闭拉取弹窗，模型目录出现新行。  
@@ -68,10 +68,10 @@
 ## PROV-07 手工新增模型与重复检查
 
 **Given** 编辑弹窗/模型目录，点击「手工新增」打开 ProviderModelDialog。  
-**Then** 打开时重置草稿并自动聚焦模型 ID；空 ID 点「加入」报 `请先填写模型 ID。`；providerId 或 ID 为空时「从 models.dev 补全」禁用并提示 `请先填写提供商 ID 与模型 ID。`；数字/三态/思考等级规则同 PROV-05。  
+**Then** 打开时重置草稿并自动聚焦模型 ID；空 ID 点「加入」报 `请先填写模型 ID。`；providerId 或 ID 为空时「自动补全」禁用并提示 `请先填写提供商 ID 与模型 ID。`；数字输入/三态/思考等级规则同 PROV-05。  
 **When** 输入与当前目录已有 ID 重复（trim 后、大小写敏感）。  
-**Then** 弹确认「模型 ID 已存在」说明 `「{id}」已在当前模型目录里，请换一个 ID，或直接编辑已有条目。`；确认只关闭确认不改目录；改成唯一 ID 点「加入」→ 新增模型行并关闭手工弹窗；label 空时使用？保留空由后端回落 id（最终列表 refresh 后显示 id）；数字空归一为 nil；非法文本保留原文并报错阻止加入。  
-**When** 点击补全按钮打开 ModelsDevComplete 且查到匹配。  
+**Then** 弹确认「模型 ID 已存在」说明 `「{id}」已在当前模型目录里，请换一个 ID，或直接编辑已有条目。`；确认只关闭确认不改目录；改成唯一 ID 点「加入」→ 新增模型行并关闭手工弹窗；label 空时使用？保留空由后端回落 id（最终列表 refresh 后显示 id）；数字空归一为 nil，非数字输入不保留。  
+**When** 点击「自动补全」打开 ModelsDevComplete 且查到匹配。  
 **Then** 只填补模型草稿空缺字段（不覆盖已填/0/false/非空数组）。
 
 ## PROV-08 models.dev 补全：唯一、多候选、未找到、失败
@@ -102,7 +102,7 @@
 **When** 勾选变化（含取消当前默认模型/改选）。  
 **Then** 默认模型自动保持在选择内；自动重新 `PreviewProviderApply(currentInput)`（无预览按钮）；预览中已有 preview 保持显示并标「预览更新中…」，无 preview 标「生成预览中…」；输入变化中途旧响应被丢弃（latest-wins）；预览失败清空预览并显示 AppLoadError + 可重试；确认按钮仅在 !loading && 无 blockers && 预览完成非空时可用。  
 **When** 点击确认且 fake 成功。  
-**Then** 调用一次 ApplyProviderToApp，含 providerId/app/当前 modelIds/联动默认模型/defaultReasoningLevel（additive 强制当前工具默认，非 additive chosen 在候选集则保留否则 null）；先单工具刷新 `GetProviderAppState(app)`（不进入整页 loading，其他卡不动）再关闭弹窗；目标选择器仍在；成功后工具卡片状态更新。  
+**Then** 调用一次 ApplyProviderToApp，含 providerId/app/当前 modelIds/联动默认模型/defaultReasoningLevel（additive 强制当前工具默认，非 additive chosen 在候选集则保留否则 null）；先单工具刷新 `GetProviderAppState(app)`（不进入整页 loading，其他卡不动）再关闭弹窗；目标选择器仍在；成功后工具列表行状态更新。  
 **When** 后端 Apply 失败。  
 **Then** 弹窗保持 open，错误显示按钮旁红字，可重试/取消；关闭清 error；重开重新初始化。  
 **When** 预览失败但 blockers 为空。  
@@ -135,24 +135,24 @@
 
 **Given** providers state 含各工具 entries（applied/drifted/external、notes、protocol/modelIds/configPaths、defaultModelId、loadError 等）；有 `focusApp` 来自列表行已应用 chip。  
 **When** 点击页头「工具配置」或 provider 列表行已应用 chip。  
-**Then** 抽屉以 DialogShell 打开（eyebrow 应用到工具/title 工具配置/关闭按钮）；带 focusApp 时打开后下一帧滚动到对应工具卡片（避开吸顶工具栏）且只首次挂载执行；说明段展示反读规则。  
+**Then** 抽屉以 DialogShell 打开（eyebrow 应用到工具/title 工具配置/关闭按钮）；带 focusApp 时打开后下一帧滚动到对应工具列表行（顶部留 8pt）且只首次挂载执行；说明段展示反读规则。  
 **When** state 存在时查看工具栏。  
-**Then** 搜索框与状态筛选组（全部/已应用/配置有偏差/外部配置）显示；输入关键字/切状态：匹配规则为工具名/路径/协议/entry provider label/key/label/baseUrl/defaultModelId/modelIds/notes/protocol；无筛选时保留工具名命中工具；激活筛选且无条目匹配的工具隐藏；计数显示匹配条目数 vs 条目数；空态按 hasActiveFilter 区分 `没有匹配的工具配置。`/`还没有可查看的工具配置。`；loading 显示读取中；state 空且非 loading/error 时工具栏不渲染；关闭后重开重置筛选/错误/焦点。  
-**And** 每个工具卡片显示名称、模式徽标、条目数、行为说明 `?`（有 notes 时）打开内层弹窗「{app} 的隐形行为」逐条显示 notes；卡片内 loadError → AppLoadError `读取失败：{err}` 重试 reloadApp；appErrors[app] → `刷新失败：{err}` 重试 reloadApp；配置路径/支持协议/方言映射文本按规则显示。
+**Then** 搜索框与状态筛选组（全部/已应用/配置有偏差/外部配置）随正文正常滚动而非吸顶（避免滚到底部出现空白条）；输入关键字/切状态：匹配规则为工具名/路径/协议/entry provider label/key/label/baseUrl/defaultModelId/modelIds/notes/protocol；无筛选时保留工具名命中工具；激活筛选且无条目匹配的工具隐藏；条目数显示在「已配置供应商：」标题行（匹配条目数 vs 条目数）；空态按 hasActiveFilter 区分 `没有匹配的工具配置。`/`还没有可查看的工具配置。`；loading 显示读取中；state 空且非 loading/error 时工具栏不渲染；关闭后重开重置筛选/错误/焦点。  
+**And** 每个工具列表行显示名称、模式徽标、行为说明 `?`（有 notes 时 hover Tooltip 直接展示 notes，不打开弹窗；工具头不显示条目数）；卡片内 loadError → AppLoadError `读取失败：{err}` 重试 reloadApp；appErrors[app] → `刷新失败：{err}` 重试 reloadApp；配置路径/支持协议/方言映射文本按规则显示。
 
 ## PROV-15 工具配置条目表与三类操作
 
 **Given** 工具条目列表含 managed applied/drifted、external、平台已删漂移等。  
-**Then** 条目不使用独立操作列：行头由提供商主名称、状态徽标与操作按钮组组成（按钮不再独占一列）；空条目显示「无提供商」；提供商主名称：external 显示 label 或「外部配置」、managed 显示当前 provider label（缺失回退 entry label/key）并在不同 key 时显示键；drifted 显示「配置有偏差」徽标；baseUrl 与 notes 作为元信息显示，长内容单行/多行截断或换行且带完整 Tooltip，不溢出条目卡片；协议/模型空显示 `—`；模型非空用 `、` 连接并等宽单行截断；操作按钮显示条件：重新应用仅 reapplyTarget 非空（有 providerId 且 provider 可解析；external/已删平台无）；移除仅 providerId 且非 external（含 drifted）；删除仅 external 且非 Claude；runningAction 时按钮禁用。  
+**Then** 条目使用紧凑表格（提供商/协议与地址/模型/操作 四列，协议与地址同列；模型列略宽且允许换行，表格本体相对工具头缩进 12pt；表格前始终显示与工具头对齐的标题：有条目时「已配置供应商：」+ 右侧条目数，无条目时「未配置供应商」且表格整体隐藏），缩进区域内允许表头下与行间 hairline，最后一行不加，工具之间仍只有一条全宽分隔线；表头仅在有条目时显示；提供商列显示主名称（external 显示 label 或「外部配置」、managed 显示当前 provider label（缺失回退 entry label/key）并在不同 key 时显示键）；notes 非空时名称右侧 `?` hover Tooltip 展示原始 notes（换行连接；无 notes 不显示问号；名称自身 Tooltip 只包名称文字，悬停问号时不触发名称气泡），不再把 notes 平铺在行内；key 仍作为名称下方元信息显示（等宽单行 + Tooltip）；drifted 徽标「配置有偏差」；地址列显示协议（最多 2 行）与 baseUrl（等宽最多 3 行换行截断 + Tooltip），空 baseUrl 不占位；模型列/地址列无内容显示 `—`；模型非空用 `、` 连接等宽最多 3 行换行截断；操作列右对齐显示按钮；操作按钮显示条件：重新应用仅 reapplyTarget 非空（有 providerId 且 provider 可解析；external/已删平台无）；移除仅 providerId 且非 external（含 drifted）；删除仅 external 且非 Claude；runningAction 时按钮禁用。  
 **When** 点「重新应用」。  
-**Then** 打开内嵌 ProviderApplyDialog（复用状态/动作），关闭后回抽屉；成功只刷新该工具卡片（GetProviderAppState），失败留应用弹窗错误。  
+**Then** 打开内嵌 ProviderApplyDialog（复用状态/动作），关闭后回抽屉；成功只刷新该工具列表行（GetProviderAppState），失败留应用弹窗错误。  
 **When** 点 managed「移除」→ 确认弹窗标题「移除应用」/描述说明将移除条目及默认模型引用清空、error 就地、loading；确认调用 RemoveProviderFromApp(providerId, app)，先单卡刷新后成功清 target；失败留确认框错误。  
 **When** 点 external「删除」→ 确认标题「删除外部条目」/描述说明直接删外部内容不可恢复；确认调用 RemoveExternalEntry(app, entryKey)；Claude 外部无删除按钮；失败留确认框错误；成功后单卡刷新、目标条目消失。  
 **And** 关闭确认清 target/error；所有结果就地（无全局 toast）；确认弹窗叠在抽屉上。
 
 ## PROV-16 工具默认模型与默认思考等级
 
-**Given** 工具卡片 state 条目含不同 provider/modelIds/defaultModelId/defaultReasoningLevel、工具 supportedReasoningLevels、providers 含/不含对应 provider。  
+**Given** 工具列表行 state 条目含不同 provider/modelIds/defaultModelId/defaultReasoningLevel、工具 supportedReasoningLevels、providers 含/不含对应 provider。  
 **Then** 默认模型下拉选项来自所有受管条目实际写入的 modelIds（跳过无 providerId/空 modelIds；一个模型一个候选；label provider.label/model.label 回退 id；即使 provider 删除或模型不在目录也出项；重复 provider+model 可出现重复 value）；value 为当前默认条目（JSON stringify pair）或空；placeholder「未设置」；disabled=runningAction 或 options 空。  
 **When** 切换默认模型。  
 **Then** 调用 ApplyProviderToApp，仅重写所选模型所属 provider 条目：modelIds=该条目原 modelIds、defaultModelId=所选模型、defaultReasoningLevel=当前工具默认档位（保持），不传其他条目；先 reloadApp 后清默认错误；失败 `defaultErrors[app]` 就地红字显示，不改动卡片默认值，不静默。  

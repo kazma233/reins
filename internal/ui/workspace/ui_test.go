@@ -703,22 +703,23 @@ func TestSKILLS11SkillPathManageApplyConflictAndRemoval(t *testing.T) {
 		t.Fatalf("installed count must render count-only with accessible label: label=%q children=%d", installed.Props.Label, len(installed.Children))
 	}
 	external := app.Find("id:skill-path-external-codex")
-	if external.Props.Label != "外部/非受管 2 个技能" || len(external.Children) != 1 || external.Children[0].Text != "2" {
-		t.Fatalf("external count must render count-only with accessible label: label=%q children=%d", external.Props.Label, len(external.Children))
+	pending := app.Find("id:skill-path-pending-codex")
+	overflow := app.Find("id:skill-path-external-pending-codex")
+	if overflow.Props.Label != "外部/非受管 2 个技能，待清理 1 项" ||
+		external.Text != "2" || pending.Text != "1" || app.Find("id:skill-path-overflow-slash-codex").Text != "/" {
+		t.Fatalf("merged overflow counts must render external/pending with accessible label: label=%q external=%q pending=%q",
+			overflow.Props.Label, external.Text, pending.Text)
 	}
 	installedFrame := installed.WindowFrame()
-	externalFrame := external.WindowFrame()
-	if externalFrame.Origin.Y-installedFrame.Origin.Y < -0.5 || externalFrame.Origin.Y-installedFrame.Origin.Y > 0.5 {
-		t.Fatalf("external count must share the title row next to installed count: installed=%+v external=%+v", installedFrame, externalFrame)
+	overflowFrame := overflow.WindowFrame()
+	if overflowFrame.Origin.Y-installedFrame.Origin.Y < -0.5 || overflowFrame.Origin.Y-installedFrame.Origin.Y > 0.5 {
+		t.Fatalf("overflow counts must share the row with installed count: installed=%+v overflow=%+v", installedFrame, overflowFrame)
 	}
-	if externalFrame.Origin.X < installedFrame.Origin.X+installedFrame.Size.Width-0.5 {
-		t.Fatalf("external count must sit to the right of installed count: installed=%+v external=%+v", installedFrame, externalFrame)
+	if overflowFrame.Origin.X < installedFrame.Origin.X+installedFrame.Size.Width-0.5 {
+		t.Fatalf("overflow counts must sit to the right of installed count: installed=%+v overflow=%+v", installedFrame, overflowFrame)
 	}
-	if cleanup := app.Find("text:待清理 1").WindowFrame(); cleanup.Origin.Y-externalFrame.Origin.Y < -2 || cleanup.Origin.Y-externalFrame.Origin.Y > 2 {
-		t.Fatalf("pending-cleanup badge must share the title row: external=%+v cleanup=%+v", externalFrame, cleanup)
-	}
-	if app.Exists("text:已装 1 个技能") || app.Exists("text:外部/非受管 2") || !app.Exists("text:待清理 1") {
-		t.Fatal("path card summary missing or count labels leaked")
+	if app.Exists("text:已装 1 个技能") || app.Exists("text:外部/非受管 2") || app.Exists("text:待清理 1") {
+		t.Fatal("path table summary missing or count labels leaked")
 	}
 	app.Press("id:skill-path-manage-0")
 	waitExists(t, app, "id:skill-manage-dialog")
@@ -938,16 +939,21 @@ func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
 	waitGone(t, app, "text:请填写 MCP 名称。")
 	app.Type("id:mcp-command", "npx")
 	waitGone(t, app, "text:stdio 模式需要填写 command。")
-	app.Type("id:mcp-timeout", "1.5")
+	app.Type("id:mcp-timeout", "2500")
 	app.Type("id:mcp-env", "BAD")
 	app.Press("id:mcp-submit")
-	waitExists(t, app, "text:timeout 需要是大于等于 0 的数字。")
 	waitExists(t, app, "text:Env 第「BAD」行缺少 “=”，每行需要写成 KEY=VALUE。")
-	app.Clear("id:mcp-timeout")
-	app.Type("id:mcp-timeout", "2500")
+	if !app.Exists("id:mcp-create-dialog") {
+		t.Fatal("invalid env must keep create dialog open")
+	}
 	app.Clear("id:mcp-env")
 	app.Type("id:mcp-env", "KEY=value")
 	app.Type("id:mcp-args", "-y\nserver")
+	argsHeight := app.Find("id:mcp-args").WindowFrame().Size.Height
+	envHeight := app.Find("id:mcp-env").WindowFrame().Size.Height
+	if argsHeight > 72.5 || envHeight > 72.5 {
+		t.Fatalf("Args/Env must keep fixed height and scroll overflow: args=%.1f env=%.1f", argsHeight, envHeight)
+	}
 	app.Press("id:mcp-submit")
 	waitGone(t, app, "id:mcp-create-dialog")
 	if api.count("CreateWorkspaceMCP") != 1 {
@@ -1062,6 +1068,34 @@ func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
 	}
 }
 
+func TestMCP03TimeoutNumericInputEmptyClearsValue(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-paths-table-header")
+	openMcpServers(t, app)
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	if !app.Exists("label:增加 100 毫秒") || !app.Exists("label:减少 100 毫秒") {
+		t.Fatal("timeout number input should expose increment/decrement buttons")
+	}
+	app.Type("id:mcp-name", "num-server")
+	app.Type("id:mcp-command", "npx")
+	app.Type("id:mcp-timeout", "2500")
+	app.Clear("id:mcp-timeout")
+	app.Press("id:mcp-submit")
+	waitGone(t, app, "id:mcp-create-dialog")
+	if api.count("CreateWorkspaceMCP") != 1 {
+		t.Fatalf("CreateWorkspaceMCP calls = %d", api.count("CreateWorkspaceMCP"))
+	}
+	payload, ok := api.args("CreateWorkspaceMCP")[0].(mcpPayload)
+	if !ok || payload.Name != "num-server" {
+		t.Fatalf("create payload = %#v", payload)
+	}
+	if payload.Timeout != nil {
+		t.Fatalf("cleared timeout must omit value, got %v", *payload.Timeout)
+	}
+}
+
 func TestMCP05MCPPathCreateFormatsComposerAndDelete(t *testing.T) {
 	api := newFakeAPI(emptyState())
 	presetCalls := 0
@@ -1093,7 +1127,7 @@ func TestMCP05MCPPathCreateFormatsComposerAndDelete(t *testing.T) {
 		return []domain.ProjectPathPreset{{AgentKey: "claude", Label: "Claude Code", SuggestedName: "app · Claude Code", SkillDir: "/app/.claude/skills", McpConfigPath: "/app/.mcp.json", McpConfigPrefix: "mcpServers", McpConfigType: "common"}}, nil
 	}
 	app := startMcpView(t, api)
-	waitExists(t, app, "id:mcp-panel")
+	waitExists(t, app, "id:mcp-paths-table-header")
 	app.Press("id:mcp-path-create-open")
 	waitExists(t, app, "id:mcp-path-dialog")
 	waitExists(t, app, "text:预设坏了")
@@ -1701,8 +1735,9 @@ func TestSKILLS03OverviewErrorAliasReadOnly(t *testing.T) {
 	app.Press("id:skill-path-manage-0")
 	waitExists(t, app, "id:skill-manage-dialog")
 	waitExists(t, app, "text:该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 owner）。这里只读展示，请到所有者路径管理。")
-	if app.Exists("id:skill-manage-load-s1") {
-		t.Fatal("alias dialog must not show load button")
+	if app.Exists("id:skill-manage-load-s1") || app.Exists("id:skill-manage-refresh-s1") || app.Exists("id:skill-manage-section-action-s1") ||
+		app.Exists("text:加载技能") || app.Exists("text:刷新技能") {
+		t.Fatal("source rows must not render load/refresh actions; expanding loads automatically")
 	}
 	if app.Enabled("id:skill-manage-apply") {
 		t.Fatal("alias dialog apply must be disabled")
@@ -1714,6 +1749,31 @@ func TestSKILLS03OverviewErrorAliasReadOnly(t *testing.T) {
 	}
 	if app.Exists("id:skill-manage-unloaded-remove-alpha") {
 		t.Fatal("alias path must not offer remove")
+	}
+}
+
+func TestSKILLS03PathTableMergesExternalAndPendingCounts(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillPaths = []domain.SkillPathView{
+		{Name: "codex", Dir: "/codex/skills"},
+		{Name: "alias", Dir: "/alias/skills"},
+	}
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	state.SkillPathOverviews = []domain.SkillPathOverview{
+		{Name: "codex", Dir: "/codex/skills", InstalledCount: 3, ExternalCount: 0, PendingCleanupCount: 0},
+		{Name: "alias", Dir: "/alias/skills", InstalledCount: 0, ExternalCount: 4, PendingCleanupCount: 2},
+	}
+	api := newFakeAPI(state)
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-external-pending-codex")
+	overflow := app.Find("id:skill-path-external-pending-codex")
+	if overflow.Props.Label != "外部/非受管 0 个技能，待清理 0 项" ||
+		app.Find("id:skill-path-external-codex").Text != "0" ||
+		app.Find("id:skill-path-pending-codex").Text != "0" ||
+		app.Find("id:skill-path-overflow-slash-codex").Text != "/" {
+		t.Fatalf("zero counts must render 0/0: label=%q", overflow.Props.Label)
 	}
 }
 
@@ -1770,7 +1830,7 @@ func TestSKILLS12SourceSectionLoadErrorAndRetry(t *testing.T) {
 		t.Fatal("expanding a source section must not remount the manage dialog")
 	}
 	waitExists(t, app, "text:重试")
-	app.Press("id:skill-manage-load-s1")
+	app.Press("id:skill-manage-retry-s1")
 	waitExists(t, app, "id:skill-manage-skill-s1-alpha")
 	if app.Find("id:skill-manage-dialog").ID != dialogID {
 		t.Fatal("loading source skills must not remount the manage dialog")

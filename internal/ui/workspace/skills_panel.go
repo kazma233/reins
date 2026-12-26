@@ -13,7 +13,7 @@ import (
 
 const (
 	skillSourcesTableColumns = "minmax(210px, 1.8fr) minmax(170px, 1.3fr) minmax(220px, 1.8fr) 104px"
-	skillPathsTableColumns   = "minmax(140px, 1.2fr) 52px 52px 76px minmax(180px, 2fr) 104px"
+	skillPathsTableColumns   = "minmax(140px, 1.2fr) 52px 92px minmax(180px, 2fr) 104px"
 )
 
 type skillsPanel struct {
@@ -225,7 +225,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 		pathProblems := problemsInKind(problems, domain.ConfigEntrySkillPath)
 
 		rows := []core.Node{tableHeaderRow(cx, "skills-paths-table-header", skillPathsTableColumns,
-			[]string{"名称", "已装", "外部", "待清理", "技能目录", "操作"}, true)}
+			[]string{"名称", "已装", "外部 / 待清理", "技能目录", "操作"}, true)}
 		for _, snapshotProblem := range pathProblems {
 			problem := snapshotProblem
 			var onDelete func()
@@ -286,8 +286,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				Children: []core.Node{titleNode},
 			}
 			installedCell := emptyCell("skill-path-installed-empty-" + itoa(idx))
-			externalCell := emptyCell("skill-path-external-empty-" + itoa(idx))
-			cleanupCell := emptyCell("skill-path-cleanup-empty-" + itoa(idx))
+			overflowCell := emptyCell("skill-path-external-pending-empty-" + itoa(idx))
 			if overview != nil && !alias {
 				installed := overview.InstalledCount
 				tip := "已装 " + itoa(installed) + " 个技能：这个路径里由 Reins 写入的链接"
@@ -298,22 +297,41 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 						pathCountText(installed, c.Up),
 					},
 				}}
-				if overview.ExternalCount > 0 {
-					external := overview.ExternalCount
-					externalCell = shared.Tooltip{
-						Text:  "外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接",
-						Style: core.Style{FlexShrink: core.NoShrink},
-						Trigger: core.View{
-							TestID: "skill-path-external-" + path.Name,
-							Label:  "外部/非受管 " + itoa(external) + " 个技能",
-							Children: []core.Node{
-								pathCountText(external, c.Danger),
-							},
-						},
+				external := overview.ExternalCount
+				pending := overview.PendingCleanupCount
+				externalText := pathCountText(external, func() core.Color {
+					if external > 0 {
+						return c.Danger()
 					}
-				}
-				if overview.PendingCleanupCount > 0 {
-					cleanupCell = shared.Badge("待清理 "+itoa(overview.PendingCleanupCount), shared.ToneWarn)
+					return c.Muted()
+				})
+				externalText.TestID = "skill-path-external-" + path.Name
+				pendingText := pathCountText(pending, func() core.Color {
+					if pending > 0 {
+						return c.Warn()
+					}
+					return c.Muted()
+				})
+				pendingText.TestID = "skill-path-pending-" + path.Name
+				overflowCell = core.View{
+					TestID: "skill-path-external-pending-" + path.Name,
+					Label:  "外部/非受管 " + itoa(external) + " 个技能，待清理 " + itoa(pending) + " 项",
+					Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						shared.Tooltip{
+							Text:    "外部/非受管 " + itoa(external) + " 个技能：路径里直接存在的真实目录，不是 Reins 写入的链接",
+							Trigger: externalText,
+						},
+						core.Text{
+							TestID:  "skill-path-overflow-slash-" + path.Name,
+							Content: "/", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
+							StyleFunc: ui.Colored(c.Faint),
+						},
+						shared.Tooltip{
+							Text:    "待清理 " + itoa(pending) + " 项：链接还在，但来源里已经没有这个技能",
+							Trigger: pendingText,
+						},
+					},
 				}
 			}
 			dirTone := dirToneNeutral
@@ -345,7 +363,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				Text: dirTip, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Trigger: core.View{TestID: "skill-path-dir-" + path.Name, Label: dirDetail, Children: []core.Node{
 					core.Text{
-						Content: path.Dir, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Content: path.Dir, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
 						Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
 						StyleFunc: ui.Colored(dirColor),
 					},
@@ -414,7 +432,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					Padding: core.Symmetric(10, 8), Borders: core.Edges{Bottom: 1},
 				}),
 				StyleFunc: tableRowStyleTokens(cx),
-				Children:  []core.Node{nameCell, installedCell, externalCell, cleanupCell, dirCell, actionCell},
+				Children:  []core.Node{nameCell, installedCell, overflowCell, dirCell, actionCell},
 			})
 		}
 

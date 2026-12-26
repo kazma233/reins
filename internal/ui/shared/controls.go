@@ -186,7 +186,9 @@ type FieldProps struct {
 	Readonly    bool
 	Multiline   bool
 	MinHeight   core.Points
-	Hidden      func() bool
+	// Height fixes a multiline field's height so overflow scrolls inside it.
+	Height core.Points
+	Hidden func() bool
 }
 
 // Field renders a label row (with optional InfoTip), a ui.Input and its
@@ -216,11 +218,17 @@ func Field(p FieldProps) core.Node {
 			Invalid: func() bool { return p.Error != nil && p.Error() != "" },
 		}
 		if p.Multiline {
-			minHeight := p.MinHeight
-			if minHeight == 0 {
-				minHeight = 84
+			style := core.Style{}
+			if p.Height > 0 {
+				style.Height = core.Pt(p.Height)
+			} else {
+				minHeight := p.MinHeight
+				if minHeight == 0 {
+					minHeight = 84
+				}
+				style.MinHeight = core.Pt(minHeight)
 			}
-			input.Style = core.Style{MinHeight: core.Pt(minHeight)}
+			input.Style = style
 		}
 		children = append(children, input)
 		if p.Error != nil {

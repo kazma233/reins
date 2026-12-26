@@ -402,7 +402,7 @@ func fetchModelsdev(client *http.Client, url string) (any, error) {
 	if err != nil {
 		var netErr net.Error
 		if errors.As(err, &netErr) && netErr.Timeout() {
-			return nil, fmt.Errorf("%s：请求超时（>%ds），可稍后重试或点「从 models.dev 补全」刷新。",
+			return nil, fmt.Errorf("%s：请求超时（>%ds），可稍后重试或点「自动补全」刷新。",
 				prefix, int(modelsdevTimeout.Seconds()))
 		}
 		var opErr *net.OpError

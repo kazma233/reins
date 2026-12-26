@@ -54,11 +54,11 @@
 **When** 刷新在途被新的列表 replace 接管（isStale true）。  
 **Then** 迟到刷新结果/错误不写入，不 settle 新 loading，但 refreshing 仍复位；旧 detail 请求不落盘。
 
-## SESS-06 列表卡片内容与页脚状态
+## SESS-06 列表行内容与页脚状态
 
 **Given** 列表含多种会话摘要：有/无 models、单/多模型（含 provider）、updatedAt null/0/日期、archived/compressed、tokenUsage 存在/缺失（含 cache 命中率 null/99.6%/100%）、合并视图/单来源视图。  
-**When** 渲染列表卡片。  
-**Then** 标题最多 4 行省略，卡片本身不挂 tooltip（悬停不弹标题提示）；meta 顺序：时间（未知/格式化）、合并视图来源产品名、模型角标（无模型不占位；单模型名不带 provider；多模型 `primary +N`，tooltip 全部 `provider/model` 用「、」连接）、已归档 chip+说明 tooltip、已压缩 chip+说明 tooltip、tokenUsage `⛁ 1.4k (91.6%)` 等（无 cache→0%、prompt 0→—）；时间/用量不拆字；卡片选中态随点击切换；页脚四态优先级：loadingMore > loadMoreError > hasMore「向下滚动以加载更多」> 完成「共加载 N 条会话」> 不渲染。
+**When** 渲染会话列表行（无卡片表面、行间 hairline、Gap 0，选中行为 tint 背景 + Accent 底线）。  
+**Then** 标题最多 4 行省略，行本身不挂 tooltip（悬停不弹标题提示）；meta 顺序：时间（未知/格式化）、合并视图来源产品名、模型角标（无模型不占位；单模型名不带 provider；多模型 `primary +N`，tooltip 全部 `provider/model` 用「、」连接）、已归档 chip+说明 tooltip、已压缩 chip+说明 tooltip、tokenUsage `⛁ 1.4k (91.6%)` 等（无 cache→0%、prompt 0→—）；时间/用量不拆字；卡片选中态随点击切换；页脚四态优先级：loadingMore > loadMoreError > hasMore「向下滚动以加载更多」> 完成「共加载 N 条会话」> 不渲染。
 
 ## SESS-07 详情加载、占位、错误与重试
 

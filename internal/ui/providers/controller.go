@@ -41,7 +41,6 @@ type workspace struct {
 	toolsQuery         *core.Signal[string]
 	toolsStatus        *core.Signal[string]
 	toolsDefaultErrors *core.Signal[map[domain.ProviderApp]string]
-	toolsHelpApp       *core.Signal[string]
 	removeOpen         *core.Signal[bool]
 	removeExternal     *core.Signal[bool]
 	removeApp          *core.Signal[string]
@@ -135,7 +134,6 @@ func newWorkspace(cx *core.Scope, api API) *workspace {
 	w.toolsQuery = core.NewSignal(cx, "")
 	w.toolsStatus = core.NewSignal(cx, "all")
 	w.toolsDefaultErrors = newMapSignal(cx, map[domain.ProviderApp]string{})
-	w.toolsHelpApp = core.NewSignal(cx, "")
 	w.removeOpen = core.NewSignal(cx, false)
 	w.removeExternal = core.NewSignal(cx, false)
 	w.removeApp = core.NewSignal(cx, "")
@@ -815,18 +813,12 @@ func (w *workspace) setManualLabel(value string) {
 	w.updateManualDraft(func(m *ProviderModelForm) { m.Label = value })
 }
 
-func (w *workspace) setManualContextWindow(value string) {
-	w.updateManualDraft(func(m *ProviderModelForm) {
-		m.ContextWindowText = value
-		m.ContextWindow = parseNullableIntInput(value)
-	})
+func (w *workspace) setManualContextWindow(value *int64) {
+	w.updateManualDraft(func(m *ProviderModelForm) { m.ContextWindow = cloneInt64Ptr(value) })
 }
 
-func (w *workspace) setManualMaxOutputTokens(value string) {
-	w.updateManualDraft(func(m *ProviderModelForm) {
-		m.MaxOutputTokensText = value
-		m.MaxOutputTokens = parseNullableIntInput(value)
-	})
+func (w *workspace) setManualMaxOutputTokens(value *int64) {
+	w.updateManualDraft(func(m *ProviderModelForm) { m.MaxOutputTokens = cloneInt64Ptr(value) })
 }
 
 func (w *workspace) setManualSupportsImages(value *bool) {
@@ -882,16 +874,11 @@ func (w *workspace) confirmManualModel() {
 		w.manualDuplicateID.Set(id)
 		return
 	}
-	if nullableIntInputError(draft.ContextWindowText) != "" || nullableIntInputError(draft.MaxOutputTokensText) != "" {
-		return
-	}
 	row := emptyModelForm(id)
 	row.ID = id
 	row.Label = strings.TrimSpace(draft.Label)
-	row.ContextWindow = parseNullableIntInput(draft.ContextWindowText)
-	row.MaxOutputTokens = parseNullableIntInput(draft.MaxOutputTokensText)
-	row.ContextWindowText = nullableIntInputText(draft.ContextWindowText, row.ContextWindow)
-	row.MaxOutputTokensText = nullableIntInputText(draft.MaxOutputTokensText, row.MaxOutputTokens)
+	row.ContextWindow = cloneInt64Ptr(draft.ContextWindow)
+	row.MaxOutputTokens = cloneInt64Ptr(draft.MaxOutputTokens)
 	row.SupportsImages = cloneBoolPtr(draft.SupportsImages)
 	row.Reasoning = cloneBoolPtr(draft.Reasoning)
 	row.ReasoningLevels = cloneReasoningLevels(draft.ReasoningLevels)
@@ -1551,7 +1538,6 @@ func (w *workspace) openToolsDrawer(focus domain.ProviderApp) {
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
 	w.toolsDefaultErrors.Set(map[domain.ProviderApp]string{})
-	w.toolsHelpApp.Set("")
 	w.removeOpen.Set(false)
 	w.removeError.Set("")
 	w.removeEntryKey.Set("")
@@ -1567,7 +1553,6 @@ func (w *workspace) closeToolsDrawer() {
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
 	w.toolsDefaultErrors.Set(map[domain.ProviderApp]string{})
-	w.toolsHelpApp.Set("")
 	w.removeOpen.Set(false)
 	w.removeError.Set("")
 	w.removeEntryKey.Set("")
@@ -1695,14 +1680,6 @@ func (w *workspace) confirmRemove() {
 		OnError:   func(message string) { w.removeError.Set(message) },
 		OnSuccess: func(domain.ProviderMutationResult) { w.closeRemoveDialog() },
 	})
-}
-
-func (w *workspace) openBehaviorHelp(app domain.ProviderApp) {
-	w.toolsHelpApp.Set(string(app))
-}
-
-func (w *workspace) closeBehaviorHelp() {
-	w.toolsHelpApp.Set("")
 }
 
 func sortedProvidersFiltered(state *domain.ProvidersState, query string) []domain.ProviderView {

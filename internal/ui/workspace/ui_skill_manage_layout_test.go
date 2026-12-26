@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -121,7 +122,105 @@ func TestSkillManageSectionStatusAndEntryRowsStayCompact(t *testing.T) {
 	// 读取失败的来源在原位显示错误，并可原地重试。
 	app.Press("id:skill-manage-section-header-broken")
 	waitExists(t, app, "text:来源目录不存在")
-	if !app.Exists("id:skill-manage-load-broken") {
+	if !app.Exists("id:skill-manage-retry-broken") {
 		t.Fatal("a failed section must offer an in-place retry")
+	}
+}
+
+func TestSkillManageSourceRowsUniformHeightAndAlignedColumns(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{
+			Type: "git", ID: "desc", Repo: "https://github.com/acme/skills.git", Ref: strPtr("dev"),
+			Label: "https://github.com/acme/skills.git · dev", Description: strPtr("官方技能库"),
+			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+		},
+		{
+			Type: "git", ID: "nodesc", Repo: "https://github.com/acme/other.git", Ref: strPtr("main"),
+			Label:               "https://github.com/acme/other.git · main",
+			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+		},
+		{
+			Type: "local", ID: "local", RootPath: "/local/skills", Label: "/local/skills",
+			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+		},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	api := newFakeAPI(state)
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		return &domain.SkillPathContent{Name: pathName, Dir: "/codex/skills", Links: []domain.SkillLinkAssociation{}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-manage-0")
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-sources-header")
+	waitExists(t, app, "id:skill-manage-section-header-desc")
+	waitExists(t, app, "id:skill-manage-section-header-nodesc")
+	waitExists(t, app, "id:skill-manage-section-header-local")
+
+	// 列表表头上方是统一列标题，无独立卡片表面，也没有操作列。
+	if app.Find("id:skill-manage-sources-header >> text:来源") == nil ||
+		app.Find("id:skill-manage-sources-header >> text:关联状态") == nil {
+		t.Fatal("source table header labels missing")
+	}
+	if app.Exists("id:skill-manage-sources-header >> text:操作") {
+		t.Fatal("source table must not render an action column")
+	}
+	for _, id := range []string{"desc", "nodesc", "local"} {
+		if app.Exists("id:skill-manage-load-"+id) || app.Exists("id:skill-manage-refresh-"+id) {
+			t.Fatalf("source row %s must not render load/refresh buttons", id)
+		}
+	}
+	frames := map[string]core.Bounds{}
+	for _, id := range []string{"desc", "nodesc", "local"} {
+		section := app.Find("id:skill-manage-section-" + id)
+		if section == nil {
+			t.Fatalf("section %s missing", id)
+		}
+		if section.Style.BorderWidth != 0 || section.Style.CornerRadius != 0 {
+			t.Fatalf("source row %s must be a flat list row, not a card: style=%+v", id, section.Style)
+		}
+		frames[id] = section.WindowFrame()
+	}
+	if math.Abs(float64(frames["desc"].Size.Height-frames["nodesc"].Size.Height)) > 0.5 ||
+		math.Abs(float64(frames["desc"].Size.Height-frames["local"].Size.Height)) > 0.5 {
+		t.Fatalf("collapsed source rows must share one height: desc=%+v nodesc=%+v local=%+v", frames["desc"], frames["nodesc"], frames["local"])
+	}
+	if frames["desc"].Size.Height > 62 {
+		t.Fatalf("collapsed source row must stay compact: %+v", frames["desc"])
+	}
+
+	// 每个来源固定两行内容，无描述时也不在标题里重复分支。
+	descTitle := app.Find("id:skill-manage-section-title-desc")
+	nodescTitle := app.Find("id:skill-manage-section-title-nodesc")
+	if descTitle == nil || descTitle.Text != "官方技能库" ||
+		app.Find("id:skill-manage-section-desc >> text:https://github.com/acme/skills.git · dev") == nil {
+		t.Fatal("described git source should show title and machine label lines")
+	}
+	if nodescTitle == nil || nodescTitle.Text != "https://github.com/acme/other.git" ||
+		app.Find("id:skill-manage-section-nodesc >> text:分支：main") == nil {
+		t.Fatal("git source without description should show repo title and branch line")
+	}
+	if app.Exists("id:skill-manage-section-nodesc >> text:https://github.com/acme/other.git · main") {
+		t.Fatal("git source without description must not duplicate branch in the title")
+	}
+	if app.Find("id:skill-manage-section-local >> text:本地来源") == nil {
+		t.Fatal("local source should show local-type second line")
+	}
+
+	// 状态列跨行严格对齐，行右侧不再有操作按钮槽位。
+	var statusX core.Points
+	for i, id := range []string{"desc", "nodesc", "local"} {
+		statusFrame := app.Find("id:skill-manage-section-status-" + id).WindowFrame()
+		if app.Exists("id:skill-manage-section-action-" + id) {
+			t.Fatalf("source row %s must not render an action cell", id)
+		}
+		if i == 0 {
+			statusX = statusFrame.Origin.X
+			continue
+		}
+		if math.Abs(float64(statusFrame.Origin.X-statusX)) > 0.5 {
+			t.Fatalf("status column must align across rows: %s=%v want %v", id, statusFrame.Origin.X, statusX)
+		}
 	}
 }

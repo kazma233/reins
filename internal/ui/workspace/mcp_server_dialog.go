@@ -1,9 +1,13 @@
 package workspace
 
 import (
+	"math"
+	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"reins/internal/ui/shared"
@@ -337,6 +341,97 @@ func (d *mcpServerDialog) deleteDescription() string {
 	return desc
 }
 
+func (d *mcpServerDialog) timeoutInput() core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		errorText := func() string { return d.form.Get().Errors["timeout"] }
+		label := core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+			Children: []core.Node{
+				core.Text{Content: "Timeout", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+				shared.InfoTip("选填，单位毫秒。留空则不写入。"),
+			},
+		}
+		halfButton := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(22), Borders: core.Edges{Left: 1}}
+		input := base.NumberInput{
+			Value: func() *float64 {
+				parsed, ok := parseTimeoutText(d.form.Get().Timeout)
+				if !ok || parsed == nil {
+					return nil
+				}
+				v := float64(*parsed)
+				return &v
+			},
+			OnChange: func(v *float64) {
+				d.updateForm("timeout", func(form *mcpFormState) {
+					if v == nil {
+						form.Timeout = ""
+						return
+					}
+					rounded := math.Round(*v)
+					if rounded < 0 {
+						rounded = 0
+					}
+					form.Timeout = strconv.FormatUint(uint64(rounded), 10)
+				})
+			},
+			Min:         func() *float64 { zero := 0.0; return &zero },
+			Step:        func() float64 { return 100 },
+			Snap:        true,
+			Precision:   1,
+			Placeholder: func() string { return "毫秒" },
+			Disabled:    d.busy,
+			Label:       "Timeout",
+			TestID:      "mcp-timeout",
+			Invalid:     func() bool { return errorText() != "" },
+			InputStyle: ui.TypeBody.Merge(core.Style{
+				FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32),
+				Padding: core.Symmetric(0, 10),
+			}),
+			InputStyleFunc: func() core.Style {
+				return core.Style{
+					Color: colors.Text(), PlaceholderColor: colors.Faint(),
+					SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent(),
+				}
+			},
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignStretch, Width: core.Pct(100),
+				Height: core.Pt(32), CornerRadius: ui.RadiusControl, BorderWidth: 1, Overflow: core.Hidden,
+			},
+			StyleFunc: func() core.Style {
+				border := colors.FieldBorder()
+				if errorText() != "" {
+					border = colors.Danger()
+				}
+				return core.Style{
+					BorderColor: border, Background: colors.Field(),
+					Hover:    &core.Style{BorderColor: ui.Mix(colors.FieldBorder(), colors.Text(), 0.25)},
+					Focus:    &core.Style{BorderColor: colors.Accent()},
+					Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: colors.Inset(), BorderColor: colors.Border()},
+				}
+			},
+			ControlsRight:        true,
+			IncrementLabel:       "增加 100 毫秒",
+			DecrementLabel:       "减少 100 毫秒",
+			IncrementButton:      ui.IconOf(lucide.ChevronUp, 12, ui.Inherited),
+			DecrementButton:      ui.IconOf(lucide.ChevronDown, 12, ui.Inherited),
+			IncrementButtonStyle: halfButton,
+			DecrementButtonStyle: halfButton.Merge(core.Style{Borders: core.Edges{Left: 1, Top: 1}}),
+			ButtonLook: func() core.Style {
+				c := ui.ColorsOf(cx)
+				return core.Style{
+					Color: c.Muted(), BorderColors: core.EdgeColors{Left: c.Line(), Top: c.Line()},
+					Hover:        &core.Style{Background: c.Hover(), Color: c.Text()},
+					Active:       &core.Style{Background: c.Pressed()},
+					FocusVisible: ui.FocusRing(cx, -2),
+					Disabled:     &core.Style{Color: c.Faint(), Background: core.Transparent},
+				}
+			},
+		}
+		return shared.StackGap(4, label, input, shared.FieldErrorFunc(errorText, "mcp-timeout-error"))
+	})
+}
+
 func (d *mcpServerDialog) node() core.Node {
 	errorOf := func(field string) func() string {
 		return func() string {
@@ -399,7 +494,7 @@ func (d *mcpServerDialog) node() core.Node {
 				OnChange: func(value string) {
 					d.updateForm("", func(form *mcpFormState) { form.Args = value })
 				},
-				Multiline: true, MinHeight: 72, Disabled: d.busy,
+				Multiline: true, Height: 72, Disabled: d.busy,
 			})),
 			halfField(shared.Field(shared.FieldProps{
 				Label: "Env", Tip: "每行一条 `KEY=VALUE`，会写入启动环境变量。",
@@ -407,7 +502,7 @@ func (d *mcpServerDialog) node() core.Node {
 				OnChange: func(value string) {
 					d.updateForm("env", func(form *mcpFormState) { form.Env = value })
 				},
-				Error: errorOf("env"), Multiline: true, MinHeight: 72, Disabled: d.busy,
+				Error: errorOf("env"), Multiline: true, Height: 72, Disabled: d.busy,
 			})),
 		),
 	)
@@ -426,19 +521,12 @@ func (d *mcpServerDialog) node() core.Node {
 			OnChange: func(value string) {
 				d.updateForm("headers", func(form *mcpFormState) { form.Headers = value })
 			},
-			Error: errorOf("headers"), Multiline: true, MinHeight: 86, Disabled: d.busy,
+			Error: errorOf("headers"), Multiline: true, Height: 86, Disabled: d.busy,
 		}),
 	)
 	timeoutField := core.View{
-		Style: core.Style{Width: core.Pct(50), MinWidth: core.Pt(0)},
-		Children: []core.Node{shared.Field(shared.FieldProps{
-			Label: "Timeout", Tip: "选填，单位毫秒。留空则不写入。", Placeholder: "毫秒",
-			TestID: "mcp-timeout", Value: func() string { return d.form.Get().Timeout },
-			OnChange: func(value string) {
-				d.updateForm("timeout", func(form *mcpFormState) { form.Timeout = value })
-			},
-			Error: errorOf("timeout"), Disabled: d.busy,
-		})},
+		Style:    core.Style{Width: core.Pct(50), MinWidth: core.Pt(0)},
+		Children: []core.Node{d.timeoutInput()},
 	}
 	body := []core.Node{
 		shared.FieldErrorFunc(errorOf("form"), "mcp-form-error"),

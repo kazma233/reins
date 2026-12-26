@@ -8,7 +8,7 @@
 
 **Given** 应用以干净配置启动（临时 HOME/数据目录），主窗口创建。  
 **When** 根视图渲染完成。  
-**Then** 窗口标题为 `Reins`，内容尺寸为 1200×800（最小约束 1200×800）；主内容显示 Skills 顶层页（`id:skills-page`）；模式栏五个主入口（Skills、MCP、模型配置、历史会话、会话统计）+ 底部关于顺序正确；`id:rail-skills` 处于选中/current 状态，其余主入口（含 `id:rail-mcp`）未选中。默认这条不依赖历史数据/数据目录内容。
+**Then** 窗口标题为 `Reins`，内容尺寸为 1200×800（最小约束 1200×800）；窗口以 `TitleBarHidden` 打开，顶部存在 40pt 自绘标题栏 `id:app-titlebar`（`WindowDrag` 可拖动、品牌文字 `Reins` 位于标题栏），系统标题栏不再绘制但各平台原生窗口按钮保留；`id:mode-rail` 位于标题栏下方；主内容显示 Skills 顶层页（`id:skills-page`）；模式栏五个主入口（Skills、MCP、模型配置、历史会话、会话统计）+ 底部关于顺序正确；`id:rail-skills` 处于选中/current 状态，其余主入口（含 `id:rail-mcp`）未选中。默认这条不依赖历史数据/数据目录内容。
 
 ## SHELL-02 点击模式栏切换页面与选中态
 

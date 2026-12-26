@@ -561,6 +561,9 @@ func TestPROV07ManualModelDialogDuplicateAndMeta(t *testing.T) {
 	app.WaitFor("id:provider-edit-dialog", time.Second)
 	app.Press("id:provider-open-manual")
 	app.WaitFor("id:provider-model-dialog", time.Second)
+	if !app.Exists("id:provider-model-dialog >> text:自动补全") || app.Exists("id:provider-model-dialog >> text:从 models.dev 补全") {
+		t.Fatal("manual model dialog must label the completion action 自动补全")
+	}
 
 	// 空 ID 提交错误，输入清错。
 	app.Press("id:manual-model-confirm")
@@ -587,27 +590,22 @@ func TestPROV07ManualModelDialogDuplicateAndMeta(t *testing.T) {
 	app.Press("id:manual-model-modelsdev")
 	app.WaitForGone("id:modelsdev-complete-dialog", time.Second)
 	// 已有 context 1000 保留，其余空缺由 models.dev 补齐。
-	if got := app.Find("id:manual-model-context").Text; got != "1000" {
+	if got := app.Find("id:manual-model-context >> role:spinbutton").Text; got != "1000" {
 		t.Fatalf("existing context overwritten: %q", got)
 	}
-	if got := app.Find("id:manual-model-max-output").Text; got != "9000" {
+	if got := app.Find("id:manual-model-max-output >> role:spinbutton").Text; got != "9000" {
 		t.Fatalf("max output not filled: %q", got)
 	}
-	// 非法数字保留原文并就地报错；修正前不能确认加入。
+	// 非数字输入不保留、不产生错误态；清空后确认仍可加入。
 	app.Clear("id:manual-model-max-output")
 	app.Type("id:manual-model-max-output", "abc")
-	if got := app.Find("id:manual-model-max-output").Text; got != "abc" {
-		t.Fatalf("invalid max output text = %q, want abc", got)
-	}
-	app.WaitFor("id:manual-model-max-output-error", time.Second)
-	app.Find("text:请输入有效的整数。")
-	app.Press("id:manual-model-confirm")
 	app.Settle()
-	if !app.Exists("id:provider-model-dialog") {
-		t.Fatal("invalid numeric input must block confirm")
+	if got := app.Find("id:manual-model-max-output >> role:spinbutton").Text; got != "" {
+		t.Fatalf("non-numeric max output must be rejected, got %q", got)
 	}
-	app.Clear("id:manual-model-max-output")
-	app.WaitForGone("id:manual-model-max-output-error", time.Second)
+	if app.Exists("id:manual-model-max-output-error") {
+		t.Fatal("numeric input should not render text validation errors")
+	}
 	app.Press("id:manual-model-confirm")
 	app.WaitForGone("id:provider-model-dialog", time.Second)
 	app.Find("text:model-new")
@@ -789,10 +787,9 @@ func TestPROV08ModelsDevCompletionDialog(t *testing.T) {
 	app.WaitFor("id:provider-card-openrouter", time.Second)
 	app.Press("id:provider-edit-openrouter")
 	app.WaitFor("id:provider-edit-dialog", time.Second)
-	// 展开模型行（折叠行按钮的可访问名是模型 ID）。
-	app.Press("role:button model-a")
-	// 打开补全弹窗：多个候选。
-	app.Press("role:button 从 models.dev 补全")
+	// 自动补全与移除已固定在折叠行尾；打开补全弹窗查看多个候选。
+	rowKey := strings.TrimPrefix(app.Find("role:button model-a").Props.TestID, "provider-model-row-toggle-")
+	app.Press("id:provider-model-modelsdev-" + rowKey)
 	app.WaitFor("id:modelsdev-complete-dialog", time.Second)
 	app.WaitFor("id:modelsdev-candidates", time.Second)
 	app.Find("text:「model-a」有多个匹配来源")
@@ -811,7 +808,7 @@ func TestPROV08ModelsDevCompletionDialog(t *testing.T) {
 	mu.Lock()
 	mode = "not_found"
 	mu.Unlock()
-	app.Press("role:button 从 models.dev 补全")
+	app.Press("id:provider-model-modelsdev-" + rowKey)
 	app.WaitFor("id:modelsdev-complete-dialog", time.Second)
 	app.WaitFor("id:modelsdev-not-found", time.Second)
 	app.Find("text:models.dev 未找到该模型。")
@@ -822,7 +819,7 @@ func TestPROV08ModelsDevCompletionDialog(t *testing.T) {
 	mu.Lock()
 	mode = "error"
 	mu.Unlock()
-	app.Press("role:button 从 models.dev 补全")
+	app.Press("id:provider-model-modelsdev-" + rowKey)
 	app.WaitFor("id:modelsdev-error", time.Second)
 	app.Find("text:models.dev 请求失败：HTTP 500")
 	mu.Lock()

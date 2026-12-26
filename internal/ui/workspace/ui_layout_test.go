@@ -101,8 +101,7 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	assertHeaderColumnsAlign(t, app, [][2]string{
 		{"skills-paths-table-header >> text:名称", "skill-path-name-0"},
 		{"skills-paths-table-header >> text:已装", "skill-path-installed-empty-0"},
-		{"skills-paths-table-header >> text:外部", "skill-path-external-empty-0"},
-		{"skills-paths-table-header >> text:待清理", "skill-path-cleanup-empty-0"},
+		{"skills-paths-table-header >> text:外部 / 待清理", "skill-path-external-pending-empty-0"},
 		{"skills-paths-table-header >> text:技能目录", "skill-path-dir-cell-codex"},
 	})
 
@@ -309,8 +308,8 @@ func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 		t.Fatal("path entry must render its directory line")
 	}
 	dirText := dirTrigger.Children[0]
-	if dirText.MaxLines != 1 {
-		t.Fatalf("long path must stay on one truncated line: MaxLines=%d", dirText.MaxLines)
+	if dirText.MaxLines != 2 {
+		t.Fatalf("long path should wrap up to two lines: MaxLines=%d", dirText.MaxLines)
 	}
 	if frame := dirText.WindowFrame(); frame.Origin.X < row.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > row.Origin.X+row.Size.Width+0.5 {
 		t.Fatalf("long path overflows its row: text=%+v row=%+v", frame, row)

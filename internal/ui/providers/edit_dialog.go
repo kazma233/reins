@@ -225,7 +225,7 @@ func (w *workspace) buildEditModelsSection(cx *core.Scope) core.Node {
 		}},
 		shared.Spacer(),
 		ui.Button{
-			Text: "从提供商拉取", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+			Text: "从提供商拉取", Variant: ui.ButtonPrimary, Size: ui.SizeSmall,
 			Disabled: loading, OnPress: w.openFetchModelsDialog, TestID: "provider-open-fetch",
 		},
 		ui.Button{
@@ -263,12 +263,19 @@ func (w *workspace) buildEditModelsSection(cx *core.Scope) core.Node {
 
 func (w *workspace) buildModelRow(cx *core.Scope, rowKey string) core.Node {
 	colors := ui.ColorsOf(cx)
+	loading := func() bool { return w.runningAction.Get() }
 	modelLabel := func() string {
 		model := w.modelValue(rowKey)
 		if model.ID == "" {
 			return "未命名模型"
 		}
 		return model.ID
+	}
+	hint := func() string {
+		if w.formModelsDevProviderID() != "" && strings.TrimSpace(w.modelValue(rowKey).ID) != "" {
+			return ""
+		}
+		return "请先填写提供商 ID 与模型 ID。"
 	}
 	header := ui.ListRow{
 		Leading: ui.IconOf(func() *core.SVG {
@@ -282,17 +289,45 @@ func (w *workspace) buildModelRow(cx *core.Scope, rowKey string) core.Node {
 		OnPress:   func() { w.toggleModelRowExpanded(rowKey) },
 		TestID:    "provider-model-row-toggle-" + rowKey,
 		Trailing: core.Dynamic(func(cx *core.Scope) core.Node {
+			nodes := make([]core.Node, 0, 4)
 			chips := modelCapabilityChips(w.modelValue(rowKey))
-			if len(chips) == 0 {
-				return core.Group(nil)
+			if len(chips) > 0 {
+				chipNodes := make([]core.Node, 0, len(chips))
+				for _, chip := range chips {
+					chipNodes = append(chipNodes, shared.Badge(chip, shared.ToneNeutral))
+				}
+				nodes = append(nodes, core.View{
+					TestID:   "provider-model-chips-" + rowKey,
+					Children: []core.Node{shared.Wrap(chipNodes...)},
+				})
 			}
-			nodes := make([]core.Node, 0, len(chips))
-			for _, chip := range chips {
-				nodes = append(nodes, shared.Badge(chip, shared.ToneNeutral))
-			}
+			nodes = append(nodes,
+				shared.Tooltip{
+					TextFunc: hint,
+					Trigger: ui.Button{
+						Text: "自动补全", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+						Disabled: func() bool {
+							return loading() || w.formModelsDevProviderID() == "" || strings.TrimSpace(w.modelValue(rowKey).ID) == ""
+						},
+						OnPress: func() {
+							prov := w.formModelsDevProviderID()
+							id := strings.TrimSpace(w.modelValue(rowKey).ID)
+							if prov != "" && id != "" {
+								w.openModelsDevDialog(rowKey, prov, id)
+							}
+						},
+						TestID: "provider-model-modelsdev-" + rowKey,
+					},
+				},
+				ui.Button{
+					Text: "移除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
+					Disabled: loading, OnPress: func() { w.removeModelRow(rowKey) },
+					TestID: "provider-model-remove-" + rowKey,
+				},
+			)
 			return core.View{
-				TestID:   "provider-model-chips-" + rowKey,
-				Children: []core.Node{shared.Wrap(nodes...)},
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+				Children: nodes,
 			}
 		}),
 	}
@@ -317,39 +352,25 @@ func (w *workspace) buildModelRowEditor(cx *core.Scope, rowKey string) core.Node
 			w.updateModelRow(rowKey, func(m *ProviderModelForm) { m.Label = value })
 		}, Disabled: loading,
 	})
-	contextInput := shared.Field(shared.FieldProps{
+	zero := 0.0
+	minZero := func() *float64 { return &zero }
+	contextInput := shared.NumberField(shared.NumberFieldProps{
 		Label: "上下文窗口", TestID: "provider-model-context-" + rowKey,
-		Value: func() string {
-			m := w.modelValue(rowKey)
-			return nullableIntInputText(m.ContextWindowText, m.ContextWindow)
+		Value: func() *float64 { return int64PtrToFloatPtr(w.modelValue(rowKey).ContextWindow) },
+		OnChange: func(value *float64) {
+			parsed := numberInputFloatToInt64(value)
+			w.updateModelRow(rowKey, func(m *ProviderModelForm) { m.ContextWindow = parsed })
 		},
-		OnChange: func(value string) {
-			w.updateModelRow(rowKey, func(m *ProviderModelForm) {
-				m.ContextWindowText = value
-				m.ContextWindow = parseNullableIntInput(value)
-			})
-		},
-		Error: func() string {
-			return nullableIntInputError(w.modelValue(rowKey).ContextWindowText)
-		},
-		Disabled: loading,
+		Min: minZero, Step: 1, Snap: true, Precision: 1, Disabled: loading,
 	})
-	maxInput := shared.Field(shared.FieldProps{
+	maxInput := shared.NumberField(shared.NumberFieldProps{
 		Label: "最大输出", TestID: "provider-model-max-output-" + rowKey,
-		Value: func() string {
-			m := w.modelValue(rowKey)
-			return nullableIntInputText(m.MaxOutputTokensText, m.MaxOutputTokens)
+		Value: func() *float64 { return int64PtrToFloatPtr(w.modelValue(rowKey).MaxOutputTokens) },
+		OnChange: func(value *float64) {
+			parsed := numberInputFloatToInt64(value)
+			w.updateModelRow(rowKey, func(m *ProviderModelForm) { m.MaxOutputTokens = parsed })
 		},
-		OnChange: func(value string) {
-			w.updateModelRow(rowKey, func(m *ProviderModelForm) {
-				m.MaxOutputTokensText = value
-				m.MaxOutputTokens = parseNullableIntInput(value)
-			})
-		},
-		Error: func() string {
-			return nullableIntInputError(w.modelValue(rowKey).MaxOutputTokensText)
-		},
-		Disabled: loading,
+		Min: minZero, Step: 1, Snap: true, Precision: 1, Disabled: loading,
 	})
 	imagesSelect := shared.StackGap(4,
 		core.Text{Content: "图像输入", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
@@ -386,42 +407,12 @@ func (w *workspace) buildModelRowEditor(cx *core.Scope, rowKey string) core.Node
 			w.updateModelRow(rowKey, func(m *ProviderModelForm) { m.ReasoningLevels = levels })
 		},
 	}
-	hint := func() string {
-		if w.formModelsDevProviderID() != "" && strings.TrimSpace(w.modelValue(rowKey).ID) != "" {
-			return ""
-		}
-		return "请先填写提供商 ID 与模型 ID。"
-	}
-	actions := shared.Toolbar(
-		shared.Tooltip{
-			TextFunc: hint,
-			Trigger: ui.Button{
-				Text: "从 models.dev 补全", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-				Disabled: func() bool {
-					return loading() || w.formModelsDevProviderID() == "" || strings.TrimSpace(w.modelValue(rowKey).ID) == ""
-				},
-				OnPress: func() {
-					prov := w.formModelsDevProviderID()
-					id := strings.TrimSpace(w.modelValue(rowKey).ID)
-					if prov != "" && id != "" {
-						w.openModelsDevDialog(rowKey, prov, id)
-					}
-				},
-				TestID: "provider-model-modelsdev-" + rowKey,
-			},
-		},
-		ui.Button{
-			Text: "移除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
-			Disabled: loading, OnPress: func() { w.removeModelRow(rowKey) },
-			TestID: "provider-model-remove-" + rowKey,
-		},
-	)
 	fieldGrid := shared.Grid(280, 12, idInput, labelInput, contextInput, maxInput)
 	capGrid := shared.Grid(180, 12, imagesSelect, reasoningSelect, levels)
 	return core.View{
 		TestID:   "provider-model-editor-" + rowKey,
 		Style:    core.Style{Padding: core.Edges{Left: listRowTitleIndent, Right: 8, Top: 2, Bottom: 4}, MinWidth: core.Pt(0)},
-		Children: []core.Node{shared.StackGap(10, fieldGrid, capGrid, actions)},
+		Children: []core.Node{shared.StackGap(10, fieldGrid, capGrid)},
 	}
 }
 

@@ -111,6 +111,9 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 		t.Fatal("drawer description missing")
 	}
 	app.WaitFor("id:tools-toolbar", time.Second)
+	if sticky := app.Find("id:tools-scroll").Sticky; len(sticky) > 0 {
+		t.Fatalf("tools toolbar must scroll with content instead of sticking: %+v", sticky)
+	}
 	app.Find("id:tools-search")
 	app.Find("id:tools-status-filter")
 	app.Find("id:tool-card-codex")
@@ -118,8 +121,24 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	app.Find("id:tool-card-opencode")
 	app.Find("id:tool-card-pi")
 	app.Find("id:tool-card-zcode")
-	if !app.Exists("id:tool-card-codex >> text:1 个条目") || !app.Exists("id:tool-card-opencode >> text:3 个条目") {
-		t.Fatal("entry counts missing")
+	for _, id := range []string{"tool-card-codex", "tool-card-claude", "tool-card-opencode"} {
+		row := app.Find("id:" + id)
+		if row.Style.BorderWidth != 0 || row.Style.CornerRadius != 0 ||
+			row.Style.Borders.Bottom != 0 || row.Style.Borders.Top != 0 || row.Style.Borders.Left != 0 || row.Style.Borders.Right != 0 {
+			t.Fatalf("%s must be a flat tool section without internal rules, separators live only between tools: style=%+v", id, row.Style)
+		}
+	}
+	if !app.Exists("id:tools-divider-0") || !app.Exists("id:tools-divider-1") {
+		t.Fatal("tool sections must be separated by explicit dividers")
+	}
+	container := app.Find("id:tools-cards").WindowFrame()
+	rowFrame := app.Find("id:tool-card-codex").WindowFrame()
+	if rowFrame.Origin.Y < container.Origin.Y-0.5 || rowFrame.Origin.Y+rowFrame.Size.Height > container.Origin.Y+container.Size.Height+0.5 {
+		t.Fatalf("tool rows should sit inside the tools list: row=%+v list=%+v", rowFrame, container)
+	}
+	if !app.Exists("id:tool-entries-title-codex >> text:已配置供应商：") || !app.Exists("id:tool-entries-title-codex >> text:1 个条目") ||
+		!app.Exists("id:tool-entries-title-opencode >> text:3 个条目") {
+		t.Fatal("entry count must sit on the 已配置供应商 title line")
 	}
 
 	// 元信息 / 默认值 / 映射文本。
@@ -144,9 +163,53 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 		t.Fatal("supported protocols missing")
 	}
 
-	// 条目展示：外部无 label 回退外部配置；drifted 徽标；notes/baseUrl/协议/模型；动作条件。
-	if app.Exists("id:tool-card-codex >> text:操作") {
-		t.Fatal("tool entries must not have a dedicated action column header")
+	// 条目展示：紧凑表格列（提供商/协议与地址/模型/操作，无内部横线）；外部无 label 回退外部配置；drifted 徽标；notes/协议/地址/模型；动作条件。
+	if !app.Exists("id:tool-entries-title-codex >> text:已配置供应商：") || !app.Exists("id:tool-entries-title-pi >> text:未配置供应商") {
+		t.Fatal("tool entries must carry a 已配置供应商/未配置供应商 title")
+	}
+	if !app.Exists("id:tool-entries-header-codex >> text:提供商") ||
+		!app.Exists("id:tool-entries-header-codex >> text:协议 / 地址") ||
+		!app.Exists("id:tool-entries-header-codex >> text:模型") ||
+		!app.Exists("id:tool-entries-header-codex >> text:操作") {
+		t.Fatal("tool entries must render a compact table header with provider/address/model/action columns")
+	}
+	addressCell := app.Find("id:tool-entry-address-codex-reins-alpha")
+	if addressCell == nil || !app.Exists("id:tool-entry-address-codex-reins-alpha >> text:OpenAI Responses") ||
+		!app.Exists("id:tool-entry-address-codex-reins-alpha >> text:https://alpha.test/v1") {
+		t.Fatal("protocol and base URL must share the address column")
+	}
+	if app.Exists("id:tool-entry-provider-codex-reins-alpha >> text:https://alpha.test/v1") {
+		t.Fatal("base URL must not stay in the provider column")
+	}
+	addressURL := app.Find("id:tool-entry-address-codex-reins-alpha >> text:https://alpha.test/v1")
+	if addressURL == nil || addressURL.MaxLines != 3 {
+		t.Fatalf("base URL must wrap up to three lines: %+v", addressURL)
+	}
+	modelsText := app.Find("id:tool-entry-models-codex-reins-alpha >> text:model-a、model-b")
+	if modelsText == nil || modelsText.MaxLines != 3 {
+		t.Fatalf("model list must wrap up to three lines: %+v", modelsText)
+	}
+	modelsCellWidth := app.Find("id:tool-entry-models-codex-reins-alpha").WindowFrame().Size.Width
+	if modelsCellWidth <= addressCell.WindowFrame().Size.Width {
+		t.Fatalf("model column should be wider than address column: models=%.1f address=%.1f", modelsCellWidth, addressCell.WindowFrame().Size.Width)
+	}
+	entriesFrame := app.Find("id:tool-entries-header-opencode").WindowFrame()
+	opencodeFrame := app.Find("id:tool-card-opencode").WindowFrame()
+	if entriesFrame.Origin.X-opencodeFrame.Origin.X < 12 {
+		t.Fatalf("entries table must be indented under its tool header: entries=%+v tool=%+v", entriesFrame, opencodeFrame)
+	}
+	titleFrame := app.Find("id:tool-entries-title-opencode").WindowFrame()
+	if titleFrame.Origin.X-opencodeFrame.Origin.X >= 8 {
+		t.Fatalf("entries title must align with tool header, not be indented: title=%+v tool=%+v", titleFrame, opencodeFrame)
+	}
+	if app.Find("id:tool-entries-header-opencode").Style.Borders.Bottom != 1 {
+		t.Fatal("entries table header should carry a hairline")
+	}
+	if app.Find("id:tool-entry-opencode-ext-manual").Style.Borders.Bottom != 1 {
+		t.Fatal("entries between others should carry a hairline")
+	}
+	if app.Find("id:tool-entry-opencode-reins-gone").Style.Borders.Bottom != 0 {
+		t.Fatal("last entry row must not add a bottom hairline before the tool separator")
 	}
 	if !app.Exists("id:tool-entry-provider-claude-manual-claude >> text:外部配置") {
 		t.Fatal("external fallback label missing")
@@ -163,8 +226,17 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	if !app.Exists("id:tool-card-opencode >> text:配置有偏差") || !app.Exists("id:tool-card-opencode >> text:https://old-alpha.test/v1") {
 		t.Fatal("drifted entry display missing")
 	}
-	if !app.Exists("id:tool-card-opencode >> text:手工添加说明") || !app.Exists("id:tool-card-opencode >> text:ext-model") {
-		t.Fatal("external entry notes/models missing")
+	if app.Exists("id:tool-card-opencode >> text:手工添加说明") || !app.Exists("id:tool-card-opencode >> text:ext-model") {
+		t.Fatal("external entry notes must be hidden in row tooltip while models stay visible")
+	}
+	if !app.Exists("id:tool-entry-opencode-reins-alpha >> text:reins-alpha") {
+		t.Fatal("provider entry key/alias must stay visible under the provider name")
+	}
+	if app.Exists("id:tool-entry-opencode-reins-alpha >> text:base_url 与平台 alpha 当前配置不一致。") {
+		t.Fatal("provider entry notes must not inline under the provider name")
+	}
+	if app.Exists("id:tool-entry-help-codex-reins-alpha") {
+		t.Fatal("provider entries without notes must not show the help question mark")
 	}
 	app.Find("id:tool-reapply-codex-reins-alpha")
 	if app.Exists("id:tool-reapply-opencode-reins-gone") {
@@ -178,9 +250,22 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	if app.Exists("id:tool-remove-opencode-ext-manual") {
 		t.Fatal("external entry must not show managed remove")
 	}
-	if !app.Exists("id:tool-entries-pi >> text:无提供商") {
-		t.Fatal("empty entries placeholder missing")
+	if app.Exists("id:tool-entries-pi") || app.Exists("id:tool-card-pi >> text:无提供商") {
+		t.Fatal("empty tool entries must hide the table and avoid 无提供商 placeholder")
 	}
+	if !app.Exists("id:tool-entries-title-pi >> text:未配置供应商") {
+		t.Fatal("empty tool entries must show 未配置供应商 on the title line")
+	}
+
+	// 供应商名称右侧的问号 hover 展示该条目的实际提示文字，注释不再平铺在行内。
+	app.Hover("id:tool-entry-help-opencode-reins-alpha")
+	app.Advance(600 * time.Millisecond)
+	app.WaitFor("id:tool-entry-help-bubble-opencode-reins-alpha", time.Second)
+	app.Find("id:tool-entry-help-bubble-opencode-reins-alpha >> text:base_url 与平台 alpha 当前配置不一致。")
+	if app.Exists("id:tool-entry-name-bubble-opencode-reins-alpha") {
+		t.Fatal("hovering the notes question mark must not also show the provider-name tooltip")
+	}
+	app.Hover("id:tools-toolbar")
 
 	// 搜索：按条目字段匹配；非 all 筛选下仅工具名命中不作为保留条件。
 	app.Type("id:tools-search", "ALPHA")
@@ -188,7 +273,7 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	app.WaitForGone("id:tool-card-pi", time.Second)
 	app.Find("id:tool-card-codex")
 	app.Find("id:tool-card-opencode")
-	if !app.Exists("id:tool-card-codex >> text:1 个匹配条目") {
+	if !app.Exists("id:tool-entries-title-codex >> text:1 个匹配条目") {
 		t.Fatal("matching entry count missing")
 	}
 	if app.Exists("id:tool-entry-opencode-ext-manual") {
@@ -206,7 +291,7 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	app.WaitForGone("id:tool-card-codex", time.Second)
 	app.Find("id:tool-card-claude")
 	app.Find("id:tool-card-opencode")
-	app.Find("id:tool-card-opencode >> text:1 个匹配条目")
+	app.Find("id:tool-entries-title-opencode >> text:1 个匹配条目")
 	app.Type("id:tools-search", "no-such-thing")
 	app.WaitForGone("id:tool-card-opencode", time.Second)
 	app.WaitFor("id:tools-empty", time.Second)
@@ -223,15 +308,14 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	}
 	app.Find("id:tool-card-codex")
 
-	// 行为说明弹窗。
-	app.Press("id:tool-help-opencode")
-	app.WaitFor("id:provider-app-help-dialog", time.Second)
-	if !app.Exists("id:provider-app-help-dialog >> role:header OpenCode 的隐形行为") {
-		t.Fatal("help dialog title missing")
+	// 行为说明：hover 问号直接展示提示，不打开二级弹窗。
+	app.Hover("id:tool-help-opencode")
+	app.Advance(600 * time.Millisecond)
+	app.WaitFor("id:tool-help-bubble-opencode", time.Second)
+	app.Find("id:tool-help-bubble-opencode >> text:OpenCode 的隐形行为说明一。")
+	if app.Exists("id:provider-app-help-dialog") {
+		t.Fatal("behavior notes must show on hover instead of opening a dialog")
 	}
-	app.Find("id:provider-app-help-dialog >> text:• OpenCode 的隐形行为说明一。")
-	app.Press("id:provider-help-close")
-	app.WaitForGone("id:provider-app-help-dialog", time.Second)
 	app.Find("id:provider-tools-drawer")
 	app.Press("id:tools-close")
 	app.WaitForGone("id:provider-tools-drawer", time.Second)
@@ -575,6 +659,26 @@ func TestPROV14FocusAppScrollsIntoView(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool { return app.Find("id:tools-scroll").Offset.Y > 0 })
 	app.Press("id:tools-close")
 	app.WaitForGone("id:provider-tools-drawer", time.Second)
+}
+
+func TestPROV14ToolbarScrollsWithContent(t *testing.T) {
+	state := drawerState()
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:providers-open-tools")
+	app.WaitFor("id:provider-tools-drawer", time.Second)
+	app.WaitFor("id:tools-toolbar", time.Second)
+	if sticky := app.Find("id:tools-scroll").Sticky; len(sticky) > 0 {
+		t.Fatalf("tools toolbar must not be sticky: %+v", sticky)
+	}
+	before := app.Find("id:tools-toolbar").WindowFrame().Origin.Y
+	app.Scroll("id:tools-scroll", 10000)
+	app.WaitUntil(time.Second, func() bool { return app.Find("id:tools-scroll").Offset.Y > 0 })
+	after := app.Find("id:tools-toolbar").WindowFrame().Origin.Y
+	if after >= before {
+		t.Fatalf("toolbar must move up with scrolled content: before=%.1f after=%.1f offset=%.1f", before, after, app.Find("id:tools-scroll").Offset.Y)
+	}
 }
 
 func TestPROV05ModelRowToggleKeyboard(t *testing.T) {

@@ -36,7 +36,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 首页与来源子页各自只有一个独立滚动区（`skills-paths-scroll` / `skills-sources-scroll`），表头固定在滚动区上方，页内为单张全宽无卡片表格：共享 `GridTracks` 列模板、单行表头、行间 hairline、整行 hover/active 高亮与点击编辑。问题条目作为同表紧凑错误行排在数据行前；空态分别在表内显示「当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。」/「当前没有匹配的来源。」。
 
-- **技能路径表**（`skills-paths-table`，标题 `skills-paths-header`「技能路径 · N 项」，N=全部配置技能路径数，不受来源搜索影响）：列 `名称 | 已装 | 外部 | 待清理 | 技能目录 | 操作`；计数读取失败在表头行显示「计数读取失败」提示（title 为错误详情，不阻塞列表）；先放 `skillPathProblems` 错误行，再按配置顺序放技能路径行。
+- **技能路径表**（`skills-paths-table`，标题 `skills-paths-header`「技能路径 · N 项」，N=全部配置技能路径数，不受来源搜索影响）：列 `名称 | 已装 | 外部 / 待清理 | 技能目录 | 操作`；计数读取失败在表头行显示「计数读取失败」提示（title 为错误详情，不阻塞列表）；先放 `skillPathProblems` 错误行，再按配置顺序放技能路径行。
 - **技能来源表**（`skills-sources-table`，标题 `skills-sources-header`「技能来源 · N 项」，N=当前过滤后可见来源数）：列 `来源 | 分支 / 上次拉取 | 匹配规则 | 操作`；先放 `skillSourceProblems` 错误行，再按后端创建顺序放来源行（不按本地/远端分组）；无来源且无问题显示「当前没有匹配的来源。」。
 
 ### 2.3 技能来源行
@@ -53,8 +53,8 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 行结构（`skill-path-card-N` 为表格行 TestID）：整行或其标题按钮（`skill-path-card-edit-N`，`aria-label` 语义：编辑技能路径名称；正常路径且 overview 存在时附带「已装 N 个技能」提示）打开创建/编辑弹窗；runningAction 时不可点/标题按钮禁用；动作按钮「管理技能」（别名路径显示「查看技能」），`disabled=runningAction`，不触发编辑。
 - 列显示：
   - 名称：路径名，单行尾省略 + Tooltip。
-  - 已装 / 外部 / 待清理：独立列；正常路径且 overview 存在时，已装数为 `Success` 绿色等宽 Semibold tabular 数字（Tooltip「已装 N 个技能：这个路径里由 Reins 写入的链接」，可访问名称保留「已装 N 个技能」）；`externalCount > 0` 显示 `Danger` 红色同款数字（Tooltip「外部技能：路径里直接存在的真实目录，不是 Reins 写入的链接」，可访问名称「外部/非受管 N 个技能」），为 0、overview 缺失或别名路径时显示弱化 `—`；`pendingCleanupCount > 0` 显示「待清理 N」胶囊，否则 `—`。
-  - 技能目录：`path.dir` 等宽文本，按 inspection `dirState` 着色（见 §3）并有 `dirStateDetail` tooltip（未读到 inspection 时 muted，detail 兜底「正在读取目录状态。」）；别名路径在目录下方第二行显示落点 `place`（`dirLink.linkTarget`）与归属说明（归属于技能路径 `linkedPathId` 若有；在管理弹窗里只读提示）。
+  - 已装 / 外部 / 待清理：已装为独立列，外部与待清理合并为「外部 / 待清理」一列并以 `<外部数>/<待清理数>`（如 `0/0`、`2/1`）展示，两数各自带 Tooltip 与可访问说明（`skill-path-external-pending-<name>`）；正常路径且 overview 存在时，已装数为 `Success` 绿色等宽 Semibold tabular 数字（Tooltip「已装 N 个技能：这个路径里由 Reins 写入的链接」，可访问名称保留「已装 N 个技能」）；外部数大于 0 为 `Danger` 红色、为 0 弱化为 `Muted`，待清理数大于 0 为 `Warn`、为 0 弱化为 `Muted`；斜杠为弱化分隔符；overview 缺失或别名路径时整列显示弱化 `—`。
+  - 技能目录：`path.dir` 等宽文本，最多换行 2 行 + 尾省略 + Tooltip，按 inspection `dirState` 着色（见 §3）并有 `dirStateDetail` tooltip（未读到 inspection 时 muted，detail 兜底「正在读取目录状态。」）；别名路径在目录下方显示落点 `place`（`dirLink.linkTarget`）与归属说明（归属于技能路径 `linkedPathId` 若有；在管理弹窗里只读提示）。
 - 路径摘要：随 `GetWorkspaceState` 同一次扫描返回（决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）；摘要扫描失败只显示「计数读取失败」（tooltip 带原因）不挡面板，写操作后的后台重读与页头「刷新」天然带出最新摘要。overview 按 path name 配对；别名路径 `dirLinkTarget` 有值时计数不显示，动作变「查看技能」。
 - 路径行与来源行共用「整行点击编辑、hover/active 高亮整行、删除在编辑弹窗、标题是无障碍按钮、动作按钮不触发编辑」约定（见 shared-ui / 2026-12-26 决策）。
 
@@ -176,17 +176,17 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 ### 8.1 内容读取与顶栏
 
 - 打开/切 pathName 时清空旧状态并加载 `getSkillPathContent(pathName)`（latest-wins，失败默认 `读取技能路径内容失败。`，清空 content/sections；加载中且无 content 显示「正在读取技能路径内容...」；错误态显示错误（带重试语义，可按现有重试/关闭重开））；关闭时作废请求清状态/错误/确认弹窗。
-- 内容有 `dirLinkTarget` 即别名路径：readOnly=true；顶部只读提示「该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 <linkedPathId 若存在>）。这里只读展示，请到所有者路径管理。」；禁止所有写操作（加载技能、勾选/应用、移除按钮均不显示或禁用；后端也拒绝）；仍可展开查看已装技能名称/状态/路径。
+- 内容有 `dirLinkTarget` 即别名路径：readOnly=true；顶部只读提示「该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 <linkedPathId 若存在>）。这里只读展示，请到所有者路径管理。」；禁止所有写操作（加载来源技能、勾选/应用、移除按钮均不显示或禁用；后端也拒绝）；仍可展开查看已装技能名称/状态/路径。
 - 非别名顶栏提示（含 info tip 说明）：勾选即期望状态；取消已装技能会在应用时移除；未勾选的新技能不会安装；每个来源独立收敛，失败不影响其他来源；单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加。
 - 有来源区块时显示搜索框（placeholder「搜索技能名、路径或描述」）；搜索匹配技能 name/relativePath/description（trim、小写包含）；搜索时自动展开已加载且含命中技能的来源区块（未加载来源需用户展开/加载）。
 
 ### 8.2 来源区块
 
-- 每个已登记来源一个可折叠区块（顺序按来源列表）：标题（描述优先否则 label）、副标题（描述存在时显示 label）、展开 chevron/可点击行（aria-expanded、aria-controls）；状态点/状态 pill（失败时红色 pill `应用失败`/`已跳过` + 错误文本；否则状态点色调：读取来源失败 danger、有未应用改动 warning；正常态的「已关联 N 项 / 未关联」不占彩色 pill，用弱化状态点（实心=已关联、空心=未关联）+ `Muted` caption 文本表达，把彩色强调留给错误与未应用改动；tooltip 说明对应语义：`读取来源失败：…` / `已关联 N 项；有未应用改动。` / `已关联 N 项；展开后可管理该来源在这个路径里的技能。` / `未关联；这个路径还没有安装该来源的技能，展开后可选择。`）；状态文案 `已关联 N 项` / `未关联`。
-- 区块标题排版：来源有 description 时标题用人写的描述（`TypeLabel`，最多 2 行尾省略）；没有 description 时标题就是 label（本地来源是路径、git 来源是 repo·分支），属机器值，用 `TypeCode` 单行尾省略 + Tooltip，避免长路径在标题位换行成两行撑高条目；description 存在时 label 作为副标题以机器值行展示。
-- 动作区：未加载且未加载中显示「加载技能」（有 error 时「重试」）；已加载显示「刷新技能」（disabled=busy 或 dirty（有未应用改动时不允许直接刷新覆盖勾选））。「加载技能」在 busy 时禁用（busy 含 loading/applying/removing/removalConfirm/conflictDialog/runningAction/sectionLoading）。
+- 来源列表为无独立卡片表面的固定列列表：最上方有 `skill-manage-sources-header`（来源 / 关联状态），下方每个已登记来源一行（顺序按来源列表），行间 hairline 分隔；折叠态统一固定高度 56pt，行内容固定两行且单行尾省略 + Tooltip；整行左侧展开 chevron + 来源信息可点击（aria-expanded），`skill-manage-section-status-<id>` 固定 116pt 槽位保证跨行状态严格对齐；行内不再放置加载/刷新按钮（展开即自动加载）。状态点/状态 pill 语义保持：失败时红色 pill `应用失败`/`已跳过` + 错误文本；否则状态点色调：读取来源失败 danger、有未应用改动 warning；正常态的「已关联 N 项 / 未关联」不占彩色 pill，用弱化状态点（实心=已关联、空心=未关联）+ `Muted` caption 文本表达，把彩色强调留给错误与未应用改动；tooltip 说明对应语义：`读取来源失败：…` / `已关联 N 项；有未应用改动。` / `已关联 N 项；展开后可管理该来源在这个路径里的技能。` / `未关联；这个路径还没有安装该来源的技能，展开后可选择。`；状态文案 `已关联 N 项` / `未关联`。
+- 来源行固定两行排版：第一行标题（description 优先，否则 git 为 repo、本地为路径，统一 `TypeLabel`/`TypeCode` 单行尾省略 + Tooltip）；第二行机器标识与分支：有 description 时显示 label（git 为 repo · 分支、本地为路径），无 description 的 git 来源显示 `分支：<ref>`、本地来源显示「本地来源」，避免标题内重复分支；两行始终存在以保证行高一致。
+- 无独立操作按钮：展开未加载来源即自动加载，已加载来源展开直接展示技能列表；读取失败时在来源 body 错误行内提供「重试」（`skill-manage-retry-<id>`，busy 时禁用），其余刷新需关闭重开弹窗。加载中的「取消拉取」仍在 body 内，busy 规则保持（busy 含 loading/applying/removing/removalConfirm/conflictDialog/runningAction/sectionLoading）。
 - 展开即读取：未加载来源展开触发 `getSyncSkillOptions(sourceId)`（加载该来源全部技能，带 matched 标记、description 等）；同一时刻最多一个来源在途（单槽取消只能取消当前拉取）：`loadingSourceId` 单槽；其他被展开的来源显示「前面的来源读取完成后会自动读取」，当前加载结束后自动接续 `nextSectionToLoad`（展开、未加载、未加载中、无错误的最前者；读取失败不自动重试，留给用户点重试）；加载中的区块保持展开（取消拉取按钮在 body 中，收起会不可达）；`toggleSection` 加载中忽略；收起已展开区块可以。
-- 对齐：来源区块展开后的 body 内容（全选、技能行、未匹配/待清理列表）左缘与区块标题文字左缘对齐（不贴卡片左缘或标题 chevron 左缘）；未匹配子区展开后子项与「未匹配 N 项」文字左缘对齐（18pt 缩进）。
+- 对齐：来源展开后的 body 内容（全选、技能行、未匹配/待清理列表）左缘与来源行标题文字左缘对齐（行内边距 8 + chevron 14 + gap 8 = 30pt，不贴行左缘或标题 chevron 左缘）；未匹配子区展开后子项与「未匹配 N 项」文字左缘对齐（18pt 缩进）。
 - 加载展示：`正在读取来源技能...` + 「取消拉取」按钮（`cancelSkillSourceFetch`；取消失败不阻塞，请求自行结束并按实际回写；取消后错误或已取消语义见后端，失败/取消留区块 error/empty 可重试）；已加载空技能显示「这个来源里没有发现技能。」；搜索无命中显示「没有匹配的技能。」。
 - 加载完成后默认勾选（`initialCheckedForSource`）：只对 `matched` 技能；已装链接若 `sourceRelatives` 含当前 sourceId 则按相对路径集合判断，否则回退技能名匹配；已装且仍匹配 = 勾选；已装但被 patterns 排除（落 excluded，不在 matched 列表→未匹配组）默认不勾选；未装且匹配默认不勾选；`sourceMissing` 不在技能列表里，单列「待清理 N 项」。
 - 区块内容：

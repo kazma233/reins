@@ -41,13 +41,45 @@ func TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave(t *testing.T) {
 		t.Fatal("model-a summary chips missing")
 	}
 
+	modelAKey := strings.TrimPrefix(app.Find("role:button model-a").Props.TestID, "provider-model-row-toggle-")
 	modelBToggle := app.Find("role:button model-b")
 	modelBKey := strings.TrimPrefix(modelBToggle.Props.TestID, "provider-model-row-toggle-")
+	for _, key := range []string{modelAKey, modelBKey} {
+		if !app.Exists("id:provider-model-modelsdev-" + key) {
+			t.Fatalf("collapsed model row %s must expose 自动补全 at its trailing edge", key)
+		}
+		if !app.Exists("id:provider-model-remove-" + key) {
+			t.Fatalf("collapsed model row %s must expose 移除 at its trailing edge", key)
+		}
+		if !app.Exists("id:provider-model-row-" + key + " >> text:自动补全") {
+			t.Fatalf("model row %s must rename the models.dev action to 自动补全", key)
+		}
+		if app.Exists("id:provider-model-row-" + key + " >> text:从 models.dev 补全") {
+			t.Fatalf("model row %s must not keep the old models.dev label", key)
+		}
+	}
+	if app.Find("id:provider-open-fetch").Style.Background != app.Find("id:providers-add").Style.Background {
+		t.Fatal("从提供商拉取 must use the same primary color as 新增提供商")
+	}
 	app.Press("role:button model-b")
 	reasoningSelectID := "provider-model-reasoning-" + modelBKey
 	imagesSelectID := "provider-model-images-" + modelBKey
 	levelsID := "provider-model-levels-" + modelBKey + "-popover"
 	app.WaitFor("id:"+reasoningSelectID, time.Second)
+	// 自动补全与移除留在 item 行最右侧，不进入展开编辑区。
+	modelsDevFrame := app.Find("id:provider-model-modelsdev-" + modelBKey).WindowFrame()
+	removeFrame := app.Find("id:provider-model-remove-" + modelBKey).WindowFrame()
+	editorFrame := app.Find("id:provider-model-editor-" + modelBKey).WindowFrame()
+	rowFrame := app.Find("id:provider-model-row-" + modelBKey).WindowFrame()
+	if modelsDevFrame.Origin.Y >= editorFrame.Origin.Y || removeFrame.Origin.Y >= editorFrame.Origin.Y {
+		t.Fatalf("row actions must stay above the expanded editor: modelsdev=%+v remove=%+v editor=%+v", modelsDevFrame, removeFrame, editorFrame)
+	}
+	if removeFrame.Origin.X < modelsDevFrame.Origin.X+modelsDevFrame.Size.Width {
+		t.Fatalf("移除 must sit after 自动补全 at the row's trailing edge: modelsdev=%+v remove=%+v", modelsDevFrame, removeFrame)
+	}
+	if removeFrame.Origin.X+removeFrame.Size.Width < rowFrame.Origin.X+rowFrame.Size.Width-12 {
+		t.Fatalf("row actions must align to the right edge: remove=%+v row=%+v", removeFrame, rowFrame)
+	}
 	// 展开的编辑器从模型 ID 标题文字左缘开始，而不是贴齐行/箭头左缘。
 	titleFrame := app.Find("id:provider-model-row-toggle-" + modelBKey + " >> text:model-b").WindowFrame()
 	inputFrame := app.Find("id:provider-model-id-" + modelBKey).WindowFrame()
@@ -97,23 +129,18 @@ func TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave(t *testing.T) {
 		t.Fatal("不支持图像 should disappear")
 	}
 
-	// 数字输入：非法文本保留原文并就地报错，修正前不能保存。
+	// 数字输入：使用数字输入框；非数字输入不保留、不产生错误态。
 	app.Type("id:provider-model-context-"+modelBKey, "abc")
-	if got := app.Find("id:provider-model-context-" + modelBKey).Text; got != "abc" {
-		t.Fatalf("invalid context input = %q, want abc", got)
-	}
-	app.WaitFor("id:provider-model-context-"+modelBKey+"-error", time.Second)
-	app.Find("text:请输入有效的整数。")
-	app.Press("id:provider-edit-confirm")
 	app.Settle()
-	if !app.Exists("id:provider-edit-dialog") {
-		t.Fatal("invalid numeric input must keep edit dialog open")
+	if got := app.Find("id:provider-model-context-" + modelBKey + " >> role:spinbutton").Text; got != "" {
+		t.Fatalf("non-numeric context input must be rejected, got %q", got)
 	}
-	app.Clear("id:provider-model-context-" + modelBKey)
-	app.WaitForGone("id:provider-model-context-"+modelBKey+"-error", time.Second)
+	if app.Exists("id:provider-model-context-" + modelBKey + "-error") {
+		t.Fatal("numeric input should not render text validation errors")
+	}
 	// 数字输入：上下文 128000，最大输出留空收敛 null。
 	app.Type("id:provider-model-context-"+modelBKey, "128000")
-	if got := app.Find("id:provider-model-context-" + modelBKey).Text; got != "128000" {
+	if got := app.Find("id:provider-model-context-" + modelBKey + " >> role:spinbutton").Text; got != "128000" {
 		t.Fatalf("context input = %q", got)
 	}
 

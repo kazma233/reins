@@ -249,9 +249,12 @@ func TestSESS06SessionCardMeta(t *testing.T) {
 		t.Fatal("card model badge should omit provider")
 	}
 
-	// Selected card has a distinct active style and stays selected across back.
+	// Selected list row has a distinct active style and stays selected across back.
 	alpha := app.Find("id:session-card-codex:full")
 	other := app.Find("id:session-card-codex:zero")
+	if alpha.Style.BorderWidth != 0 || alpha.Style.CornerRadius != 0 || alpha.Style.Borders.Bottom != 1 {
+		t.Fatalf("session row must be a flat list row with a hairline bottom border: style=%+v", alpha.Style)
+	}
 	if alpha.Props.Description != "" {
 		t.Fatalf("session card should not expose a tooltip description: %q", alpha.Props.Description)
 	}
