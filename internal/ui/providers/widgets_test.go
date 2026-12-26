@@ -1,7 +1,7 @@
 package providers
 
 import (
-	"math"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,30 +12,32 @@ import (
 	domain "reins/internal/providers"
 )
 
-func TestPROV17DiffPreviewPairingScrollAndSecrets(t *testing.T) {
+func TestPROV17DiffPreviewNSGoViewAndRawContent(t *testing.T) {
+	var oldBuilder strings.Builder
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&oldBuilder, "line %02d\n", i)
+	}
+	oldText := oldBuilder.String()
+	newText := strings.Replace(oldText, "line 02\n", "line 02 changed\n", 1)
+	newText = strings.Replace(newText, "line 36\n", "line 36 changed\n", 1)
+
 	previews := []domain.ProviderApplyPreview{
 		{
 			App: "codex",
 			Files: []domain.ProviderFilePreview{
-				{Path: "settings.json", Exists: true, Diff: []domain.DiffLine{
-					{Kind: domain.DiffContext, Text: "ctx"},
-					{Kind: domain.DiffAdd, Text: "new-a"},
-					{Kind: domain.DiffRemove, Text: "old-a"},
-					{Kind: domain.DiffAdd, Text: "new-b"},
-					{Kind: domain.DiffRemove, Text: "old-b"},
-					{Kind: domain.DiffRemove, Text: "old-c"},
-					{Kind: domain.DiffContext, Text: "end"},
-				}},
-				{Path: "models.json", Exists: false, Diff: []domain.DiffLine{{Kind: domain.DiffAdd, Text: "line"}}},
+				{Path: "config.txt", Exists: true, OldContent: oldText, NewContent: newText},
+				{Path: "models.json", Exists: false, OldContent: "", NewContent: "{\"models\":[]}\n"},
 			},
 		},
 		{
 			App: "claude",
 			Files: []domain.ProviderFilePreview{
-				{Path: "settings.json", Exists: true, Diff: []domain.DiffLine{
-					{Kind: domain.DiffRemove, Text: `"debug": true`},
-					{Kind: domain.DiffAdd, Text: `"token": "******"`},
-				}},
+				{
+					Path:       "settings.json",
+					Exists:     true,
+					OldContent: "{\n  \"debug\": true,\n}\n",
+					NewContent: "{\n  \"token\": \"sk-live-raw-key\",\n}\n",
+				},
 			},
 		},
 	}
@@ -44,66 +46,69 @@ func TestPROV17DiffPreviewPairingScrollAndSecrets(t *testing.T) {
 			diffPreview{Previews: previews},
 		}}
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(defaultTestEnv()))
+	app.Settle()
 
 	app.Find("id:diff-preview-app-codex")
 	app.Find("id:diff-preview-app-claude")
 	if !app.Exists("text:Codex") || !app.Exists("text:Claude Code") {
 		t.Fatal("app group labels missing")
 	}
-	if !app.Exists("id:diff-file-0-0 >> text:settings.json") || !app.Exists("id:diff-file-0-1 >> text:models.json") {
+	if !app.Exists("id:diff-file-0-0 >> text:config.txt") || !app.Exists("id:diff-file-0-1 >> text:models.json") {
 		t.Fatal("file path headers missing")
-	}
-	if !app.Exists("id:diff-file-0-0 >> text:当前") || !app.Exists("id:diff-file-0-0 >> text:应用后") {
-		t.Fatal("side headers missing")
-	}
-	if app.Exists("text:当前文件读取失败") {
-		t.Fatal("non-existent target file must not be shown as current-file read failure")
 	}
 	if app.Find("id:diff-file-toggle-0-0") == nil {
 		t.Fatal("file toggle missing")
 	}
-	if !app.Exists(`id:diff-cell-right-0-1-0 >> text:"+ line"`) {
-		t.Fatal("new file preview must render added content in right column")
+
+	// NSGo diff 默认 split 双栏 + 行号/gutter；FitContent 不渲染内部纵向滚动。
+	app.Find("id:diff-view-0-0")
+	if got := len(app.Query("id:diff-view-0-0 >> id:diff-rows")); got != 2 {
+		t.Fatalf("split diff rows = %d, want 2", got)
 	}
-	// 展开的 diff 表格从文件名标题文字左缘开始。
-	fileTitleFrame := app.Find("id:diff-file-0-0 >> text:settings.json").WindowFrame()
-	cellFrame := app.Find("id:diff-cell-left-0-0-0").WindowFrame()
-	if math.Abs(float64(cellFrame.Origin.X-fileTitleFrame.Origin.X)) > 0.5 {
-		t.Fatalf("diff table x=%v does not align with file title x=%v", cellFrame.Origin.X, fileTitleFrame.Origin.X)
+	if app.Exists("id:diff-view-0-0 >> id:diff-scroll") {
+		t.Fatal("FitContent view must not render its own vertical scroll")
 	}
-	// context 左右同文本；add/remove 配对到同偏移，多出 remove 只留左栏。
-	if got := len(app.Query(`text:"ctx"`)); got != 2 {
-		t.Fatalf("ctx occurrences = %d", got)
+	app.Find("id:diff-view-0-0 >> text:/line 02 changed/")
+	if len(app.Query("id:diff-view-0-0 >> text:/line 02/")) == 0 {
+		t.Fatal("deleted line context missing")
 	}
-	if got := len(app.Query(`text:"end"`)); got != 2 {
-		t.Fatalf("end occurrences = %d", got)
+	if app.Exists("id:diff-view-0-0 >> text:/line 17/") {
+		t.Fatal("unchanged gap should be collapsed by default")
 	}
-	app.Find(`id:diff-cell-left-0-0-1 >> text:"- old-a"`)
-	app.Find(`id:diff-cell-right-0-0-1 >> text:"+ new-a"`)
-	app.Find(`id:diff-cell-left-0-0-2 >> text:"- old-b"`)
-	app.Find(`id:diff-cell-right-0-0-2 >> text:"+ new-b"`)
-	app.Find(`id:diff-cell-left-0-0-3 >> text:"- old-c"`)
-	if app.Exists(`id:diff-cell-right-0-0-3 >> text:"- old-c"`) {
-		t.Fatal("extra remove must not show on right")
+	// 目标文件不存在：旧原文为空，展示新增内容，不显示读取失败。
+	app.Find("id:diff-view-0-1")
+	if app.Exists("text:当前文件读取失败") {
+		t.Fatal("non-existent target file must not be shown as current-file read failure")
 	}
-	if !app.Exists(`text:"+ new-a"`) || !app.Exists(`text:"- old-a"`) {
-		t.Fatal("add/remove markers missing")
+	if !strings.Contains(strings.Join(app.Texts(), "\n"), "models") {
+		t.Fatalf("new file raw content missing: %v", app.Texts())
 	}
-	// 文件折叠默认展开，点击 header 折叠后再展开。
+
+	// 预览不做密钥脱敏：原文 Key 直接出现，不出现 ****** 占位。
+	app.Find("id:diff-view-1-0")
+	texts := strings.Join(app.Texts(), "\n")
+	if !strings.Contains(texts, "sk-live-raw-key") {
+		t.Fatalf("raw key missing from preview: %s", texts)
+	}
+	if strings.Contains(texts, "******") {
+		t.Fatal("secret placeholder must not appear")
+	}
+
+	// NSGo 默认折叠分隔条（英文默认文案原样接受），展开后隐藏行出现。
+	if len(app.Query("id:diff-view-0-0 >> role:button Expand all")) == 0 {
+		t.Fatalf("NSGo default collapsed separator missing\n%s", app.Dump())
+	}
+	app.Press("id:diff-view-0-0 >> role:button Expand all >> nth=0")
+	app.Settle()
+	if len(app.Query("id:diff-view-0-0 >> text:/line 17/")) == 0 {
+		t.Fatal("expanded unchanged line missing")
+	}
+
+	// 文件行可折叠/展开：折叠卸载 diff 视图，再展开恢复。
 	app.Press("id:diff-file-toggle-0-0")
-	app.WaitForGone(`text:"ctx"`, time.Second)
-	app.WaitForGone("id:diff-cell-left-0-0-1", time.Second)
+	app.WaitForGone("id:diff-view-0-0", time.Second)
 	app.Press("id:diff-file-toggle-0-0")
-	app.WaitUntil(time.Second, func() bool { return len(app.Query(`text:"ctx"`)) == 2 })
-	// 当前/应用后 cell 带完整文本 tooltip：hover 或无障碍描述；这里断言 cell 内文本存在即可。
-	// 脱敏占位由后端预览提供，前端原样展示且不渲染其他明文 Key。
-	app.Find("id:diff-cell-right-1-0-0")
-	if !strings.Contains(strings.Join(app.Texts(), "\n"), `+ "token": "******"`) {
-		t.Fatalf("masked token text missing: %v", app.Texts())
-	}
-	if strings.Contains(strings.Join(app.Texts(), "\n"), "raw-secret") {
-		t.Fatal("secret should never appear")
-	}
+	app.WaitFor("id:diff-view-0-0", time.Second)
 }
 
 func TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading(t *testing.T) {

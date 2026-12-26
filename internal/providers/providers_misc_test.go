@@ -180,7 +180,32 @@ func TestDeleteProviderBlockedByClaudeReferenceThenSucceeds(t *testing.T) {
 	}
 }
 
-func TestPreviewMasksKeyAndDoesNotWrite(t *testing.T) {
+func previewFileBySuffix(t *testing.T, preview *ProviderApplyPreview, suffix string) ProviderFilePreview {
+	t.Helper()
+	for _, file := range preview.Files {
+		if strings.HasSuffix(file.Path, suffix) {
+			return file
+		}
+	}
+	t.Fatalf("预览缺少文件后缀 %s：%+v", suffix, preview.Files)
+	return ProviderFilePreview{}
+}
+
+// renderAllPreviews：把每个文件的旧/新原文拼成一段文本，供预览断言使用。
+func renderAllPreviews(t *testing.T, preview *ProviderApplyPreview) string {
+	t.Helper()
+	var builder strings.Builder
+	for _, file := range preview.Files {
+		builder.WriteString(file.OldContent)
+		builder.WriteString("\n")
+		builder.WriteString(file.NewContent)
+		builder.WriteString("\n")
+	}
+	return builder.String()
+}
+
+// 预览返回旧/新原文且不写盘；API Key 不做脱敏。
+func TestPreviewShowsRawContentAndDoesNotWrite(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
@@ -189,12 +214,15 @@ func TestPreviewMasksKeyAndDoesNotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	rendered := renderAllPreviews(t, preview)
-	if !strings.Contains(rendered, MaskedKey) {
-		t.Fatalf("预览应只出现掩码：\n%s", rendered)
+	config := previewFileBySuffix(t, preview, "config.toml")
+	if config.Exists || config.OldContent != "" {
+		t.Fatalf("目标文件尚不存在应为空旧内容：%+v", config)
 	}
-	if strings.Contains(rendered, "sk-test-secret") {
-		t.Fatal("预览不应泄露明文 Key")
+	if !strings.Contains(config.NewContent, `experimental_bearer_token = "sk-test-secret"`) {
+		t.Fatalf("预览新内容应直接含真实 Key：\n%s", config.NewContent)
+	}
+	if strings.Contains(config.NewContent, "******") {
+		t.Fatal("不应再出现脱敏占位")
 	}
 	mustNotExist(t, mustCodexConfigPath(t, home.env))
 
@@ -206,68 +234,24 @@ func TestPreviewMasksKeyAndDoesNotWrite(t *testing.T) {
 	}
 }
 
-// 先 apply 再 preview：旧文件带着上次写入的真实密钥，diff 的
-// Context/Remove 行也只允许出现掩码。
-func TestPreviewAfterApplyMasksSecretInOldFile(t *testing.T) {
+// 先 apply 再 preview：旧文件与新内容都返回真实原文，不脱敏。
+func TestPreviewAfterApplyShowsRawOldAndNewContent(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
 	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
-	raw := mustRead(t, mustCodexConfigPath(t, home.env))
-	if !strings.Contains(raw, "sk-test-secret") {
-		t.Fatalf("apply 应写入真实密钥：\n%s", raw)
-	}
-
 	preview, err := previewApplyInner(home.store, home.env,
 		plan("p1", agentsCodex, []string{"model-a"}, "model-a", nil))
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	rendered := renderAllPreviews(t, preview)
-	if strings.Contains(rendered, "sk-test-secret") {
-		t.Fatalf("旧文件里的密钥也应被掩码：\n%s", rendered)
+	config := previewFileBySuffix(t, preview, "config.toml")
+	if !config.Exists || !strings.Contains(config.OldContent, "sk-test-secret") ||
+		!strings.Contains(config.NewContent, "sk-test-secret") {
+		t.Fatalf("旧/新原文都应含真实 Key：\nold:\n%s\nnew:\n%s", config.OldContent, config.NewContent)
 	}
-	if !strings.Contains(rendered, MaskedKey) {
-		t.Fatalf("diff 应出现掩码：\n%s", rendered)
-	}
-}
-
-func renderAllPreviews(t *testing.T, preview *ProviderApplyPreview) string {
-	t.Helper()
-	var builder strings.Builder
-	for _, file := range preview.Files {
-		for _, line := range file.Diff {
-			builder.WriteString(line.Text)
-			builder.WriteString("\n")
-		}
-	}
-	return builder.String()
-}
-
-func TestDiffLinesMarksAddRemoveContext(t *testing.T) {
-	diff := DiffLines("a\nb\nc\n", "a\nx\nc\nd\n")
-	type mark struct {
-		kind DiffLineKind
-		text string
-	}
-	var marks []mark
-	for _, line := range diff {
-		marks = append(marks, mark{line.Kind, line.Text})
-	}
-	expected := []mark{
-		{DiffContext, "a"},
-		{DiffRemove, "b"},
-		{DiffAdd, "x"},
-		{DiffContext, "c"},
-		{DiffAdd, "d"},
-	}
-	if len(marks) != len(expected) {
-		t.Fatalf("diff：%+v", marks)
-	}
-	for i, item := range expected {
-		if marks[i] != item {
-			t.Fatalf("第 %d 行应为 %+v：%+v", i, item, marks[i])
-		}
+	if strings.Contains(config.OldContent, "******") || strings.Contains(config.NewContent, "******") {
+		t.Fatal("不应再出现脱敏占位")
 	}
 }
 

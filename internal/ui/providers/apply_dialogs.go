@@ -263,7 +263,7 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 			nodes = append(nodes, diffPreview{Previews: []domain.ProviderApplyPreview{*preview}, TestID: "provider-apply-diff"})
 		}
 		return shared.SectionCard(shared.SectionCardProps{
-			Title:    "变更预览（密钥已脱敏）",
+			Title:    "变更预览",
 			Children: nodes,
 			TestID:   "provider-apply-preview",
 			Flat:     true,
@@ -428,7 +428,7 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 			nodes = append(nodes, diffPreview{Previews: list, TestID: "provider-sync-diff"})
 		}
 		return shared.SectionCard(shared.SectionCardProps{
-			Title:    "变更预览（密钥已脱敏）",
+			Title:    "变更预览",
 			Children: nodes,
 			TestID:   "provider-sync-preview",
 			Flat:     true,

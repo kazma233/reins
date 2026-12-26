@@ -1096,56 +1096,8 @@ func toolDefaultReasoningInput(appState domain.ProviderAppState, value string) *
 }
 
 // ---------------------------------------------------------------------------
-// Diff 配对与拉取请求描述
+// 拉取请求描述
 // ---------------------------------------------------------------------------
-
-type diffCell struct {
-	Present bool
-	Kind    domain.DiffLineKind
-	Text    string
-}
-
-type sideBySideRow struct {
-	Left  diffCell
-	Right diffCell
-}
-
-func sideBySideRows(lines []domain.DiffLine) []sideBySideRow {
-	rows := make([]sideBySideRow, 0, len(lines))
-	index := 0
-	for index < len(lines) {
-		line := lines[index]
-		if line.Kind == domain.DiffContext {
-			cell := diffCell{Present: true, Kind: domain.DiffContext, Text: line.Text}
-			rows = append(rows, sideBySideRow{Left: cell, Right: cell})
-			index++
-			continue
-		}
-		removed := make([]string, 0)
-		added := make([]string, 0)
-		for index < len(lines) && lines[index].Kind != domain.DiffContext {
-			switch lines[index].Kind {
-			case domain.DiffRemove:
-				removed = append(removed, lines[index].Text)
-			case domain.DiffAdd:
-				added = append(added, lines[index].Text)
-			}
-			index++
-		}
-		count := max(len(removed), len(added))
-		for offset := 0; offset < count; offset++ {
-			row := sideBySideRow{}
-			if offset < len(removed) {
-				row.Left = diffCell{Present: true, Kind: domain.DiffRemove, Text: removed[offset]}
-			}
-			if offset < len(added) {
-				row.Right = diffCell{Present: true, Kind: domain.DiffAdd, Text: added[offset]}
-			}
-			rows = append(rows, row)
-		}
-	}
-	return rows
-}
 
 func describeAttempt(attempt domain.FetchModelsAttempt) string {
 	if attempt.Status == 0 {

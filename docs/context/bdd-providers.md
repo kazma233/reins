@@ -40,7 +40,7 @@
 **When** 输入 ID `GLM_OAI` 或带空格/非法字符。  
 **Then** 输入归一化为小写、`_`→`-` 去非法字符（不自动删 `reins-`）；编辑态 ID 输入禁用；名称/协议/Base URL 字段错误按字段显示并随输入清除，协议下拉顺序固定默认 Chat Completions；Base URL 仅前端非空，非法 scheme 错误以后端 form 错误显示。  
 **When** 清空已存 Key 保存。  
-**Then** 提交 payload apiKey 为空串（后端删除已存 Key）；模型/提供商保存成功后 Key 状态刷新为未设；日志/错误/预览/diff 任何位置不得出现明文（界面测试断言渲染文本/错误中无原始 Key 值）。
+**Then** 提交 payload apiKey 为空串（后端删除已存 Key）；模型/提供商保存成功后 Key 状态刷新为未设；编辑表单 `SecretInput` 默认遮蔽输入并可切换显示；输出侧（预览/错误摘要）不做密钥脱敏，按原文展示（见 PROV-06/PROV-17）。
 
 ## PROV-05 模型目录编辑、三态与折叠摘要
 
@@ -61,7 +61,7 @@
 **When** 拉取返回空列表。  
 **Then** 显示「提供商返回了空的模型列表。」+ 重试；确认按钮不可用。  
 **When** 拉取返回 `error` 且 attempts 有多次（含 status=0 传输失败、HTTP 404/401 等）。  
-**Then** 显示 AppLoadError 错误文案并保留 `实际请求（N 次）` 列表：每项 GET URL + `HTTP <status> <statusText> · <detail>` 或 `detail || 未收到响应`；重试按钮重新拉取并清空旧 attempts；失败列表在弹窗滚动区滚动；错误/摘要中不出现明文 API Key（后端已脱敏，前端原样显示）。  
+**Then** 显示 AppLoadError 错误文案并保留 `实际请求（N 次）` 列表：每项 GET URL + `HTTP <status> <statusText> · <detail>` 或 `detail || 未收到响应`；重试按钮重新拉取并清空旧 attempts；失败列表在弹窗滚动区滚动；attempts detail 与响应体摘要按原文展示（不做 API Key 脱敏），前端原样显示。  
 **When** 表单 Key 或 URL 为空，后端 reject error。  
 **Then** 仅 AppLoadError（无 attempts），弹窗不崩、可修正后重试。
 
@@ -163,12 +163,13 @@
 **Then** 保存成功并刷新卡片，warnings 以黄色常驻在默认设置区；下一条默认设置动作或关闭/重开抽屉时清空；错误与警告互斥（新动作先清两者）。  
 **And** 默认思考等级控件只在 supportedReasoningLevels 非空时显示（ZCode 不显示）；选项含「不设置（应用不改档位）」空值与 supported 顺序各档（label 中文（wire）或带「写入 X」映射）；value 当前默认 raw level 或空；disabled=runningAction 或没有当前默认条目（providerId 且 defaultModelId 的条目）；切换写进当前默认条目（保持其 providerId/modelIds/defaultModelId），档位空→null；无当前默认条目时不发请求（控件 disabled/输入 null）。
 
-## PROV-17 Diff 预览配对、滚动与脱敏
+## PROV-17 Diff 预览（NSGo diff 组件与原文展示）
 
-**Given** 后端 previews 含多个 app、多文件、diff 行序列含 context/连续 remove/add（含 add 先于 remove/多出 remove 或 add 的情况）、旧文件含明文 Key / 新内容脱敏。  
-**When** 打开单工具应用或同步/批量应用预览（或直接对 ProviderDiffPreview 组件 fixture 测试）。  
-**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 吸顶；展开表格从文件名标题文字左缘开始缩进（不贴文件行/chevron 左缘）；左右两栏标题「当前」「应用后」；context 行左右同文本；连续非 context 段按出现顺序将 removed 与 added 分别配对到行 offset，多出侧留空；add/remove 有 `+ `/`- `/语义 tint；cell 不折行、完整文本在 tooltip/title；两栏各自独立横向滚动且不产生内部纵向滚动，高度交给 DialogShell 唯一滚动区；无行号；能力警告不进入 diff 组件，由应用/同步弹窗渲染在「变更预览」区块上方（黄色列表）；标题含「（密钥已脱敏）」，页面任何位置不出现明文 Key（预览由后端脱敏，前端不二次拼接）；旧文件读取错误使预览失败显示错误并允许重试，不展示伪造全量新增。  
-**And** 同一平台 Key 在「当前」旧文件与「应用后」新内容中按同一规则脱敏：两侧不出现明文，且因占位符引用/转义差异产生的伪增删不出现（如 DSH `.credentials.yaml` 无实际变化时两栏同值掩码行是 context）；
+**Given** 后端 previews 含多个 app、多文件，`file = {path, exists, oldContent, newContent}` 原文（旧/新内容可含明文 API Key）；旧文件可能不存在；后端已就绪原文且未预计算 diff 行。  
+**When** 打开单工具应用或同步/批量应用预览（或直接对 `diffPreview` 组件 fixture 测试）。  
+**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 使用 `ui.ListRow` 并 sticky；展开区使用 NSGo `ui/diff` View（`FitContent: true`），完整保留其默认行为：split 双栏、行号/gutter、增删行 tint、行内词级高亮、按后缀语法高亮、默认 `ContextLines` 折叠未变行为可展开分隔条（允许 NSGo 默认英文文案如 `Expand all` / `N unchanged lines`）、竖条 indicators、每侧独立横向滚动；不渲染内部纵向 `diff-scroll`，纵向滚动由弹窗唯一滚动区承担；不再有自绘「当前/应用后」栏标题、`sideBySideRows` 配对、`+ `/`- ` 前缀或 `diff-cell-*` TestID。  
+**And** 预览直接展示真实内容：明文 API Key 原样出现在 old/new diff 文本中，不出现 `******`，弹窗标题为「变更预览」；目标文件不存在（`exists=false`、`oldContent=""`）时展示新增行，不显示读取失败；旧文件读取失败使预览失败显示错误并允许重试。  
+**And** 能力警告不进入 diff 组件，由应用/同步弹窗渲染在「变更预览」区块上方（黄色列表）；模板复用 DSH `.credentials.yaml` 无实际变化时旧/新原文相同，diff 无增减行。
 
 ## PROV-18 模型选择列表共享组件
 
@@ -206,7 +207,7 @@
 - `TestPROV14ToolConfigDrawerSearchFilterFocus`
 - `TestPROV15ToolConfigEntriesActionsAndRemovals`
 - `TestPROV16ToolDefaultModelAndReasoning`
-- `TestPROV17DiffPreviewPairingScrollAndSecrets`
+- `TestPROV17DiffPreviewNSGoViewAndRawContent`
 - `TestPROV18ModelSelectionList`
 - `TestPROV19ProvidersActionAndStateControllers`
 - `TestPROV20ProvidersModelRulesTableTests`

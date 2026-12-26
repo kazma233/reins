@@ -26,10 +26,6 @@ import (
 // Reins 条目。
 const ReinsPrefix = "reins-"
 
-// MaskedKey：预览时密钥的脱敏占位符；任何路径（日志、错误、diff）都只允许
-// 出现它。
-const MaskedKey = "******"
-
 func RegistrationKey(providerID string) string {
 	return ReinsPrefix + providerID
 }
@@ -439,70 +435,6 @@ func serializeTOML(value map[string]any) (string, error) {
 		return "", errors.New("TOML 序列化失败")
 	}
 	return builder.String(), nil
-}
-
-// ---------------------------------------------------------------------------
-// 行级 diff（LCS）
-// ---------------------------------------------------------------------------
-
-func DiffLines(oldContent string, newContent string) []DiffLine {
-	oldLines := splitLines(oldContent)
-	newLines := splitLines(newContent)
-
-	// LCS 动态规划表；工具配置文件都很小，O(n*m) 可接受。
-	table := make([][]int, len(oldLines)+1)
-	for i := range table {
-		table[i] = make([]int, len(newLines)+1)
-	}
-	for i := len(oldLines) - 1; i >= 0; i-- {
-		for j := len(newLines) - 1; j >= 0; j-- {
-			if oldLines[i] == newLines[j] {
-				table[i][j] = table[i+1][j+1] + 1
-			} else if table[i+1][j] >= table[i][j+1] {
-				table[i][j] = table[i+1][j]
-			} else {
-				table[i][j] = table[i][j+1]
-			}
-		}
-	}
-
-	diff := make([]DiffLine, 0, len(oldLines)+len(newLines))
-	i, j := 0, 0
-	for i < len(oldLines) && j < len(newLines) {
-		switch {
-		case oldLines[i] == newLines[j]:
-			diff = append(diff, DiffLine{Kind: DiffContext, Text: oldLines[i]})
-			i++
-			j++
-		case table[i+1][j] >= table[i][j+1]:
-			diff = append(diff, DiffLine{Kind: DiffRemove, Text: oldLines[i]})
-			i++
-		default:
-			diff = append(diff, DiffLine{Kind: DiffAdd, Text: newLines[j]})
-			j++
-		}
-	}
-	for ; i < len(oldLines); i++ {
-		diff = append(diff, DiffLine{Kind: DiffRemove, Text: oldLines[i]})
-	}
-	for ; j < len(newLines); j++ {
-		diff = append(diff, DiffLine{Kind: DiffAdd, Text: newLines[j]})
-	}
-	return diff
-}
-
-// splitLines 对齐 Rust str::lines()：按 \n 切分、丢弃结尾空段、容忍 \r\n
-// （行内容不含 \r）。
-func splitLines(content string) []string {
-	content = strings.TrimSuffix(content, "\n")
-	if content == "" {
-		return nil
-	}
-	lines := strings.Split(content, "\n")
-	for i, line := range lines {
-		lines[i] = strings.TrimSuffix(line, "\r")
-	}
-	return lines
 }
 
 // ---------------------------------------------------------------------------

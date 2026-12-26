@@ -317,17 +317,6 @@ func mustWriteJSON(t *testing.T, path string, value map[string]any) {
 	mustWrite(t, path, content)
 }
 
-// renderDiff：把 diff 行按行拼回文本（新增预览即全部内容）。
-func renderDiff(t *testing.T, lines []DiffLine) string {
-	t.Helper()
-	var builder strings.Builder
-	for _, line := range lines {
-		builder.WriteString(line.Text)
-		builder.WriteString("\n")
-	}
-	return builder.String()
-}
-
 // reflectDeepEqual：结构体深比较；指针字段按指向值比较（两份独立构建的
 // 状态各自分配指针，格式化比较会因地址不同误判）。
 func reflectDeepEqual(a any, b any) bool {

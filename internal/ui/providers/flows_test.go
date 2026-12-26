@@ -633,7 +633,7 @@ func TestPROV06FetchModelsSuccessDuplicatesAndAttempts(t *testing.T) {
 			msg := "模型列表请求失败：HTTP 401 Unauthorized"
 			return &domain.FetchedModelsResult{
 				Attempts: []domain.FetchModelsAttempt{
-					{URL: baseURL + "/models", Status: 401, StatusText: "Unauthorized", Detail: "******"},
+					{URL: baseURL + "/models", Status: 401, StatusText: "Unauthorized", Detail: "invalid key sk-form-key"},
 					{URL: baseURL + "/v1/models", Status: 0, Detail: ""},
 				},
 				Error: &msg,
@@ -713,7 +713,7 @@ func TestPROV06FetchModelsSuccessDuplicatesAndAttempts(t *testing.T) {
 	app.WaitFor("id:provider-fetch-error", time.Second)
 	app.Find("text:实际请求（2 次）")
 	app.Find("text:GET https://current.test/v1/models")
-	app.Find("text:HTTP 401 Unauthorized · ******")
+	app.Find("text:HTTP 401 Unauthorized · invalid key sk-form-key")
 	app.Find("text:未收到响应")
 	if !app.Find("id:provider-fetch-confirm").Props.Disabled {
 		t.Fatal("confirm must be disabled on error")

@@ -96,10 +96,9 @@ func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *Fetche
 		}
 		status := response.StatusCode
 		statusText := http.StatusText(status)
-		// 错误响应体可能回显请求内容（含 Key）：只取开头并脱敏后展示，
-		// 日志仍只记状态码，不落响应体。
+		// 错误响应体只取开头用于展示；日志只记状态码，不落响应体。
 		if status < 200 || status >= 300 {
-			detail := describeBodyHead(readBodyHead(response), apiKey)
+			detail := describeBodyHead(readBodyHead(response))
 			_ = response.Body.Close()
 			hasNext := index+1 < len(candidates)
 			logger.Info(fmt.Sprintf("fetch_models candidate failed url=%s status=%d try_next=%t", item.url, status, hasNext))
@@ -122,7 +121,7 @@ func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *Fetche
 			})
 			return fail(fmt.Sprintf("读取模型列表响应失败：%s", item.url))
 		}
-		detail := describeBodyHead(raw, apiKey)
+		detail := describeBodyHead(raw)
 		body, decodeErr := support.DecodeJSONStrict(string(raw))
 		if decodeErr != nil {
 			attempts = append(attempts, FetchModelsAttempt{
@@ -143,10 +142,6 @@ func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *Fetche
 		// 不存在，继续尝试下一跳；其余解析错误直接返回。
 		hasNext := index+1 < len(candidates)
 		logger.Info(fmt.Sprintf("fetch_models candidate not a model list url=%s try_next=%t", item.url, hasNext))
-		if payloadErr.missingData {
-			// 上游错误文本可能回显请求头里的 Key，展示前统一脱敏。
-			payloadErr.detail = maskSecret(payloadErr.detail, apiKey)
-		}
 		attemptDetail := payloadErr.detail
 		if attemptDetail == "" {
 			attemptDetail = "无法识别为模型列表"
@@ -163,8 +158,8 @@ func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *Fetche
 	return fail("拉取模型列表失败。")
 }
 
-// readBodyHead：非 2xx 响应体只取开头用于就地展示。响应体可能很大，也可能
-// 回显请求头；读取结果只进展示摘要，绝不落日志。
+// readBodyHead：非 2xx 响应体只取开头用于就地展示。响应体可能很大；读取
+// 结果只进展示摘要，绝不落日志。
 func readBodyHead(response *http.Response) []byte {
 	const limit = 4096
 	raw, _ := io.ReadAll(io.LimitReader(response.Body, limit))
@@ -307,12 +302,10 @@ func describeUpstreamError(object map[string]any) string {
 }
 
 // describeBodyHead：响应体的展示形态：单行化并截断到 1000 字符，足够看清
-// 网关返回了什么，又不会把整页内容塞进错误串。secret 是本次请求的 API Key：
-// 上游可能把请求头回显进响应体，展示前必须替换成掩码。
-func describeBodyHead(raw []byte, secret string) string {
+// 网关返回了什么，又不会把整页内容塞进错误串。直接展示原文（不做脱敏）。
+func describeBodyHead(raw []byte) string {
 	const maxChars = 1000
-	text := maskSecret(string(raw), secret)
-	flattened := strings.Join(strings.Fields(text), " ")
+	flattened := strings.Join(strings.Fields(string(raw)), " ")
 	if flattened == "" {
 		return "（响应体为空）"
 	}
@@ -321,15 +314,6 @@ func describeBodyHead(raw []byte, secret string) string {
 		return string(runes[:maxChars]) + "…"
 	}
 	return flattened
-}
-
-// maskSecret：展示摘要里把明文 Key 替换成掩码；空 secret 不替换，避免
-// strings.ReplaceAll 的空分隔符插入语义。
-func maskSecret(text string, secret string) string {
-	if secret == "" || !strings.Contains(text, secret) {
-		return text
-	}
-	return strings.ReplaceAll(text, secret, "******")
 }
 
 // ---------------------------------------------------------------------------
@@ -423,7 +407,7 @@ func fetchModelsdev(client *http.Client, url string) (any, error) {
 	}
 	value, err := support.DecodeJSONStrict(string(raw))
 	if err != nil {
-		return nil, fmt.Errorf("models.dev 返回的不是 JSON：%s", describeBodyHead(raw, ""))
+		return nil, fmt.Errorf("models.dev 返回的不是 JSON：%s", describeBodyHead(raw))
 	}
 	return value, nil
 }

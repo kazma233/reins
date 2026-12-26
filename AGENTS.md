@@ -42,7 +42,7 @@ task install    # 安装到当前用户（macOS ~/Applications/Reins.app）
 
 ## 凭据与存储边界
 
-- `providers.yaml` 的 API Key 为明文，文件即凭据边界；明文只允许出现在该文件、写入时的内存与目标工具配置文件，日志、错误与预览一律脱敏（`******`）。
+- `providers.yaml` 的 API Key 为明文，文件即凭据边界（2026-12-26 起预览与拉取模型错误摘要不再做 `******` 脱敏，直接展示真实内容；编辑表单 `SecretInput` 仍默认遮蔽输入）。日志仍不记录请求头/响应体或 Key；预览与错误摘要属于本地可信展示面，见 [decision](docs/decisions/2026-12-26-remove-provider-key-masking.md)。
 - Reins 写入各工具配置一律用 `reins-` 前缀条目，与用户手工配置隔离。
 - 写入用户磁盘的名称是产品契约，改名即换存储位置：应用数据目录 `reins`（`config.yaml`、`providers.yaml`、git cache 所在，由 `support.ConfigDirInApp` 推导，**不得改用 NSGo 的 `cx.ConfigDir()`/`cx.DataDir()`**）、`~/.reins/session-summary-cache_v5.db`、`~/.reins/session-rows-cache_v1.db`、`~/.reins/usage-day-cache_v3.db`、git 刷新标记 `reins-last-fetch`（[完整清单](docs/context/2026-09-09-storage-and-dev-constraints.md)）。
 - `SessionSummary` 字段变更必须 bump 摘要缓存文件名（缓存键只看 mtime），否则旧缓存会继续反出旧字段。

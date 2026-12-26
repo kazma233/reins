@@ -5,6 +5,8 @@
 - 来源：用户要求把剩余 providers 前端项一起做完验收
 
 > 2026-12-09 后续：默认模型 / 默认思考等级的切换已移到工具配置卡片，见 [工具配置默认设置](2026-12-09-provider-tool-defaults.md)。
+>
+> 2026-12-26 后续：Diff 预览改用 NSGo `ui/diff` 组件（默认行号/gutter/折叠未变行/词级高亮）且后端改为只送旧/新原文，见 [变更预览改用 NSGo diff 组件](2026-12-26-provider-preview-nsgo-diff.md)。
 
 ## 背景
 

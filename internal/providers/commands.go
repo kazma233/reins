@@ -175,41 +175,38 @@ func deleteProviderInner(store *ProviderConfigStore, env *support.Environment, p
 	}, nil
 }
 
-// computeApply：生成应用产物，随产物一并带回平台的 StoredAPIKey——preview
-// 的旧/新内容脱敏与 apply 的写入共用同一次 Load，消除双读之间的配置漂移
-// 窗口。产物一律用真实密钥生成（仅内存）：preview 在算 diff 前再把旧、新
-// 内容按同一规则替换成掩码，避免把占位符塞进适配器后因 YAML/TOML 引用或
-// 转义差异把未变更行算成增删，也保证新内容保留的既有同值凭据同样脱敏。
-func computeApply(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) ([]FileOutput, []string, string, error) {
+// computeApply：生成应用产物。产物总是用真实密钥生成（仅内存）：预览直接
+// 展示旧/新原文（不做脱敏），实际写入复用同一份产物。
+func computeApply(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) ([]FileOutput, []string, error) {
 	providers, err := store.Load()
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
 	provider, exists := providers[input.ProviderID]
 	if !exists {
-		return nil, nil, "", fmt.Errorf("平台不存在：%s", input.ProviderID)
+		return nil, nil, fmt.Errorf("平台不存在：%s", input.ProviderID)
 	}
 	adapter := AdapterFor(input.App)
 	if adapter == nil {
-		return nil, nil, "", fmt.Errorf("未知的工具：%s", input.App)
+		return nil, nil, fmt.Errorf("未知的工具：%s", input.App)
 	}
 	if err := EnsureProtocolSupported(adapter, provider); err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
 	effective, warnings, err := ValidatePlan(adapter, provider, input)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
 
 	storedKey, hasKey := provider.StoredAPIKey()
 	if !hasKey {
-		return nil, nil, "", fmt.Errorf("请先设置平台 %s 的 API Key。", input.ProviderID)
+		return nil, nil, fmt.Errorf("请先设置平台 %s 的 API Key。", input.ProviderID)
 	}
 	files, err := adapter.Apply(env, provider, effective, storedKey)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
-	return files, warnings, storedKey, nil
+	return files, warnings, nil
 }
 
 // writeAndRenderPaths：落盘 adapter 生成的文件并渲染展示路径列表——apply /
@@ -226,22 +223,16 @@ func writeAndRenderPaths(files []FileOutput, restricted []string) ([]string, err
 	return written, nil
 }
 
-// PreviewApplyInner：diff 的 Context/Remove/Add 行只允许出现掩码：旧文件
-// 可能带着上次 apply 写入的真实密钥，新内容由适配器保留的既有同值凭据也
-// 可能是它；旧、新两侧都按当前密钥值全量替换成掩码后再算 diff。密钥轮换后
-// 的历史旧值无从得知，超出此处的能力边界。
+// PreviewApplyInner：返回旧/新原文供 UI 的 NSGo diff 组件计算 diff；不做密钥
+// 脱敏。旧文件读取失败仍让预览失败，而不是当空文件展示成全量新增。
 func previewApplyInner(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) (*ProviderApplyPreview, error) {
-	// secret 与产物来自同一份 providers.yaml 快照：二次 Load 会引入「生成时
-	// 与脱敏时密钥不同」的一致性窗口。
-	files, warnings, secret, err := computeApply(store, env, input)
+	files, warnings, err := computeApply(store, env, input)
 	if err != nil {
 		return nil, err
 	}
 	previews := make([]ProviderFilePreview, 0, len(files))
 	for _, file := range files {
 		exists := fileExists(file.Path)
-		// 读失败要让预览失败，而不是把不可读的旧文件当成空文件展示成
-		// 全量新增。
 		oldContent := ""
 		if exists {
 			raw, err := os.ReadFile(file.Path)
@@ -250,15 +241,11 @@ func previewApplyInner(store *ProviderConfigStore, env *support.Environment, inp
 			}
 			oldContent = string(raw)
 		}
-		newContent := file.Content
-		if secret != "" {
-			oldContent = strings.ReplaceAll(oldContent, secret, MaskedKey)
-			newContent = strings.ReplaceAll(newContent, secret, MaskedKey)
-		}
 		previews = append(previews, ProviderFilePreview{
-			Path:   support.DisplayPath(file.Path),
-			Exists: exists,
-			Diff:   DiffLines(oldContent, newContent),
+			Path:       support.DisplayPath(file.Path),
+			Exists:     exists,
+			OldContent: oldContent,
+			NewContent: file.Content,
 		})
 	}
 	return &ProviderApplyPreview{
@@ -272,7 +259,7 @@ func previewApplyInner(store *ProviderConfigStore, env *support.Environment, inp
 // 靠预览 + 幂等重试收敛，不做跨文件回滚。敏感文件（如 dsh 凭据）强制
 // owner-only 权限，按 adapter 的声明分发。
 func applyProviderInner(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) (ProviderMutationResult, error) {
-	files, warnings, _, err := computeApply(store, env, input)
+	files, warnings, err := computeApply(store, env, input)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}

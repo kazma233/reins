@@ -315,7 +315,7 @@ func TestDshApplyPreservesUnrelatedContentAndExternalProvider(t *testing.T) {
 	}
 }
 
-func TestDshPreviewMasksBothSidesWithoutSpuriousCredentialDiff(t *testing.T) {
+func TestDshPreviewShowsRawCredentialsWithoutSpuriousDiff(t *testing.T) {
 	home := newIsolated(t)
 	home.seedProviderWithModels(t, "p1", ProtocolOpenaiChatCompletions,
 		"https://p1.test/v1", []string{"model-a", "model-b"})
@@ -323,7 +323,7 @@ func TestDshPreviewMasksBothSidesWithoutSpuriousCredentialDiff(t *testing.T) {
 	credentials := dshCredentialsOf(t, home)
 	mustMkdirAll(t, filepath.Dir(credentials))
 	// dsh Models 页可写同值的外部 ref；预览新增 REINS_* 时，既有同值 ref
-	// 会在新内容里被保留，旧/新两侧都必须按同一口径脱敏。
+	// 会在新内容里被保留，旧/新原文都直接展示真实 Key。
 	mustWrite(t, credentials, "version: 1\nrefs:\n  FANGEEK_API_KEY: sk-test-secret\n")
 
 	preview, err := previewApplyInner(home.store, home.env,
@@ -331,36 +331,30 @@ func TestDshPreviewMasksBothSidesWithoutSpuriousCredentialDiff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	rendered := renderAllPreviews(t, preview)
-	if strings.Contains(rendered, "sk-test-secret") {
-		t.Fatalf("预览两侧都不应出现明文 Key：\n%s", rendered)
+	credentialsFile := previewFileBySuffix(t, preview, ".credentials.yaml")
+	if !strings.Contains(credentialsFile.OldContent, "FANGEEK_API_KEY: sk-test-secret") ||
+		!strings.Contains(credentialsFile.NewContent, "FANGEEK_API_KEY: sk-test-secret") ||
+		!strings.Contains(credentialsFile.NewContent, "REINS_P1: sk-test-secret") {
+		t.Fatalf("旧/新凭据内容应原文展示：\nold:\n%s\nnew:\n%s", credentialsFile.OldContent, credentialsFile.NewContent)
 	}
-	if !strings.Contains(rendered, "FANGEEK_API_KEY: "+MaskedKey) ||
-		!strings.Contains(rendered, "REINS_P1: "+MaskedKey) {
-		t.Fatalf("旧/新 ref 都应以掩码出现：\n%s", rendered)
+	if strings.Contains(credentialsFile.NewContent, "******") {
+		t.Fatal("不应再出现脱敏占位")
 	}
 
-	// 应用后再预览（仅改模型选择，凭据内容不变）：credentials 不应再出现
-	// 红绿增删行；占位符引用差异不得制造假 diff。
+	// 应用后再预览（仅改模型选择，凭据内容不变）：credentials 旧/新原文应完全
+	// 相同，不出现伪 diff。
 	home.apply(t, "p1", agentsDsh, []string{"model-a"}, "model-a", nil)
 	again, err := previewApplyInner(home.store, home.env,
 		plan("p1", agentsDsh, []string{"model-a", "model-b"}, "model-a", nil))
 	if err != nil {
 		t.Fatalf("preview again: %v", err)
 	}
-	rendered = renderAllPreviews(t, again)
-	if strings.Contains(rendered, "sk-test-secret") {
-		t.Fatalf("再次预览不应泄露明文 Key：\n%s", rendered)
+	againFile := previewFileBySuffix(t, again, ".credentials.yaml")
+	if againFile.OldContent != againFile.NewContent {
+		t.Fatalf("credentials 无实际变化不应有伪 diff：\nold:\n%s\nnew:\n%s", againFile.OldContent, againFile.NewContent)
 	}
-	for _, file := range again.Files {
-		if !strings.HasSuffix(file.Path, ".credentials.yaml") {
-			continue
-		}
-		for _, line := range file.Diff {
-			if line.Kind != DiffContext {
-				t.Fatalf("credentials 无实际变化不应有增删行：%+v\n%s", line, rendered)
-			}
-		}
+	if !strings.Contains(againFile.NewContent, "sk-test-secret") {
+		t.Fatalf("再次预览应保留真实 Key：\n%s", againFile.NewContent)
 	}
 }
 

@@ -357,9 +357,9 @@ func TestFetchDirectReportsNonJSONBodyHead(t *testing.T) {
 	}
 }
 
-// 候选路径全部失败时，Attempts 按请求顺序记录每一跳的 URL 与响应；
-// 响应体里的明文 Key 展示前必须脱敏。
-func TestFetchDirectFailureListsAttemptsAndMasksKey(t *testing.T) {
+// 候选路径全部失败时，Attempts 按请求顺序记录每一跳的 URL 与响应原文；
+// 响应体文本直接展示，不做 API Key 脱敏 (2026-12-26 决策)。
+func TestFetchDirectFailureListsAttemptsWithRawDetail(t *testing.T) {
 	var paths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
@@ -404,11 +404,15 @@ func TestFetchDirectFailureListsAttemptsAndMasksKey(t *testing.T) {
 	if !strings.Contains(result.Attempts[0].StatusText, "Not Found") {
 		t.Fatalf("状态文本：%+v", result.Attempts[0])
 	}
-	if strings.Contains(result.Attempts[2].Detail, "sk-probe") || !strings.Contains(result.Attempts[2].Detail, "******") {
-		t.Fatalf("响应体中的 Key 应脱敏：%+v", result.Attempts[2])
+	if !strings.Contains(result.Attempts[0].Detail, "missing sk-probe") ||
+		!strings.Contains(result.Attempts[2].Detail, "invalid key sk-probe") {
+		t.Fatalf("Attempts detail 应按响应原文展示：%+v", result.Attempts)
+	}
+	if strings.Contains(result.Attempts[2].Detail, "******") {
+		t.Fatalf("不应再出现脱敏占位：%+v", result.Attempts[2])
 	}
 	if strings.Contains(*result.Error, "sk-probe") {
-		t.Fatalf("错误串不应带明文 Key：%s", *result.Error)
+		t.Fatalf("错误串仍只带状态码，不拼接响应体：%s", *result.Error)
 	}
 }
 

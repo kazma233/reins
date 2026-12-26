@@ -327,26 +327,15 @@ type ProviderMutationResult struct {
 }
 
 // ---------------------------------------------------------------------------
-// 预览：文件路径 + 行级 diff + 能力警告（密钥脱敏）
+// 预览：文件路径 + 旧/新原文 + 能力警告（不做密钥脱敏；diff 由 UI 的 NSGo
+// ui/diff 组件从原文计算）
 // ---------------------------------------------------------------------------
 
-type DiffLineKind string
-
-const (
-	DiffContext DiffLineKind = "context"
-	DiffAdd     DiffLineKind = "add"
-	DiffRemove  DiffLineKind = "remove"
-)
-
-type DiffLine struct {
-	Kind DiffLineKind `json:"kind"`
-	Text string       `json:"text"`
-}
-
 type ProviderFilePreview struct {
-	Path   string     `json:"path"`
-	Exists bool       `json:"exists"`
-	Diff   []DiffLine `json:"diff"`
+	Path       string `json:"path"`
+	Exists     bool   `json:"exists"`
+	OldContent string `json:"oldContent"`
+	NewContent string `json:"newContent"`
 }
 
 type ProviderApplyPreview struct {
@@ -366,7 +355,7 @@ type FetchedModel struct {
 
 // FetchModelsAttempt 是一次候选路径请求的诊断记录：前端失败弹窗按请求
 // 顺序逐条列举，让用户看到实际打了哪些 URI、每一跳拿到什么响应。Status 为
-// 0 表示传输层失败、没有响应；Detail 是响应体开头或错误摘要，展示前已脱敏。
+// 0 表示传输层失败、没有响应；Detail 是响应体开头或错误摘要原文（不做脱敏）。
 type FetchModelsAttempt struct {
 	URL        string `json:"url"`
 	Status     int    `json:"status"`

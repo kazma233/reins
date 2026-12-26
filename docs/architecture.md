@@ -48,7 +48,7 @@
 
 - `internal/session`：来源注册表、会话读取器、目录/摘要/用量缓存、overview/messages/events/agent messages、usage stats、clear caches。对外入口沿用域内函数与 store API，作为进程内调用面。
 - `internal/workspace`：config.yaml 文档模型与守门人（`WorkspaceConfigStore`）、按条目解析/问题条目、技能源发现/导入/分发计划/预演/执行、技能路径/MCP 路径 CRUD、MCP 矩阵同步、inspect、DialogPort 端口、git cache。`DialogPort` 保留为端口，生产实现换 NSGo picker 适配器。
-- `internal/providers`：providers.yaml 读写、模型目录、models.dev 补全、各工具配置适配器、应用/移除/外部条目删除、预览 diff、远端模型拉取。凭据红线不变：明文 API Key 只允许出现在 providers.yaml、写入内存与目标工具配置；日志、错误、预览均为脱敏占位。
+- `internal/providers`：providers.yaml 读写、模型目录、models.dev 补全、各工具配置适配器、应用/移除/外部条目删除、预览 diff、远端模型拉取。凭据边界：API Key 明文保存在 providers.yaml、写入内存与目标工具配置，预览与拉取模型错误摘要直接展示真实内容（不做脱敏）；编辑表单 `SecretInput` 仍默认遮蔽输入；日志不记录请求头/响应体或 Key。
 - 三业务域两两禁止依赖；都只可依赖 `internal/agents`、`internal/support` 等非业务底座；业务域不导入 `github.com/nsgo-dev/nsgo`，保持可用纯 Go 直接跑（`go tool nsgo test ./internal/...` 也可）。
 - `internal/agents` 仍是工具静态知识唯一来源：规范键、产品名、跨域 id 映射、全局/项目布局、MCP 前缀/格式/SSE 约束、环境重定向。UI 产品名与工具列表直接读它；不再生成 `agent-labels.ts`。
 

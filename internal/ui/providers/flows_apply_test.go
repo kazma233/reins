@@ -66,12 +66,12 @@ func previewFor(input domain.ApplyProviderInput, warnings ...string) *domain.Pro
 	return &domain.ProviderApplyPreview{
 		App: input.App,
 		Files: []domain.ProviderFilePreview{
-			{Path: "config.json", Exists: true, Diff: []domain.DiffLine{
-				{Kind: domain.DiffContext, Text: "{"},
-				{Kind: domain.DiffRemove, Text: `  "model": "old",`},
-				{Kind: domain.DiffAdd, Text: `  "model": "new",`},
-				{Kind: domain.DiffContext, Text: "}"},
-			}},
+			{
+				Path:       "config.json",
+				Exists:     true,
+				OldContent: "{\n  \"model\": \"old\",\n}\n",
+				NewContent: "{\n  \"model\": \"new\",\n}\n",
+			},
 		},
 		Warnings: warnings,
 	}
@@ -265,7 +265,7 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 		t.Fatalf("initial apply input = %+v", in)
 	}
 	app.WaitFor("id:provider-apply-diff", time.Second)
-	app.Find("text:变更预览（密钥已脱敏）")
+	app.Find("text:变更预览")
 	app.WaitFor("id:provider-apply-warnings", time.Second)
 	app.Find("text:模型 model-a 未填写最大输出。")
 	app.Find("text:默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。")

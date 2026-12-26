@@ -975,32 +975,7 @@ func TestModelRowTristateAndChips(t *testing.T) {
 	}
 }
 
-func TestSideBySideRowsAndAttempts(t *testing.T) {
-	lines := []domain.DiffLine{
-		{Kind: domain.DiffContext, Text: "same"},
-		{Kind: domain.DiffAdd, Text: "add-1"},
-		{Kind: domain.DiffRemove, Text: "rem-1"},
-		{Kind: domain.DiffAdd, Text: "add-2"},
-		{Kind: domain.DiffRemove, Text: "rem-2"},
-		{Kind: domain.DiffRemove, Text: "rem-3"},
-	}
-	rows := sideBySideRows(lines)
-	if len(rows) != 4 {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if rows[0].Left.Kind != domain.DiffContext || rows[0].Right.Kind != domain.DiffContext || rows[0].Left.Text != "same" || rows[0].Right.Text != "same" {
-		t.Fatalf("context row = %+v", rows[0])
-	}
-	if rows[1].Left.Text != "rem-1" || rows[1].Right.Text != "add-1" {
-		t.Fatalf("pair 1 = %+v", rows[1])
-	}
-	if rows[2].Left.Text != "rem-2" || rows[2].Right.Text != "add-2" {
-		t.Fatalf("pair 2 = %+v", rows[2])
-	}
-	if !rows[3].Left.Present || rows[3].Right.Present || rows[3].Left.Text != "rem-3" {
-		t.Fatalf("extra remove row = %+v", rows[3])
-	}
-
+func TestDescribeAttemptFormats(t *testing.T) {
 	attempt := domain.FetchModelsAttempt{URL: "https://x", Status: 0, Detail: ""}
 	if got := describeAttempt(attempt); got != "未收到响应" {
 		t.Fatalf("status 0 = %q", got)
@@ -1009,8 +984,8 @@ func TestSideBySideRowsAndAttempts(t *testing.T) {
 	if got := describeAttempt(attempt); got != "连接失败" {
 		t.Fatalf("status 0 detail = %q", got)
 	}
-	attempt = domain.FetchModelsAttempt{URL: "https://x", Status: 401, StatusText: "Unauthorized", Detail: "******"}
-	if got := describeAttempt(attempt); got != "HTTP 401 Unauthorized · ******" {
+	attempt = domain.FetchModelsAttempt{URL: "https://x", Status: 401, StatusText: "Unauthorized", Detail: "invalid key sk-probe"}
+	if got := describeAttempt(attempt); got != "HTTP 401 Unauthorized · invalid key sk-probe" {
 		t.Fatalf("http detail = %q", got)
 	}
 	attempt = domain.FetchModelsAttempt{URL: "https://x", Status: 404, StatusText: "Not Found"}
