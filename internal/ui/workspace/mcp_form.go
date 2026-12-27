@@ -71,6 +71,68 @@ func formFromMcp(mcp domain.McpConfigView) mcpFormState {
 	return form
 }
 
+// unmanagedMcpCandidate：新增 MCP 服务弹窗顶部快捷回填的一项。名称跨路径
+// 去重；同名条目优先保留带 prefill 的条目，否则保留首个出现项。
+type unmanagedMcpCandidate struct {
+	Name    string
+	Prefill *domain.McpEntryPrefill
+}
+
+func unmanagedMcpCandidates(inspection *domain.WorkspaceInspection) []unmanagedMcpCandidate {
+	if inspection == nil {
+		return nil
+	}
+	indexByName := map[string]int{}
+	candidates := make([]unmanagedMcpCandidate, 0)
+	for _, path := range inspection.McpPaths {
+		for _, entry := range path.Entries {
+			if entry.Managed || strings.TrimSpace(entry.Name) == "" {
+				continue
+			}
+			if index, exists := indexByName[entry.Name]; exists {
+				if candidates[index].Prefill == nil && entry.Prefill != nil {
+					candidates[index].Prefill = entry.Prefill
+				}
+				continue
+			}
+			indexByName[entry.Name] = len(candidates)
+			candidates = append(candidates, unmanagedMcpCandidate{
+				Name:    entry.Name,
+				Prefill: entry.Prefill,
+			})
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].Name < candidates[j].Name
+	})
+	return candidates
+}
+
+func formFromUnmanagedMcp(name string, prefill *domain.McpEntryPrefill) mcpFormState {
+	form := emptyMcpForm()
+	form.Name = name
+	if prefill == nil {
+		return form
+	}
+	switch prefill.Transport {
+	case domain.TransportStdio, domain.TransportHTTP, domain.TransportSSE:
+		form.Transport = prefill.Transport
+	}
+	if prefill.Command != nil {
+		form.Command = *prefill.Command
+	}
+	form.Args = strings.Join(prefill.Args, "\n")
+	form.Env = formatKeyValueText(prefill.Env)
+	if prefill.URL != nil {
+		form.URL = *prefill.URL
+	}
+	form.Headers = formatKeyValueText(prefill.Headers)
+	if prefill.Timeout != nil {
+		form.Timeout = strconv.FormatUint(*prefill.Timeout, 10)
+	}
+	return form
+}
+
 func parseKeyValueText(value string) (map[string]string, error) {
 	result := map[string]string{}
 	for _, rawLine := range strings.Split(value, "\n") {

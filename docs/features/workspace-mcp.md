@@ -45,6 +45,7 @@
 - SSE 防呆知识在 `internal/agents`（当前 pi 的 `mcp.json` 不接受 legacy SSE），后端按**配置文件路径**判定（展开/项目相对路径后缀、大小写不敏感），与路径条目名无关，下发 `sseUnsupported`；矩阵禁用 SSE server 在该路径的格子并给出原因 `该工具不接受 SSE transport 的 MCP。`。
 - 巡检 `inspection.mcps`：每个解析得了的 server 对每条解析得了的路径按 writer 认领键查在场：存在 `present`（detail「目标配置里已经存在同名条目。」）；缺失 `missing`（detail「目标配置里还没有同名条目。」）；读取/解析失败 `error`（detail「读取目标配置失败：{err}」）。同一次巡检按路径缓存条目读取；只读不改文件。问题条目没有巡检。
 - 路径侧的条目视图 `inspection.mcpPaths`：每条解析得了的路径列出其配置文件里实际存在的条目（`entries`）：登记的 server 且按 writer 认领键命中为 `managed: true`（名称取登记 server 名）；配置文件里存在但不在 `config.mcps` 登记/不是 Reins 认领键的条目为 `managed: false`（名称取文件里的条目键，含工具自有前缀条目与手工条目）；登记 server 缺失不列出。路径读取失败时该路径 `state: error`、`detail` 带「读取目标配置失败：{err}」，`entries` 为空。未登记条目只读展示，不参与同步矩阵。
+- 未受管控条目的预填配置 `prefill`（仅 `managed: false` 条目携带，无法识别时省略）：由条目所属 writer 反读该格式的既有条目，得到 canonical `transport/command/args/env/url/headers/timeout`（超时统一毫秒；空集合归一为 `[]`/`{}`，无值可空字段写 `null`）。反读与写入同源归属 writer：`common` JSON/TOML/YAML（JSON 识别 `type` 或按 command/url 推断，TOML 只认 `http_headers` 与浮点秒，YAML 读 `url/headers`）、`opencode` JSON（`local` command 数组 + `environment`、`remote` url/headers、`timeout` 毫秒）、`grokbuild` TOML（`headers`、整数秒）、`dsh` Cordis patch（`stdio` / `streamable-http`、`toolCallTimeoutMs`）。`prefill` 只服务新增弹窗快捷回填，不改变路径条目展示、巡检在场判断与同步矩阵语义。
 
 ### 1.4 矩阵同步语义
 
@@ -65,9 +66,9 @@
 
 ## 2. MCP 顶层页主视图
 
-MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**与**MCP 服务子页（MCP 服务表）**两个视图，同一页面内切换。首页单一页头左侧标题「MCP」+ 说明，右侧页头动作区 `mcp-panel-actions` 只保留「管理 MCP 服务」（`mcp-open-servers`）；首页展示区 `mcp-panel-body` 只放 MCP 路径表（`mcp-paths-table`），表头动作区 `mcp-paths-actions` 放同步、新增 MCP 路径与刷新 `mcp-refresh`。「管理 MCP 服务」进入 MCP 服务子页，页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `mcp-servers-back`，可访问名称/Tooltip「返回 MCP」+ 标题「MCP 服务」，页头不放动作按钮），MCP 服务表头上方动作区 `mcp-servers-actions` 含「新增 MCP 服务」与刷新，展示区 `mcp-servers-panel-body` 只放 MCP 服务表（`mcp-servers-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
+MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**与**MCP 服务子页（MCP 服务表）**两个视图，同一页面内切换。首页单一页头左侧标题「MCP」+ 说明，右侧页头动作区 `mcp-panel-actions` 含「同步已存在路径」（`mcp-sync-detected`，扫描磁盘上存在的全局 MCP 配置文件并自动补登记）与「管理 MCP 服务」（`mcp-open-servers`）；首页展示区 `mcp-panel-body` 只放 MCP 路径表（`mcp-paths-table`），表头动作区 `mcp-paths-actions` 放同步、新增 MCP 路径与刷新 `mcp-refresh`。「管理 MCP 服务」进入 MCP 服务子页，页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `mcp-servers-back`，可访问名称/Tooltip「返回 MCP」+ 标题「MCP 服务」，页头不放动作按钮），MCP 服务表头上方动作区 `mcp-servers-actions` 含「新增 MCP 服务」与刷新，展示区 `mcp-servers-panel-body` 只放 MCP 服务表（`mcp-servers-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
 
-- 页头动作区：首页页头只保留**管理 MCP 服务**（secondary，进入服务子页）；MCP 路径表头动作区 `mcp-paths-actions` 为**同步**（primary）、**新增 MCP 路径**（secondary）、刷新 `mcp-refresh`，均按 runningAction 禁用；服务子页页头只放返回按钮与标题，MCP 服务表头上方动作区 `mcp-servers-actions` 放**新增 MCP 服务**（primary）与刷新 `mcp-refresh`（与首页不同时渲染）。
+- 页头动作区：首页页头含**同步已存在路径**（次按钮，`mcp-sync-detected`，runningAction 禁用；点击整页 pageLock 并后台 reload，成功由路径表表达，失败发应用内错误通知 `mcp-sync-detected-error` 常驻手动关闭、fallback `同步已存在 MCP 路径失败。`）与**管理 MCP 服务**（secondary，进入服务子页）；MCP 路径表头动作区 `mcp-paths-actions` 为**同步**（primary）、**新增 MCP 路径**（secondary）、刷新 `mcp-refresh`，均按 runningAction 禁用；服务子页页头只放返回按钮与标题，MCP 服务表头上方动作区 `mcp-servers-actions` 放**新增 MCP 服务**（primary）与刷新 `mcp-refresh`（与首页不同时渲染）。
 - 首页与子页各自一个独立滚动区（`mcp-paths-scroll` / `mcp-servers-scroll`），表头固定在滚动区上方，展示区为单张全宽无卡片表格（共享 `GridTracks` 列模板、单行表头、行间 hairline、整行 hover/active 与点击编辑）：
   - **MCP 路径表**（`mcp-paths-table`，标题 `mcp-paths-header`「MCP 路径 · N 项」，N=`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀 | MCP`；先渲染 `mcpPathProblems` 作为同表错误行，再渲染 MCP 路径行；空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」。
   - **MCP 服务表**（`mcp-servers-table`，标题 `mcp-servers-header`「MCP 服务 · N 项」，N=解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要`；先渲染 `mcpProblems` 错误行，再渲染 MCP 服务行；空态「当前还没有 MCP 服务。」。
@@ -101,7 +102,8 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
   - stdio：`command` trim、`args` 行数组、`env` map、`url=null`、`headers={}`；
   - 非 stdio：`command=null`、`args=[]`、`env={}`、`url` trim、`headers` map；
   - `timeout`：trim 空→null 否则数字（Go wire `*uint64`）。
-- 弹窗 UI（McpCreateDialog）：标题 创建「新增 MCP 服务」/编辑「编辑 MCP 服务」；eyebrow MCP；确认「添加」/「保存」；编辑形态左下「删除 MCP 服务」危险按钮（disabled=loading），创建不显示；关闭 disabled=loading；顶部表单错误 `errors.form`；字段：
+- 创建弹窗快捷回填（未受管控）：从 `inspection.mcpPaths[*].entries` 收集 `managed=false` 的条目，按名称去重（同一名称优先取带 `prefill` 的条目，否则取首个出现项）并按名称字典序；仅创建形态有候选时在弹窗 body 顶部渲染 `mcp-unmanaged-row`：文本 `未受管控：` + 可点击名称按钮（`mcp-unmanaged-fill-{name}`，`RoleButton` 带「快速填写 MCP：{name}」可访问名，重名只出现一次，受管条目不出现）；无候选或编辑形态不渲染该行。点击名称按该条目 `prefill` 回填 `name` 与 `transport/command/args/env/url/headers/timeout`（`args` 每行一个、`env/headers` 排序为 `KEY=VALUE` 每行、`timeout` 为毫秒数字字符串），清空 `errors`（含 `form`），保持创建形态与弹窗打开、不自动调用后端；`prefill` 缺失时只填 `name`、transport 回 `stdio`、连接字段清空。回填不自动清洗名称，提交仍走原有校验与 `CreateWorkspaceMCP`，所有字段可继续编辑；切换另一候选覆盖回填。候选随工作区状态刷新更新。
+- 弹窗 UI（McpCreateDialog）：标题 创建「新增 MCP 服务」/编辑「编辑 MCP 服务」；eyebrow MCP；确认「添加」/「保存」；编辑形态左下「删除 MCP 服务」危险按钮（disabled=loading），创建不显示；关闭 disabled=loading；body 顶部（创建形态有未受管控候选时）为 `mcp-unmanaged-row` 快捷回填行；顶部表单错误 `errors.form`；字段：
   - 名称（必填 `*`，tip `唯一标识。会作为配置里的 MCP 名称，只能包含字母、数字、- 和 _。`，错误槽 `mcp-name-error`）；
   - 主页（选填，tip `选填。用于记录作者主页、项目地址或文档地址，不参与连接。`，无错误槽）；
   - 传输方式：三段 choice chips `stdio` / `http` / `sse`（`mcp-transport-stdio/http/sse`，`RoleButton` + `Pressed`；tip 说明 stdio 本地命令、http/sse 远程连接）；选中项 Accent tint 底 + Accent 边框/文字 + 实心点，未选中项 Surface 底 + Line 边框 + 空心点；
@@ -163,6 +165,13 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 - 确认执行：`cleanup = cleanupBlockedReason === null`（即解析不了的路径 false、可解析 true；即使预演失败仍 true，后端会重新校验/清理）；调用 `DeleteMcpPath(pathId, cleanup)`；失败弹窗保持可重试、错误发应用内错误通知 `mcp-path-delete-error`（常驻手动关闭，fallback `删除 MCP 路径失败。`）、不预留错误位；成功关闭并后台 reload；清理/登记顺序由后端保证；问题路径只删登记不动配置文件。取消/关闭清空全部删除弹窗状态。
 - 无清理开关：用户不能手动选择是否清理；由路径是否可解析决定。
 
+### 4.4 同步已存在 MCP 路径（自动识别全局配置文件）
+
+- 入口仅 MCP 首页页头按钮「同步已存在路径」（`mcp-sync-detected`）；启动/刷新/进入页面不自动扫描或改写 config.yaml，删除自动加入的路径后不会自动补回，需要时由用户再次点击按钮。
+- 后端 `SyncDetectedMcpPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的全局 MCP 配置文件（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是文件、不能是目录）：解析失败、不存在或不是文件跳过；只有磁盘上真实存在的配置文件才补齐。
+- 去重与命名：新条目名取工具产品名 `spec.Label`（Codex / Claude Code / OpenCode / Grok Build / Pi / DeepSeek Harness / HermesAgent 等），`config_path` 写 `DisplayPath(resolved)`，`config_type` 与 `config_prefix` 取清单 `spec.Mcp`（始终显式写入 config_type；prefix 非空写字符串、为空（dsh/hermes）写 null 由格式自身判定）；已有条目名与产品名或内置键同名（忽略大小写）跳过；已有条目（任意名字）解析/规范化后的 config_path 与候选相同也跳过；已有条目一律保留不覆盖/不删除。
+- 单次扫描后一次性 `Commit` 写回；无新增不写盘。返回 `{added, updatedPaths}`（`added` 按清单顺序；`updatedPaths` 为 config.yaml，空新增时为空数组）。写盘失败整份不生效，UI 发应用内错误通知 `mcp-sync-detected-error`（常驻手动关闭，fallback `同步已存在 MCP 路径失败。`）；成功由后台 reload 后的路径表表达。操作幂等。
+
 ## 5. 矩阵同步弹窗（McpSyncDialog）与确认执行
 
 ### 5.1 弹窗结构
@@ -214,9 +223,10 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 |---|---|---|
 | MCP 路径预设/格式信息 | `GetMcpPathPresets`、`GetMcpFormatInfos` | env 解析后真实路径；格式描述/示例/prefixRequired |
 | 项目路径预填/选择 | `GetProjectPathPresets`、`SelectProjectDirectory`、`SelectMcpPathConfigFile` | 见 skills/项目 composer；文件选择取消 null |
-| 工作区状态（巡检） | `GetWorkspaceState` | document（config + problems）+ inspection（每个 server 各路径 present/missing/error、路径 sseUnsupported 等） |
+| 工作区状态（巡检） | `GetWorkspaceState` | document（config + problems）+ inspection（每个 server 各路径 present/missing/error、路径 sseUnsupported、未受管控条目的 `prefill` 等） |
 | MCP 服务 CRUD | `CreateWorkspaceMCP`、`UpdateWorkspaceMCP`、`DeleteWorkspaceMCP` | 创建填 created_at；更新改名锁内路径手术、内容不传播；删除先清理后提交登记 |
 | MCP 路径 CRUD | `CreateMcpPath`、`UpdateMcpPath`、`DeleteMcpPath` | 更新保留 config_type；删除 cleanup 可选（UI 按可解析性决定） |
+| 同步已存在 MCP 路径 | `SyncDetectedMcpPaths` | 按 `AgentSpecs` 检测磁盘上真实存在的全局 MCP 配置文件并补写未登记路径；仅按钮触发；返回 `{added, updatedPaths}` |
 | 清理预演 | `PreviewMcpPathCleanup` | 解析不了报错；只读返回 serverNames 排序 |
 | 矩阵预演/执行 | `PreviewMcpSync`、`SyncMcpsToPaths` | 见 §1.4；执行锁内严格配置；返回 items/failedCreates/warnings 与 applied/removed/failed/warnings |
 
@@ -245,7 +255,7 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 - `useMcpPathMutations.test.ts`（可解析路径删除预演/cleanup true、解析不了跳过预演/cleanup false、选文件只锁弹窗）→ Go 控制器测试 + BDD。
 - `model.test.ts` MCP 部分（默认表单、`buildMcpPathErrors` 含创建/编辑/prefixRequired、`uniquePathName`、`formatMcpTransport`）→ Go 单测 + BDD。
 - `configProblems.test.ts` 通用见 workspace BDD；`useProjectPathPresets.test.ts` 见 skills 文档；`useWorkspaceAction/State` 见 workspace BDD。
-- 旧组件无测试（McpPanel/McpCard/McpCreateDialog/McpPathCreateDialog/McpSyncDialog/useMcpSync 无单测）→ 必须由 BDD 场景补齐（见 bdd-workspace-mcp：MCP-01…MCP-18）。
+- 旧组件无测试（McpPanel/McpCard/McpCreateDialog/McpPathCreateDialog/McpSyncDialog/useMcpSync 无单测）→ 必须由 BDD 场景补齐（见 bdd-workspace-mcp：MCP-01…MCP-19）。
 - 后端测试保留见 §6。
 
 ## 9. 重设计自由度

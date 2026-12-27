@@ -70,6 +70,9 @@ type mcpFormatWriter interface {
 	previewEntry(configPath string, server *ResolvedMcpConfig) (string, string, error)
 	applyEntry(path *ResolvedMcpPath, configPath string, server *ResolvedMcpConfig) error
 	removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error)
+	// prefillEntry：把既有条目反读为 canonical 预填配置（新增弹窗未受管控
+	// 快捷回填）；格式口径归 writer，无法识别时返回 nil。
+	prefillEntry(configPath string, raw any) *McpEntryPrefill
 }
 
 // mcpFileDialect：文件引擎对载体方言的格式门。只有文件形态 writer 实现
@@ -151,6 +154,10 @@ func (w *commonWriter) removeEntry(path *ResolvedMcpPath, configPath string, ser
 	return removeFileEntry(w, path, configPath, serverName)
 }
 
+func (w *commonWriter) prefillEntry(configPath string, raw any) *McpEntryPrefill {
+	return decodeCommonPrefill(configPath, raw)
+}
+
 func (w *commonWriter) prefixRequired() bool { return true }
 
 func (w *commonWriter) description() string {
@@ -221,6 +228,10 @@ func (w *grokBuildWriter) removeEntry(path *ResolvedMcpPath, configPath string, 
 	return removeFileEntry(w, path, configPath, serverName)
 }
 
+func (w *grokBuildWriter) prefillEntry(_ string, raw any) *McpEntryPrefill {
+	return decodeGrokPrefill(raw)
+}
+
 func (w *grokBuildWriter) prefixRequired() bool { return true }
 
 func (w *grokBuildWriter) description() string {
@@ -283,6 +294,10 @@ func (w *openCodeWriter) applyEntry(path *ResolvedMcpPath, configPath string, se
 
 func (w *openCodeWriter) removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
 	return removeFileEntry(w, path, configPath, serverName)
+}
+
+func (w *openCodeWriter) prefillEntry(_ string, raw any) *McpEntryPrefill {
+	return decodeOpenCodePrefill(raw)
 }
 
 func (w *openCodeWriter) prefixRequired() bool { return true }
@@ -611,6 +626,10 @@ func (w *dshPatchWriter) applyEntry(_ *ResolvedMcpPath, configPath string, serve
 
 func (w *dshPatchWriter) removeEntry(path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
 	return removeDshPatchEntry(path, configPath, serverName)
+}
+
+func (w *dshPatchWriter) prefillEntry(_ string, raw any) *McpEntryPrefill {
+	return decodeDshPrefill(raw)
 }
 
 // dshServerName：dsh 要求 serverName 匹配 [A-Za-z0-9_-]{1,32}：非法字符折叠

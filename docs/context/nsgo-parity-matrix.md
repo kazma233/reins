@@ -20,7 +20,7 @@
 - 自动化验证口径：NSGo `go tool nsgo test` + Go 域测试；不做安装器分发打包（本地 `task build`/`task install` 仍保留）；旧 `frontend` 及其测试已随旧前端清理删除。
 - **状态阅读说明**：§1 的场景条目反映已实现 UI 与测试证据；§2–§6 的旧 Vue 组件、TS/CSS、测试清单与旧后端方法清单保留作历史去向记录，其中旧文件/测试状态为 `已删除（旧前端清理）`，后端能力条目 `保留` 表示已迁移到 Go 域入口。
 
-## 1. 功能条目覆盖矩阵（115 个场景 ID）
+## 1. 功能条目覆盖矩阵（118 个场景 ID）
 
 ### 1.1 应用壳（SHELL，9 项）
 
@@ -40,7 +40,7 @@
 
 ### 1.2 共享 UI（UI，12 项 + 控制器单测）
 
-对应：[features/shared-ui.md](../features/shared-ui.md) / [bdd-shared-ui.md](bdd-shared-ui.md)。旧入口：`frontend/src/shared/**`（14 组件 + 12 模块）与公共样式；新目标：`internal/ui/shared`（不依赖任何 feature）。共享组件层见 `docs/context/ui-design-language.md`「自定义组件层与视觉层级」：`PageHeader`/`Card`/`SectionCard`/`Panel`/`Section`/`Inset`/`Dialog`/`Field`/`SecretInput`/`LoadErrorBox`/`ResultBadge`/`InfoTip`/`Notifier`，原生控件用 NSGo `ui`/`base`；视觉层级改版不改 115 个场景行为契约。
+对应：[features/shared-ui.md](../features/shared-ui.md) / [bdd-shared-ui.md](bdd-shared-ui.md)。旧入口：`frontend/src/shared/**`（14 组件 + 12 模块）与公共样式；新目标：`internal/ui/shared`（不依赖任何 feature）。共享组件层见 `docs/context/ui-design-language.md`「自定义组件层与视觉层级」：`PageHeader`/`Card`/`SectionCard`/`Panel`/`Section`/`Inset`/`Dialog`/`Field`/`SecretInput`/`LoadErrorBox`/`ResultBadge`/`InfoTip`/`Notifier`，原生控件用 NSGo `ui`/`base`；视觉层级改版不改 118 个场景行为契约。
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
@@ -116,7 +116,7 @@
 | WS-08 | 离开 Skills/MCP 顶层页作废在途、返回重建重载、丢弃守卫 | 顶层页 scope 生命周期 | `TestWS08WorkspaceLeaveDiscardsInFlight` | 已覆盖 |
 | WS-09 | 环境重定向由后端解析、路径返回 DisplayPath；UI 不拼 HOME | 域入口/env 适配测试 | `TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths`、`TestMcpPathPresetsCarryFormatKnowledge`、`TestPiMcpPathPresetFollowsPiCodingAgentDir`、`TestGrokbuildMcpPathPresetFollowsGrokHome` | 已覆盖 |
 
-### 1.6 Skills 顶层页（SKILLS，18 项）
+### 1.6 Skills 顶层页（SKILLS，19 项）
 
 对应：[features/workspace-skills.md](../features/workspace-skills.md) / [bdd-workspace-skills.md](bdd-workspace-skills.md)。旧入口：`SkillsPanel.vue`、9 个 dialog、`skillPathManage.ts`、`syncAssociations.ts`、`useSkill*`、`useSourceAssociatedPreview` 等。
 
@@ -140,8 +140,9 @@
 | SKILLS-16 | 来源管理双预演读取、cacheState 拉取/取消/失败/降级、后台刷新预演失败/双预演 warnings/取消拉取走应用内通知、warnings 跟随数据状态且同文本后台重读不重复触发、令牌丢弃 | 来源关联预览控制器 + `shared.Notifier` | `TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval`、`TestSKILLS16SourceAssociatedWarningsFollowDataAndClose`、`TestSKILLS16SourceAssociatedStaleCancelAndDegraded`、`TestSKILLS16RemoveAllExcludesSkippedRows`、`TestSourceAssociatedPreviewReadsLocalCacheOnly` | 已覆盖 |
 | SKILLS-17 | 来源开始更新逐路径回执/失败与跳过汇总 `source-associated-update-error` 通知、行展开懒加载与标题左缘对齐、全部/路径/单技能三层移除（失败汇总 `source-associated-remove-error`） | 来源关联弹窗 + `shared.Notifier` | `TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval`、`TestSKILLS16RemoveAllExcludesSkippedRows`、`TestSourceUpdateExecutionDoesNotFetch` | 已覆盖 |
 | SKILLS-18 | 问题条目/只读权限/严格解析原文、所有 Skills 错误文案契约 | 域测试 + UI 错误落点 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestConfigProblemsRules`、`TestSKILLS03OverviewErrorAliasReadOnly` | 已覆盖 |
+| SKILLS-19 | 同步已存在路径按钮：检测磁盘上存在的全局技能目录自动补登记、同名/同路径去重、仅按钮触发、失败走 `skills-sync-detected-error` 通知 | Skills 首页动作 + workspace 自动识别 | `TestSKILLS19SyncDetectedPathButton`、`TestSyncDetectedSkillPathsAddsOnlyExistingGlobalDirs`、`TestWorkspaceToplevelPagesTablesFitWindow` | 已覆盖 |
 
-### 1.7 MCP 顶层页（MCP，18 项）
+### 1.7 MCP 顶层页（MCP，20 项）
 
 对应：[features/workspace-mcp.md](../features/workspace-mcp.md) / [bdd-workspace-mcp.md](bdd-workspace-mcp.md)。旧入口：`McpPanel.vue`、`McpCard.vue`、`McpCreate/McpPathCreate/McpSyncDialog`、`useMcp*`、`mcpForm.ts`、`mcpSync.ts`。
 
@@ -165,6 +166,8 @@
 | MCP-16 | OpenCode $schema 修正、Grok 整秒、DSH Cordis patch 手术、SSE 防呆/巡检 | 域 writer/巡检测试 | `TestOpencodeMcpEntryWritesTransportAndTimeoutWithoutEnabled`、`TestGrokbuildTimeoutRejectsFractionalSecondsWithoutChangingCodex`、`TestDshMcpPathPresetAndPrefixRelaxation`、`TestMcpPathViewFlagsSSEUnsupportedByConfigFile` | 已覆盖 |
 | MCP-17 | 严格解析整份拒绝 vs 逐条问题、`enabled` 废弃、错误文案原文契约 | 域测试 + 问题卡 UI | `TestConfigDocumentListsProblemEntryAndKeepsTheRest`、`TestStrictReadsStillRejectInvalidEntries`、`TestUnknownEnumeratedValueMakesDocumentUnreadable`、`TestGrokbuildRejectsJSONAndMalformedConfigWithoutWriting`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches` | 已覆盖 |
 | MCP-18 | 共享工作区锁/重读/应用内通知（无临时结果位）/弹窗栈/不重复实现 writer 规则 | workspace 共享 + 各 MCP 面板 + `shared.Notifier` | `TestWS05ActionLockAndBackgroundReload`、`TestWS08WorkspaceLeaveDiscardsInFlight`、`TestWorkspaceDialogsFitWindowAndMatrixScrolls`、`TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh` | 已覆盖 |
+| MCP-19 | 新增服务弹窗未受管控 MCP 快捷回填：巡检条目 writer 反读 prefill、候选去重排序、点击回填并清错、编辑态隐藏 | MCP 服务弹窗 + workspace inspection/writers + UI 逻辑 | `TestMCP19UnmanagedMcpQuickFill`、`TestMcpUnmanagedCandidateRules`、`TestMcpEntryPrefillDecodeCommonFormats`、`TestMcpEntryPrefillDecodeOpenCodeGrokDsh`、`TestInspectionMCPPathListsManagedAndUnmanagedEntries` | 已覆盖 |
+| MCP-20 | 同步已存在路径按钮：检测磁盘上存在的全局 MCP 配置文件自动补登记、同名/同路径去重、仅按钮触发、失败走 `mcp-sync-detected-error` 通知 | MCP 首页动作 + workspace 自动识别 | `TestMCP20SyncDetectedPathButton`、`TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles`、`TestWorkspaceToplevelPagesTablesFitWindow` | 已覆盖 |
 
 ### 1.8 模型配置（PROV，21 项）
 
@@ -530,10 +533,10 @@
 ## 9. 文档链接与验收出口
 
 - 功能规格 9 篇：`docs/features/{README,app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`。
-- BDD 8 篇：`docs/context/bdd-{app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`（共 115 个场景 ID：SHELL 9 + UI 12 + SESS 18 + USAGE 10 + WS 9 + SKILLS 18 + MCP 18 + PROV 21）。
+- BDD 8 篇：`docs/context/bdd-{app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`（共 118 个场景 ID：SHELL 9 + UI 12 + SESS 18 + USAGE 10 + WS 9 + SKILLS 19 + MCP 20 + PROV 21）。
 - 决策：[2026-12-23-nsgo-native-ui.md](../decisions/2026-12-23-nsgo-native-ui.md)、[2026-12-24-skills-mcp-toplevel-information-architecture.md](../decisions/2026-12-24-skills-mcp-toplevel-information-architecture.md)、[2026-12-27-feedback-principles.md](../decisions/2026-12-27-feedback-principles.md)；架构：[architecture.md](../architecture.md)；runbook：[nsgo-development.md](../runbooks/nsgo-development.md)；设计语言：[ui-design-language.md](ui-design-language.md)。
 - 当前实现阶段出口（2026-12-24 复核后）：
-  - 已实现并通过测试：`internal/ui/{shared,app,sessions,usage,workspace,providers}`；`internal/{session,workspace,providers}` 业务域保留并全量通过；§1 的 115 个场景均映射到仓库内真实存在的 Go 测试函数（见各行测试列），不再引用未落地的建议测试名。
+  - 已实现并通过测试：`internal/ui/{shared,app,sessions,usage,workspace,providers}`；`internal/{session,workspace,providers}` 业务域保留并全量通过；§1 的 118 个场景均映射到仓库内真实存在的 Go 测试函数（见各行测试列），不再引用未落地的建议测试名。
   - 删除门禁记录：旧 Wails/Vue `frontend/` 与旧打包 `build/` 于 2026-12-24 实际删除，删除当时 §8 尚有未固定口径且矩阵测试名存在漂移；本文件不追溯宣称删除前门禁已完整满足，已将流程偏差与后续修复/测试证据如实记录在本节与 §8。§2–§6 旧文件/测试清单状态为 `已删除（旧前端清理）`。
   - 已执行并通过：`gofmt -w`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**735 passed / 0 failed / 5 skipped**）及此前记录的 `go tool nsgo build -target macos_arm64 -installers=false`、`task build`、隔离 HOME 下 `task install`（旧前端删除与当前代码无打包分发变更）。
 - 控制器统一收口（2026-12-23）：`internal/ui/shared` 提供 `LatestWins`（单发 latest-wins 状态机：loading/error、过期丢弃、isCurrent 额外丢弃、invalidate）、`PagedMachine`（分页列表状态机，自 sessions 迁入）、`LoadElapsed`（统一加载耗时，sessions/usage 已改用）、`Debouncer`（防抖，sessions 已改用）与 `Guard`/error/format；对应测试 `TestLatestWinsControllerRules`、`TestPagedListControllerRules`、`TestLoadElapsedControllerRules`、`TestDebouncerResetsAndCancels`、`TestFormatTokenCount`、`TestFormatTimestampUnknownAndLocal`、`TestErrorMessageFallback`。usage 加载路径已改用 `LatestWins`。

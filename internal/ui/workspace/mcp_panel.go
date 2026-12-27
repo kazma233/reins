@@ -14,6 +14,8 @@ const (
 )
 
 type mcpPanel struct {
+	cx           *core.Scope
+	vm           *workspaceVM
 	serverDialog *mcpServerDialog
 	pathDialog   *mcpPathDialog
 	syncDialog   *mcpSyncDialog
@@ -21,6 +23,8 @@ type mcpPanel struct {
 
 func newMcpPanel(cx *core.Scope, vm *workspaceVM) *mcpPanel {
 	return &mcpPanel{
+		cx:           cx,
+		vm:           vm,
 		serverDialog: newMcpServerDialog(cx, vm),
 		pathDialog:   newMcpPathDialog(cx, vm),
 		syncDialog:   newMcpSyncDialog(cx, vm),
@@ -33,12 +37,29 @@ func (p *mcpPanel) homeHeader(vm *workspaceVM) core.Node {
 		"集中管理 MCP 服务，同步弹窗把勾选的服务收敛进各条 MCP 路径的配置文件",
 		pageActions("mcp-panel-actions",
 			ui.Button{
+				Text: "同步已存在路径", Variant: ui.ButtonSecondary, TestID: "mcp-sync-detected",
+				Disabled: func() bool { return vm.running.Get() },
+				OnPress:  p.syncDetectedPaths,
+			},
+			ui.Button{
 				Text: "管理 MCP 服务", Variant: ui.ButtonSecondary, TestID: "mcp-open-servers",
 				Disabled: func() bool { return vm.running.Get() },
 				OnPress:  func() { vm.mcpServersOpen.Set(true) },
 			},
 		),
 	)
+}
+
+func (p *mcpPanel) syncDetectedPaths() {
+	runAction(p.vm, p.cx, actionOptions[*domain.DetectedPathSyncResult]{
+		pageLock: true, reload: true, errorFallback: "同步已存在 MCP 路径失败。",
+		work: func() (*domain.DetectedPathSyncResult, error) {
+			return p.vm.api.SyncDetectedMcpPaths()
+		},
+		onError: func(message string) {
+			p.vm.notifier.Error("mcp-sync-detected-error", message)
+		},
+	})
 }
 
 func (p *mcpPanel) serversHeader(vm *workspaceVM) core.Node {

@@ -24,11 +24,11 @@
 
 ## 2. Skills 顶层页主视图
 
-Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径表）**与**技能来源子页（技能来源表）**两个视图，同一页面内切换。首页单一页头左侧标题「Skills」+ 说明，右侧页头动作区 `skills-panel-actions` 只保留「管理来源」（`skills-open-sources`）；首页展示区 `skills-panel-body` 只放技能路径表（`skills-paths-table`），表头动作区 `skills-paths-actions` 放新增技能路径与刷新 `skills-refresh`。「管理来源」进入技能来源子页（`skills-sources-page`，根仍在 `skills-page` 内），页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `skills-sources-back`，可访问名称/Tooltip「返回 Skills」+ 标题「技能来源」，页头不放动作按钮），技能来源表头上方动作区 `skills-sources-actions` 含来源搜索、新增来源、导出 JSON、刷新，展示区 `skills-sources-panel-body` 只放技能来源表（`skills-sources-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
+Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径表）**与**技能来源子页（技能来源表）**两个视图，同一页面内切换。首页单一页头左侧标题「Skills」+ 说明，右侧页头动作区 `skills-panel-actions` 含「同步已存在路径」（`skills-sync-detected`，扫描磁盘上存在的全局技能目录并自动补登记）与「管理来源」（`skills-open-sources`）；首页展示区 `skills-panel-body` 只放技能路径表（`skills-paths-table`），表头动作区 `skills-paths-actions` 放新增技能路径与刷新 `skills-refresh`。「管理来源」进入技能来源子页（`skills-sources-page`，根仍在 `skills-page` 内），页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `skills-sources-back`，可访问名称/Tooltip「返回 Skills」+ 标题「技能来源」，页头不放动作按钮），技能来源表头上方动作区 `skills-sources-actions` 含来源搜索、新增来源、导出 JSON、刷新，展示区 `skills-sources-panel-body` 只放技能来源表（`skills-sources-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
 
 ### 2.1 页头动作区
 
-- 首页：页头只放 `管理来源`（次按钮，进入技能来源子页）；技能路径表头动作区（`skills-paths-actions`）放 `新增技能路径`（主按钮，打开创建技能路径弹窗，runningAction 禁用）与 `刷新`（`skills-refresh`）。
+- 首页：页头放 `同步已存在路径`（次按钮，`skills-sync-detected`，runningAction 禁用）与 `管理来源`（次按钮，`skills-open-sources`，进入技能来源子页）；点击同步进入整页 pageLock 并后台 reload，成功由刷新后的路径表表达，无成功提示；失败发应用内错误通知 `skills-sync-detected-error`（常驻手动关闭，fallback `同步已存在技能路径失败。`）。技能路径表头动作区（`skills-paths-actions`）放 `新增技能路径`（主按钮，打开创建技能路径弹窗，runningAction 禁用）与 `刷新`（`skills-refresh`）。
 - 技能来源子页（表头上方动作区，`skills-sources-actions`）：按来源搜索输入框（`placeholder="按来源搜索..."`，200ms 防抖；按 `label`/`description` 大小写不敏感过滤；无匹配显示「当前没有匹配的来源。」；搜索词在面板局部状态，刷新重置）、「新增来源」主按钮、「导出 JSON」次按钮（disabled 当 runningAction 或无可见 git 来源；导出范围是当前搜索过滤后可见的 git 来源）、刷新。
 - 展示区顶部：整页读取错误条（LoadError，retrying=runningAction，重试 `retryWorkspaceState`）、文档级问题提示条（YAML 读不出来时 hint 提示直接改文件；不显示卡片表面）；不额外放「正在检查状态...」等面板级 loading 提示，加载态由按钮 Busy/弹窗按钮自身忙态与内容占位表达。
 
@@ -169,6 +169,13 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 确认弹窗：eyebrow 技能路径，标题 `删除技能路径: <name>`，描述 `删除只移除这条技能路径，不会移除任何 skills：已写入的目录链接与目录里的内容都原样保留。想清掉某条链接，先在「管理技能」里单独移除。`，取消/「确认删除」（loading「删除中...」）；失败默认 `删除技能路径失败。` 发应用内错误通知 `skill-path-delete-error`（常驻手动关闭，弹窗保持可重试、不预留错误位）；成功关闭后台 reload。错误/loading/遮挡/焦点按 shared-ui。
 - 编辑弹窗的删除按钮先关闭编辑再打开此确认。
 
+### 7.4 同步已存在技能路径（自动识别全局目录）
+
+- 入口仅 Skills 首页页头按钮「同步已存在路径」（`skills-sync-detected`）；启动/刷新/进入页面不自动扫描或改写 config.yaml，删除自动加入的路径后不会自动补回，需要时由用户再次点击按钮。
+- 后端 `SyncDetectedSkillPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的全局技能目录（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是目录）：解析失败、不存在或不是目录的跳过；只有磁盘上真实存在的目录才补齐。
+- 去重与命名：新条目名取工具产品名 `spec.Label`（Codex / Claude Code / OpenCode / Grok Build / Pi / DeepSeek Harness / HermesAgent 等），目录写 `DisplayPath(resolved)`；已有条目名与产品名或内置键同名（忽略大小写）跳过；已有条目（任意名字）解析/规范化后的目录与候选相同也跳过；已有条目一律保留不覆盖/不删除。
+- 单次扫描后一次性 `Commit` 写回；无新增不写盘。返回 `{added, updatedPaths}`（`added` 为按清单顺序的新增条目名；`updatedPaths` 为 config.yaml，空新增时为空数组）。写盘失败整份不生效，UI 发应用内错误通知 `skills-sync-detected-error`（常驻手动关闭，fallback `同步已存在技能路径失败。`）；成功由后台 reload 后的路径表表达。操作幂等：再次点击不会重复添加。
+
 ## 8. 路径侧：管理技能（SkillPathManageDialog）
 
 标题 `管理技能: <pathName>`（别名路径也可标题仍同）；eyebrow 技能路径；关闭 disabled=busy；底部 actions 区域：未应用改动提示（`N 个来源有未应用改动`）常驻在动作区左侧 + 主按钮「应用更改」（busy/readOnly/无 dirty 时禁用；applying 时「应用中...」）；不预留错误/结果槽位，操作错误与警告走应用内通知。
@@ -266,6 +273,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 |---|---|---|
 | 读取工作区 | `GetWorkspaceState` | 配置文档（含 problems）+ inspection（含目录七态、链接/来源匹配、MCP 巡检）+ skillPathOverviews（路径摘要与来源关联计数，单次扫描，见决策记录 2026-12-25-workspace-state-single-scan） |
 | 技能路径预设 / 创建 / 更新 / 删除 | `GetSkillPathPresets`、`CreateSkillPath`、`UpdateSkillPath`、`DeleteSkillPath` | 预设按 env 解析；创建/更新必填校验与同组唯一由后端；删除只删登记不移内容 |
+| 同步已存在技能路径 | `SyncDetectedSkillPaths` | 按 `AgentSpecs` 检测磁盘上真实存在的全局技能目录并补写未登记路径；仅按钮触发；返回 `{added, updatedPaths}` |
 | 来源目录/文件选择 | `SelectLocalSkillSourceDirectory`、`SelectSkillBatchImportFile`、`SelectSkillPathDirectory`、`SelectProjectDirectory` | 取消返回 null；目录选择用于导入/技能路径/项目根目录；批量导入文件返回 path+content |
 | 导入来源/发现/过滤 | `DiscoverGitSkills`、`DiscoverLocalSkills`、`FilterDiscoveredSkills`、`ImportDiscoveredSkills`、`ImportBatchGitSkills` | 发现可触发 git clone/fetch（不受取消槽？注意旧限制：导入 discover 不参与取消）；导入只写 config；批量按 JSON 逐来源导入并逐项结果 |
 | 来源更新/删除/刷新/取消 | `UpdateSkillSource`、`DeleteSkillSource`、`DeleteSkillSources`（无 UI）、`RefreshGitSkillSource`、`CancelSkillSourceFetch` | 更新只改 config 不自动同步；删除先清理链接/共享 cache 再写登记（清理在前提交在后）；刷新返回 cancelled 标志；取消单槽（当前拉取） |

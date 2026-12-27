@@ -1069,6 +1069,240 @@ func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
 	}
 }
 
+func TestMCP19UnmanagedMcpQuickFill(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	state.Document.Config.McpPaths = []domain.McpPathView{
+		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+		{Name: "p2", ConfigPath: "/tmp/p2.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+	}
+	state.Inspection.McpPaths = []domain.McpPathInspection{
+		{PathID: "p1", State: domain.PathStatePresent, Detail: "目标配置读取成功。", Entries: []domain.McpPathEntryInspection{
+			{Name: "alpha", Managed: true, Detail: "目标配置里已经存在同名条目。"},
+			{Name: "manual-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。", Prefill: &domain.McpEntryPrefill{
+				Transport: domain.TransportStdio, Command: strPtr("npx"),
+				Args: []string{"-y", "manual-pkg"}, Env: map[string]string{"KEY": "value"}, Headers: map[string]string{}, Timeout: uint64Ptr(1500),
+			}},
+			{Name: "remote-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。", Prefill: &domain.McpEntryPrefill{
+				Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{},
+				URL: strPtr("https://remote.example/mcp"), Headers: map[string]string{"X-Key": "value"},
+			}},
+		}},
+		{PathID: "p2", State: domain.PathStatePresent, Detail: "目标配置读取成功。", Entries: []domain.McpPathEntryInspection{
+			{Name: "manual-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。", Prefill: &domain.McpEntryPrefill{
+				Transport: domain.TransportSSE, Args: []string{}, Env: map[string]string{},
+				URL: strPtr("https://duplicate.example/sse"), Headers: map[string]string{},
+			}},
+			{Name: "broken-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。"},
+		}},
+	}
+	api := newFakeAPI(state)
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-paths-table-header")
+	openMcpServers(t, app)
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	waitExists(t, app, "id:mcp-unmanaged-row")
+	waitExists(t, app, "text:未受管控：")
+	for _, name := range []string{"broken-tool", "manual-tool", "remote-tool"} {
+		if !app.Exists("id:mcp-unmanaged-fill-" + name) {
+			t.Fatalf("missing unmanaged fill button: %s", name)
+		}
+	}
+	if app.Exists("id:mcp-unmanaged-fill-alpha") {
+		t.Fatal("managed entries must not appear in the unmanaged row")
+	}
+	if got := app.Find("id:mcp-unmanaged-fill-manual-tool").Props.Label; got != "快速填写 MCP：manual-tool" {
+		t.Fatalf("unmanaged button label = %q", got)
+	}
+
+	// Validation errors clear when quick fill applies a candidate.
+	app.Press("id:mcp-submit")
+	waitExists(t, app, "text:请填写 MCP 名称。")
+	waitExists(t, app, "text:stdio 模式需要填写 command。")
+	app.Press("id:mcp-unmanaged-fill-manual-tool")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-name").Text == "manual-tool" })
+	waitGone(t, app, "text:请填写 MCP 名称。")
+	waitGone(t, app, "text:stdio 模式需要填写 command。")
+	if got := app.Find("id:mcp-command").Text; got != "npx" {
+		t.Fatalf("command after quick fill = %q", got)
+	}
+	if got := app.Find("id:mcp-args").Text; got != "-y\nmanual-pkg" {
+		t.Fatalf("args after quick fill = %q", got)
+	}
+	if got := app.Find("id:mcp-env").Text; got != "KEY=value" {
+		t.Fatalf("env after quick fill = %q", got)
+	}
+	if got := app.Find("id:mcp-timeout >> role:spinbutton").Text; got != "1500" {
+		t.Fatalf("timeout after quick fill = %q", got)
+	}
+	if !app.Find("id:mcp-transport-stdio").Props.Pressed {
+		t.Fatal("stdio quick fill should select stdio transport")
+	}
+	if api.count("CreateWorkspaceMCP") != 0 {
+		t.Fatal("quick fill must not create the server by itself")
+	}
+
+	// Switching candidate replaces every field and switches transport.
+	app.Press("id:mcp-unmanaged-fill-remote-tool")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-name").Text == "remote-tool" })
+	waitExists(t, app, "id:mcp-url")
+	if got := app.Find("id:mcp-url").Text; got != "https://remote.example/mcp" {
+		t.Fatalf("url after remote quick fill = %q", got)
+	}
+	if got := app.Find("id:mcp-headers").Text; got != "X-Key=value" {
+		t.Fatalf("headers after remote quick fill = %q", got)
+	}
+	if got := app.Find("id:mcp-timeout >> role:spinbutton").Text; got != "" {
+		t.Fatalf("remote timeouts should clear: %q", got)
+	}
+	if !app.Find("id:mcp-transport-http").Props.Pressed {
+		t.Fatal("remote quick fill should select http transport")
+	}
+	app.Press("id:mcp-submit")
+	waitGone(t, app, "id:mcp-create-dialog")
+	if api.count("CreateWorkspaceMCP") != 1 {
+		t.Fatalf("CreateWorkspaceMCP calls = %d", api.count("CreateWorkspaceMCP"))
+	}
+	remotePayload, ok := api.args("CreateWorkspaceMCP")[0].(mcpPayload)
+	if !ok || remotePayload.Name != "remote-tool" || remotePayload.Transport != domain.TransportHTTP ||
+		remotePayload.URL == nil || *remotePayload.URL != "https://remote.example/mcp" ||
+		remotePayload.Headers["X-Key"] != "value" || remotePayload.Command != nil || remotePayload.Timeout != nil {
+		t.Fatalf("remote quick fill payload = %+v", remotePayload)
+	}
+
+	// Stdio candidate keeps args/env/timeout and submits through the normal path.
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	app.Press("id:mcp-unmanaged-fill-manual-tool")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-name").Text == "manual-tool" })
+	app.Press("id:mcp-submit")
+	waitGone(t, app, "id:mcp-create-dialog")
+	if api.count("CreateWorkspaceMCP") != 2 {
+		t.Fatalf("CreateWorkspaceMCP calls = %d", api.count("CreateWorkspaceMCP"))
+	}
+	stdioPayload, ok := api.args("CreateWorkspaceMCP")[0].(mcpPayload)
+	if !ok || stdioPayload.Name != "manual-tool" || stdioPayload.Transport != domain.TransportStdio ||
+		stdioPayload.Command == nil || *stdioPayload.Command != "npx" ||
+		len(stdioPayload.Args) != 2 || stdioPayload.Env["KEY"] != "value" ||
+		stdioPayload.Timeout == nil || *stdioPayload.Timeout != 1500 || stdioPayload.URL != nil {
+		t.Fatalf("stdio quick fill payload = %+v", stdioPayload)
+	}
+
+	// Malformed entries still appear; clicking fills only the name.
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	app.Press("id:mcp-unmanaged-fill-broken-tool")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-name").Text == "broken-tool" })
+	if app.Find("id:mcp-command").Text != "" || app.Find("id:mcp-timeout >> role:spinbutton").Text != "" || !app.Find("id:mcp-transport-stdio").Props.Pressed {
+		t.Fatal("entry without prefill should reset to an empty stdio form")
+	}
+	app.Press("id:mcp-create-close")
+	waitGone(t, app, "id:mcp-create-dialog")
+
+	// Edit mode must not render the unmanaged quick-fill row.
+	app.Press("id:mcp-card-edit-alpha")
+	waitExists(t, app, "id:mcp-create-dialog")
+	if app.Exists("id:mcp-unmanaged-row") {
+		t.Fatal("edit dialog must not show unmanaged quick fill")
+	}
+	app.Press("id:mcp-create-close")
+	waitGone(t, app, "id:mcp-create-dialog")
+
+	// Refreshed state without unmanaged entries hides the row.
+	refreshed := emptyState()
+	refreshed.Document.Config.Mcps = state.Document.Config.Mcps
+	refreshed.Document.Config.McpPaths = state.Document.Config.McpPaths
+	api.setState(refreshed)
+	app.Press("id:mcp-refresh")
+	waitExists(t, app, "id:mcp-servers-table-header")
+	app.Press("id:mcp-create-open")
+	waitExists(t, app, "id:mcp-create-dialog")
+	if app.Exists("id:mcp-unmanaged-row") {
+		t.Fatal("empty unmanaged candidates must hide the quick-fill row")
+	}
+}
+
+func TestSKILLS19SyncDetectedPathButton(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skills-paths-table-header")
+	waitExists(t, app, "id:skills-sync-detected")
+	if got := app.Find("id:skills-sync-detected").Props.Label; got != "同步已存在路径" {
+		t.Fatalf("skills sync button label = %q", got)
+	}
+	if api.count("SyncDetectedSkillPaths") != 0 {
+		t.Fatal("loading the Skills page must not auto-sync detected paths")
+	}
+
+	api.onSyncDetectedSkillPaths = func() (*domain.DetectedPathSyncResult, error) {
+		updated := emptyState()
+		updated.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "Codex", Dir: "/tmp/home/.agents/skills"}}
+		updated.Inspection.SkillPaths = []domain.SkillPathInspection{{Name: "Codex", DirExists: true, DirState: domain.SkillPathDirReady}}
+		api.setState(updated)
+		return &domain.DetectedPathSyncResult{Added: []string{"Codex"}, UpdatedPaths: []string{"/tmp/config.yaml"}}, nil
+	}
+	app.Press("id:skills-sync-detected")
+	waitExists(t, app, "text:Codex")
+	if api.count("SyncDetectedSkillPaths") != 1 {
+		t.Fatalf("SyncDetectedSkillPaths calls = %d", api.count("SyncDetectedSkillPaths"))
+	}
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("success should background reload workspace state, calls = %d", api.count("GetWorkspaceState"))
+	}
+
+	api.onSyncDetectedSkillPaths = func() (*domain.DetectedPathSyncResult, error) {
+		return nil, errString("扫描失败示例")
+	}
+	app.Press("id:skills-sync-detected")
+	waitExists(t, app, "id:skills-sync-detected-error >> text:扫描失败示例")
+	if !app.Exists("text:Codex") {
+		t.Fatal("failed sync must keep the existing path table")
+	}
+}
+
+func TestMCP20SyncDetectedPathButton(t *testing.T) {
+	api := newFakeAPI(emptyState())
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-paths-table-header")
+	waitExists(t, app, "id:mcp-sync-detected")
+	if got := app.Find("id:mcp-sync-detected").Props.Label; got != "同步已存在路径" {
+		t.Fatalf("mcp sync button label = %q", got)
+	}
+	if api.count("SyncDetectedMcpPaths") != 0 {
+		t.Fatal("loading the MCP page must not auto-sync detected paths")
+	}
+
+	api.onSyncDetectedMcpPaths = func() (*domain.DetectedPathSyncResult, error) {
+		updated := emptyState()
+		updated.Document.Config.McpPaths = []domain.McpPathView{{
+			Name: "Claude Code", ConfigPath: "/tmp/home/.claude.json",
+			ConfigPrefix: "mcpServers", PrefixRequired: true,
+		}}
+		api.setState(updated)
+		return &domain.DetectedPathSyncResult{Added: []string{"Claude Code"}, UpdatedPaths: []string{"/tmp/config.yaml"}}, nil
+	}
+	app.Press("id:mcp-sync-detected")
+	waitExists(t, app, "text:Claude Code")
+	if api.count("SyncDetectedMcpPaths") != 1 {
+		t.Fatalf("SyncDetectedMcpPaths calls = %d", api.count("SyncDetectedMcpPaths"))
+	}
+	if api.count("GetWorkspaceState") != 2 {
+		t.Fatalf("success should background reload workspace state, calls = %d", api.count("GetWorkspaceState"))
+	}
+
+	api.onSyncDetectedMcpPaths = func() (*domain.DetectedPathSyncResult, error) {
+		return nil, errString("写配置失败示例")
+	}
+	app.Press("id:mcp-sync-detected")
+	waitExists(t, app, "id:mcp-sync-detected-error >> text:写配置失败示例")
+	if !app.Exists("text:Claude Code") {
+		t.Fatal("failed sync must keep the existing MCP path table")
+	}
+}
+
 func TestMCP03TimeoutNumericInputEmptyClearsValue(t *testing.T) {
 	api := newFakeAPI(emptyState())
 	app := startMcpView(t, api)

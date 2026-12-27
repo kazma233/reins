@@ -75,15 +75,18 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	}
 	for _, id := range []string{
 		"skills-page", "skills-panel", "skills-refresh",
-		"skills-panel-actions", "skills-panel-body", "skills-open-sources", "skills-add-path",
+		"skills-panel-actions", "skills-panel-body", "skills-sync-detected", "skills-open-sources", "skills-add-path",
 		"skills-paths-actions", "skills-paths-column", "skills-paths-header", "skills-paths-scroll",
 		"skills-paths-table", "skills-paths-table-header", "skill-path-card-0",
 	} {
 		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
 	}
 	skillsHeader := app.Find("id:page-header").WindowFrame()
-	if frame := app.Find("id:skills-open-sources").WindowFrame(); frame.Origin.X < skillsHeader.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > skillsHeader.Origin.X+skillsHeader.Size.Width+0.5 {
-		t.Fatalf("management entry must stay in the page header: entry=%+v header=%+v", frame, skillsHeader)
+	for _, id := range []string{"skills-open-sources", "skills-sync-detected"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.X < skillsHeader.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > skillsHeader.Origin.X+skillsHeader.Size.Width+0.5 {
+			t.Fatalf("page header action %s must stay in the page header: entry=%+v header=%+v", id, frame, skillsHeader)
+		}
 	}
 	skillsPathsHeader := app.Find("id:skills-paths-header").WindowFrame()
 	for _, id := range []string{"skills-add-path", "skills-refresh"} {
@@ -155,15 +158,18 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	}
 	for _, id := range []string{
 		"mcp-page", "mcp-panel", "mcp-refresh",
-		"mcp-panel-actions", "mcp-panel-body", "mcp-sync-open", "mcp-path-create-open", "mcp-open-servers",
+		"mcp-panel-actions", "mcp-panel-body", "mcp-sync-open", "mcp-path-create-open", "mcp-sync-detected", "mcp-open-servers",
 		"mcp-paths-actions", "mcp-paths-column", "mcp-paths-header", "mcp-paths-scroll",
 		"mcp-paths-table", "mcp-paths-table-header", "mcp-path-card-0",
 	} {
 		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
 	}
 	mcpHeader := app.Find("id:page-header").WindowFrame()
-	if frame := app.Find("id:mcp-open-servers").WindowFrame(); frame.Origin.X < mcpHeader.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > mcpHeader.Origin.X+mcpHeader.Size.Width+0.5 {
-		t.Fatalf("management entry must stay in the page header: entry=%+v header=%+v", frame, mcpHeader)
+	for _, id := range []string{"mcp-open-servers", "mcp-sync-detected"} {
+		frame := app.Find("id:" + id).WindowFrame()
+		if frame.Origin.X < mcpHeader.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > mcpHeader.Origin.X+mcpHeader.Size.Width+0.5 {
+			t.Fatalf("page header action %s must stay in the page header: entry=%+v header=%+v", id, frame, mcpHeader)
+		}
 	}
 	mcpPathsHeader := app.Find("id:mcp-paths-header").WindowFrame()
 	for _, id := range []string{"mcp-sync-open", "mcp-path-create-open", "mcp-refresh"} {

@@ -344,6 +344,22 @@ type McpPathEntryInspection struct {
 	Name    string `json:"name"`
 	Managed bool   `json:"managed"`
 	Detail  string `json:"detail"`
+	// Prefill：未受管控条目按所属 writer 反读出的 canonical 预填配置；
+	// 受管条目与无法识别的结构不携带（omitempty）。
+	Prefill *McpEntryPrefill `json:"prefill,omitempty"`
+}
+
+// McpEntryPrefill：目标配置文件里既有条目解析出的 canonical MCP 配置，
+// 供新增服务弹窗的未受管控快捷回填。字段口径与 McpConfigView 的连接字段
+// 一致（超时统一毫秒；无值可空字段写 null，集合归一为空数组/空对象）。
+type McpEntryPrefill struct {
+	Transport McpTransport      `json:"transport"`
+	Command   *string           `json:"command"`
+	Args      []string          `json:"args"`
+	Env       map[string]string `json:"env"`
+	URL       *string           `json:"url"`
+	Headers   map[string]string `json:"headers"`
+	Timeout   *uint64           `json:"timeout"`
 }
 
 // SkillPathInspection：技能路径巡检（dirLink 为「写 null」的 Option）。
@@ -388,6 +404,14 @@ type SkillSyncItem struct {
 // WorkspaceMcpMutationResult：MCP 增删改结果。
 type WorkspaceMcpMutationResult struct {
 	ServerName   string   `json:"serverName"`
+	UpdatedPaths []string `json:"updatedPaths"`
+}
+
+// DetectedPathSyncResult：同步已存在全局路径（技能路径/MCP 路径自动识别）
+// 的结果。added 为按 AgentSpecs 顺序新增的条目名；updatedPaths 为写出的
+// config.yaml（无新增时为空数组，不写盘）。
+type DetectedPathSyncResult struct {
+	Added        []string `json:"added"`
 	UpdatedPaths []string `json:"updatedPaths"`
 }
 

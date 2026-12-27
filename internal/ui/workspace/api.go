@@ -26,6 +26,8 @@ type API interface {
 	GetMcpPathPresets() ([]domain.McpPathPreset, error)
 	GetMcpFormatInfos() ([]domain.McpFormatInfo, error)
 	GetProjectPathPresets(projectDir string) ([]domain.ProjectPathPreset, error)
+	SyncDetectedSkillPaths() (*domain.DetectedPathSyncResult, error)
+	SyncDetectedMcpPaths() (*domain.DetectedPathSyncResult, error)
 
 	SelectLocalSkillSourceDirectory(current *string) (*domain.WorkspaceSelection, error)
 	SelectSkillBatchImportFile() (*domain.SkillBatchImportFile, error)
@@ -91,6 +93,14 @@ func (a *serviceAPI) GetMcpFormatInfos() ([]domain.McpFormatInfo, error) {
 
 func (a *serviceAPI) GetProjectPathPresets(projectDir string) ([]domain.ProjectPathPreset, error) {
 	return a.svc.GetProjectPathPresets(projectDir)
+}
+
+func (a *serviceAPI) SyncDetectedSkillPaths() (*domain.DetectedPathSyncResult, error) {
+	return a.svc.SyncDetectedSkillPaths()
+}
+
+func (a *serviceAPI) SyncDetectedMcpPaths() (*domain.DetectedPathSyncResult, error) {
+	return a.svc.SyncDetectedMcpPaths()
 }
 
 func (a *serviceAPI) SelectLocalSkillSourceDirectory(current *string) (*domain.WorkspaceSelection, error) {

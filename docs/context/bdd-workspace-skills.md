@@ -168,6 +168,13 @@
 **Then** 问题行按 [bdd-workspace §WS-06/07](bdd-workspace.md) 展示删除；来源问题删除确认含 duplicate 标记（configSkillSources 含同 id 时 true）；技能路径问题删除确认只删登记；无名字不显示删除、`$zero` 顶部说明无删除。  
 **And** 常见错误文案契约由 Go 域测试保留并能经 UI 展示：路径条目名/目录不能为空、`技能路径已存在：`/`技能路径不存在：`、`未找到来源：`、`skill source id 重复：`、`发现空的 skill source id。`、`发现空的 skill path 条目名。`、`未找到 discovery：`、`批量导入内容不能为空。`、`内容至少需要 1 个 git 来源。`、`第 N 个来源缺少 repo/ref。`、`include patterns 不能包含空字符串。`、`无法解析 git 仓库 owner/repo：`、`加载来源失败。`、`读取预设失败。`、`选择技能目录失败。`、`添加/更新/删除技能路径失败。`、`读取来源技能失败。`、`读取技能路径内容失败。`、`同步预演失败。`、`应用更改失败。`、`移除失败。`、`读取来源更新预演失败。`、`读取来源移除预演失败。`、`来源不可发现。`、`拉取最新内容失败：`、`正在…`、`该工具没有可用的项目内路径。`、`读取项目内路径失败。`、`选择项目目录失败。`、`缺少本地来源目录。`、`缺少 git 仓库地址。`、`发现 git skills 失败。`、`未找到来源`、`读取批量导入文件失败：`、`更新导入来源失败。`、`删除来源 <label> 失败。`。后端严格/按条目解析文案以现有测试为准。
 
+## SKILLS-19 同步已存在技能路径（自动识别全局技能目录）
+
+**Given** 隔离 HOME/重定向下若干全局技能目录存在（如 Codex `~/.agents/skills`、Claude Code `~/.claude/skills`、OpenCode `~/.config/opencode/skills`、Grok `$GROK_HOME/skills`），另一些缺失或该路径是普通文件；config.yaml 已有同名不同路径/同路径不同名/无关条目。  
+**When** 在 Skills 首页点击页头「同步已存在路径」（`id:skills-sync-detected`）。  
+**Then** 仅按钮触发（首载/刷新不自动调用 `SyncDetectedSkillPaths`）；按钮 runningAction 期间禁用；调用 `SyncDetectedSkillPaths()` 占整页锁并后台 reload；成功由路径表出现新增行表达，无成功提示；失败发应用内错误通知 `skills-sync-detected-error`（常驻手动关闭，fallback「同步已存在技能路径失败。」）。  
+**And** 后端规则：按 `AgentSpecs` 顺序检测磁盘上真实存在的全局技能目录（解析 env 重定向、必须是目录；不存在/文件/解析失败跳过）；新条目名取产品名 `spec.Label`、目录为解析后的规范路径；已有条目名与产品名或内置键同名（忽略大小写）或已有条目规范化目录与候选相同则跳过；已有条目保留不覆盖；无新增不写盘，有新增单次原子提交；返回 `{added, updatedPaths}`（`added` 按清单顺序，空新增 `updatedPaths=[]`）；幂等重复点击不重复添加；用户删除自动加入条目不自动回补，再点按钮可补回。`TestSKILLS19SyncDetectedPathButton`、`TestSyncDetectedSkillPathsAddsOnlyExistingGlobalDirs`、`TestWorkspaceToplevelPagesTablesFitWindow` 覆盖。
+
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
 - `TestSKILLS01PanelActionsSearchAndExportScope`
@@ -188,6 +195,7 @@
 - `TestSKILLS16SourceAssociatedPreviewsCachePullCancelDegrade`
 - `TestSKILLS17SourceAssociatedUpdateAndThreeLevelRemoval`
 - `TestSKILLS18SkillProblemsAndDomainErrorMessages`
+- `TestSKILLS19SyncDetectedPathButton`
 
 ## 旧测试去向
 

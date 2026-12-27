@@ -68,6 +68,18 @@ func (s *WorkspaceService) GetWorkspaceState() (*WorkspaceState, error) {
 	return WorkspaceStateInner(s.store)
 }
 
+// SyncDetectedSkillPaths：同步磁盘上已存在的全局技能目录（仅按钮触发）。
+func (s *WorkspaceService) SyncDetectedSkillPaths() (*DetectedPathSyncResult, error) {
+	logger.Info("sync_detected_skill_paths")
+	return SyncDetectedSkillPathsInner(s.store)
+}
+
+// SyncDetectedMcpPaths：同步磁盘上已存在的全局 MCP 配置文件（仅按钮触发）。
+func (s *WorkspaceService) SyncDetectedMcpPaths() (*DetectedPathSyncResult, error) {
+	logger.Info("sync_detected_mcp_paths")
+	return SyncDetectedMcpPathsInner(s.store)
+}
+
 // SelectLocalSkillSourceDirectory 对齐 select_local_skill_source_directory。
 func (s *WorkspaceService) SelectLocalSkillSourceDirectory(sourcePath *string) (*WorkspaceSelection, error) {
 	return SelectLocalSkillSourceDirectoryInner(s.dialog, sourcePath)

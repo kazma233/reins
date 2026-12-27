@@ -8,9 +8,10 @@ import (
 	domain "reins/internal/workspace"
 )
 
-func strPtr(v string) *string { return &v }
-func int64Ptr(v int64) *int64 { return &v }
-func intPtr(v int) *int       { return &v }
+func strPtr(v string) *string    { return &v }
+func int64Ptr(v int64) *int64    { return &v }
+func intPtr(v int) *int          { return &v }
+func uint64Ptr(v uint64) *uint64 { return &v }
 
 func TestConfigProblemsRules(t *testing.T) {
 	if canDeleteConfigProblem(domain.ConfigProblem{Kind: domain.ConfigEntrySkillPath, ID: "x"}) != true {
@@ -282,6 +283,65 @@ func TestMcpFormValidationParsingAndPayload(t *testing.T) {
 	noTimeout := formFromMcp(domain.McpConfigView{Name: "x", Transport: domain.TransportStdio, Command: strPtr("c"), Timeout: nil})
 	if noTimeout.Timeout != "" {
 		t.Fatalf("nil timeout should map to empty: %q", noTimeout.Timeout)
+	}
+}
+
+func TestMcpUnmanagedCandidateRules(t *testing.T) {
+	if got := unmanagedMcpCandidates(nil); len(got) != 0 {
+		t.Fatalf("nil inspection candidates = %+v", got)
+	}
+	first := &domain.McpEntryPrefill{Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{}, URL: strPtr("https://first.example/mcp"), Headers: map[string]string{}, Timeout: uint64Ptr(1500)}
+	second := &domain.McpEntryPrefill{Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{}, URL: strPtr("https://second.example/mcp"), Headers: map[string]string{}}
+	zetaPrefill := &domain.McpEntryPrefill{Transport: domain.TransportStdio, Command: strPtr("node"), Args: []string{"server.js"}, Env: map[string]string{"B": "2", "A": "1"}, Headers: map[string]string{}, Timeout: uint64Ptr(2500)}
+	inspection := &domain.WorkspaceInspection{McpPaths: []domain.McpPathInspection{
+		{PathID: "p1", Entries: []domain.McpPathEntryInspection{
+			{Name: "zeta", Managed: false, Detail: "非受管"},
+			{Name: "alpha", Managed: true, Detail: "已存在", Prefill: zetaPrefill},
+			{Name: "dup", Managed: false, Detail: "非受管"},
+		}},
+		{PathID: "p2", Entries: []domain.McpPathEntryInspection{
+			{Name: "dup", Managed: false, Detail: "非受管", Prefill: first},
+			{Name: "dup", Managed: false, Detail: "非受管", Prefill: second},
+			{Name: "zeta", Managed: false, Detail: "非受管", Prefill: zetaPrefill},
+		}},
+	}}
+	candidates := unmanagedMcpCandidates(inspection)
+	names := make([]string, 0, len(candidates))
+	byName := map[string]unmanagedMcpCandidate{}
+	for _, candidate := range candidates {
+		names = append(names, candidate.Name)
+		byName[candidate.Name] = candidate
+	}
+	if strings.Join(names, ",") != "dup,zeta" {
+		t.Fatalf("candidates should be deduped and sorted: %v", names)
+	}
+	if byName["dup"].Prefill == nil || byName["dup"].Prefill.URL == nil || *byName["dup"].Prefill.URL != "https://first.example/mcp" {
+		t.Fatalf("first decodable duplicate should win: %+v", byName["dup"])
+	}
+	if byName["zeta"].Prefill == nil || byName["zeta"].Prefill.Command == nil || *byName["zeta"].Prefill.Command != "node" {
+		t.Fatalf("nil prefill duplicate should upgrade to decodable one: %+v", byName["zeta"])
+	}
+
+	stdioForm := formFromUnmanagedMcp("zeta", zetaPrefill)
+	if stdioForm.OriginalName != nil || stdioForm.Name != "zeta" || stdioForm.Transport != domain.TransportStdio {
+		t.Fatalf("stdio form basics = %+v", stdioForm)
+	}
+	if stdioForm.Command != "node" || stdioForm.Args != "server.js" || stdioForm.Env != "A=1\nB=2" || stdioForm.Timeout != "2500" {
+		t.Fatalf("stdio form fields = %+v", stdioForm)
+	}
+	if stdioForm.URL != "" || stdioForm.Headers != "" || len(stdioForm.Errors) != 0 {
+		t.Fatalf("stdio form should clear unrelated fields/errors: %+v", stdioForm)
+	}
+	remoteForm := formFromUnmanagedMcp("remote", first)
+	if remoteForm.Transport != domain.TransportHTTP || remoteForm.URL != "https://first.example/mcp" || remoteForm.Timeout != "1500" {
+		t.Fatalf("remote form = %+v", remoteForm)
+	}
+	if remoteForm.Command != "" || remoteForm.Args != "" || remoteForm.Env != "" || remoteForm.Headers != "" {
+		t.Fatalf("remote form should clear unrelated fields: %+v", remoteForm)
+	}
+	nameOnly := formFromUnmanagedMcp("plain", nil)
+	if nameOnly.Name != "plain" || nameOnly.Transport != domain.TransportStdio || nameOnly.Command != "" || nameOnly.URL != "" || nameOnly.Timeout != "" {
+		t.Fatalf("name-only form = %+v", nameOnly)
 	}
 }
 

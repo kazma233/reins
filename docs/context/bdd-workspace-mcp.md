@@ -159,6 +159,22 @@
 **Then** 整页锁（弹窗局部选择器/预演只锁弹窗）；成功由后台 `reloadWorkspaceState({background:true})` 与对象/矩阵状态表达；字段/表单错误与 LoadError 原位保留；操作结果错误/警告与无法归属的临时信息走应用内通知（错误与警告常驻手动关闭，其他通知 1 秒），不在列表/卡片/弹窗内预留临时结果或错误位；对话框栈叠放顺序遵循 shared-ui（确认/重命名确认叠在编辑弹窗上，预演确认叠在同步弹窗上）；Esc 只关栈顶；关闭按钮 loading/busy 时禁用；恢复焦点；无取消同步的旧批量/Abort 功能不复活。  
 **And** workspace 共享状态/动作/问题卡/刷新/对话框规则由 [bdd-workspace](bdd-workspace.md) 覆盖；不重复实现格式/字段映射/判重/冲突判定于 UI，UI 只消费后端类型化结果。
 
+## MCP-19 新增服务弹窗：未受管控 MCP 快捷回填
+
+**Given** 工作区巡检 `inspection.mcpPaths` 含未受管控条目（`managed=false`，带 writer 反读的 canonical `prefill`）与受管条目，跨路径有同名未受管控条目，或含无法解析 `prefill` 的未受管控条目；无候选边界。  
+**When** 打开「新增 MCP 服务」弹窗。  
+**Then** 创建形态 body 顶部渲染 `mcp-unmanaged-row`：文本 `未受管控：` + 去重后按名称字典序排列的可点击名称按钮（`mcp-unmanaged-fill-{name}`，`RoleButton`，可访问名含「快速填写 MCP：{name}」）；受管条目不出现、同名只出现一次、同名优先展示带 `prefill` 的条目；无未受管控条目不渲染该行；编辑形态不渲染；工作区状态刷新后候选随之更新。  
+**When** 点击未受管控名称。  
+**Then** 按该条目 `prefill` 回填表单 `name` 与 `transport/command/args/env/url/headers/timeout`（args 每行一个、env/headers 排序 `KEY=VALUE` 每行、timeout 毫秒数字字符串），清空全部字段与 `errors.form`；`prefill` 缺失时只填 `name` 并回到 stdio 空连接字段；弹窗保持创建形态不关闭、不调用 `CreateWorkspaceMCP`；切换另一候选覆盖回填；回填字段可编辑并按正常校验提交 `CreateWorkspaceMCP`。  
+**And** 后端/writer 测试覆盖：common JSON/TOML/YAML、opencode（local command 数组/environment、remote url/headers、timeout 毫秒）、grokbuild（`headers`、整数秒→毫秒）、dsh（stdio/streamable-http、toolCallTimeoutMs）反读 `prefill`；common TOML 只认 `http_headers`、grokbuild 只认 `headers`；受管条目不携带 `prefill`，无法解析的未受管控条目 `prefill` 省略且仍出现在列表；`McpPathEntryInspection` wire 形状与 `prefill` 省略语义；`TestMCP19UnmanagedMcpQuickFill`、`TestMcpUnmanagedCandidateRules`、`TestMcpEntryPrefillDecodeCommonFormats`、`TestMcpEntryPrefillDecodeOpenCodeGrokDsh`、`TestInspectionMCPPathListsManagedAndUnmanagedEntries` 覆盖。
+
+## MCP-20 同步已存在 MCP 路径（自动识别全局配置文件）
+
+**Given** 隔离 HOME/重定向下若干全局 MCP 配置文件存在（如 `~/.codex/config.toml`、`~/.claude.json`、`~/.config/opencode/opencode.json`、`$GROK_HOME/config.toml`、`~/.pi/agent/mcp.json`），另一些缺失或该路径是目录；config.yaml 已有同名不同路径/同路径不同名/无关 MCP 路径条目。  
+**When** 在 MCP 首页点击页头「同步已存在路径」（`id:mcp-sync-detected`）。  
+**Then** 仅按钮触发（首载/刷新不自动调用 `SyncDetectedMcpPaths`）；按钮 runningAction 期间禁用；调用 `SyncDetectedMcpPaths()` 占整页锁并后台 reload；成功由 MCP 路径表出现新增行表达，无成功提示；失败发应用内错误通知 `mcp-sync-detected-error`（常驻手动关闭，fallback「同步已存在 MCP 路径失败。」）。  
+**And** 后端规则：按 `AgentSpecs` 顺序检测磁盘上真实存在的全局 MCP 配置文件（解析 env 重定向、必须是文件、目录/缺失/解析失败跳过）；新条目名取产品名 `spec.Label`、`config_path` 为解析后的规范路径、`config_type`/`config_prefix` 取 `spec.Mcp`（config_type 恒显式写入，空 prefix 如 dsh/hermes 写 null）；已有条目名与产品名或内置键同名（忽略大小写）或已有条目规范化 config_path 与候选相同则跳过；已有条目保留不覆盖；无新增不写盘，有新增单次原子提交；返回 `{added, updatedPaths}`（`added` 按清单顺序，空新增 `updatedPaths=[]`）；幂等重复点击不重复添加；用户删除自动加入条目不自动回补，再点按钮可补回。`TestMCP20SyncDetectedPathButton`、`TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles`、`TestWorkspaceToplevelPagesTablesFitWindow` 覆盖。
+
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
 - `TestMCP01PanelActionsColumnsAndCards`
@@ -179,6 +195,8 @@
 - `TestMCP16OpenCodeGrokDSHWriterAndSSE`
 - `TestMCP17StrictParsingProblemsAndEnabledRemoved`
 - `TestMCP18SharedWorkspaceBehaviorAndInlineFeedback`
+- `TestMCP19UnmanagedMcpQuickFill`
+- `TestMCP20SyncDetectedPathButton`
 
 ## 旧测试去向
 

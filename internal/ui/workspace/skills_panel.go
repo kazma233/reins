@@ -110,12 +110,29 @@ func (p *skillsPanel) homeHeader() core.Node {
 		"把 skill 以目录链接装进各个技能路径；来源与落点互不绑定",
 		pageActions("skills-panel-actions",
 			ui.Button{
+				Text: "同步已存在路径", Variant: ui.ButtonSecondary, TestID: "skills-sync-detected",
+				Disabled: func() bool { return vm.running.Get() },
+				OnPress:  p.syncDetectedPaths,
+			},
+			ui.Button{
 				Text: "管理来源", Variant: ui.ButtonSecondary, TestID: "skills-open-sources",
 				Disabled: func() bool { return vm.running.Get() },
 				OnPress:  func() { vm.skillsSourcesOpen.Set(true) },
 			},
 		),
 	)
+}
+
+func (p *skillsPanel) syncDetectedPaths() {
+	runAction(p.vm, p.cx, actionOptions[*domain.DetectedPathSyncResult]{
+		pageLock: true, reload: true, errorFallback: "同步已存在技能路径失败。",
+		work: func() (*domain.DetectedPathSyncResult, error) {
+			return p.api.SyncDetectedSkillPaths()
+		},
+		onError: func(message string) {
+			p.vm.notifier.Error("skills-sync-detected-error", message)
+		},
+	})
 }
 
 func (p *skillsPanel) sourcesHeader() core.Node {

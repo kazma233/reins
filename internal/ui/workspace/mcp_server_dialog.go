@@ -422,6 +422,92 @@ func (d *mcpServerDialog) timeoutInput() core.Node {
 	})
 }
 
+func (d *mcpServerDialog) applyUnmanaged(name string) {
+	if d.busy() {
+		return
+	}
+	if d.form.GetUntracked().OriginalName != nil {
+		return
+	}
+	state := d.vm.state.GetUntracked()
+	var inspection *domain.WorkspaceInspection
+	if state != nil {
+		inspection = state.Inspection
+	}
+	for _, candidate := range unmanagedMcpCandidates(inspection) {
+		if candidate.Name != name {
+			continue
+		}
+		d.form.Set(formFromUnmanagedMcp(candidate.Name, candidate.Prefill))
+		return
+	}
+}
+
+func (d *mcpServerDialog) unmanagedNameButton(cx *core.Scope, candidate unmanagedMcpCandidate) core.Node {
+	name := candidate.Name
+	colors := ui.ColorsOf(cx)
+	return shared.Tooltip{
+		Text: name + "\n点击快速填写",
+		Trigger: core.View{
+			TestID:   "mcp-unmanaged-fill-" + name,
+			Role:     core.RoleButton,
+			Label:    "快速填写 MCP：" + name,
+			Disabled: d.busy,
+			OnPress:  func(core.PressEvent) { d.applyUnmanaged(name) },
+			Style: core.Style{
+				Padding: core.Symmetric(2, 4), CornerRadius: ui.RadiusControl,
+				MaxWidth: core.Pt(220), MinWidth: core.Pt(0),
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Hover:        &core.Style{Background: colors.Hover()},
+					Active:       &core.Style{Background: colors.Pressed()},
+					FocusVisible: ui.FocusRing(cx, 2),
+					Disabled:     ui.Dimmed(),
+				}
+			},
+			Children: []core.Node{core.Text{
+				Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+				StyleFunc: ui.Colored(colors.Accent),
+			}},
+		},
+	}
+}
+
+func (d *mcpServerDialog) unmanagedRow() core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if d.form.Get().OriginalName != nil {
+			return core.Group(nil)
+		}
+		state := d.vm.state.Get()
+		var inspection *domain.WorkspaceInspection
+		if state != nil {
+			inspection = state.Inspection
+		}
+		candidates := unmanagedMcpCandidates(inspection)
+		if len(candidates) == 0 {
+			return core.Group(nil)
+		}
+		colors := ui.ColorsOf(cx)
+		children := make([]core.Node, 0, len(candidates)+1)
+		children = append(children, core.Text{
+			Content: "未受管控：", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+		})
+		for _, candidate := range candidates {
+			children = append(children, d.unmanagedNameButton(cx, candidate))
+		}
+		return core.View{
+			TestID: "mcp-unmanaged-row",
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap,
+				Gap: 6, MinWidth: core.Pt(0),
+			},
+			Children: children,
+		}
+	})
+}
+
 func (d *mcpServerDialog) node() core.Node {
 	errorOf := func(field string) func() string {
 		return func() string {
@@ -519,6 +605,7 @@ func (d *mcpServerDialog) node() core.Node {
 		Children: []core.Node{d.timeoutInput()},
 	}
 	body := []core.Node{
+		d.unmanagedRow(),
 		shared.FieldErrorFunc(errorOf("form"), "mcp-form-error"),
 		shared.StackGap(16,
 			shared.FormGroup(shared.FormGroupProps{

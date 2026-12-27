@@ -623,6 +623,13 @@ func TestInspectionMCPPathListsManagedAndUnmanagedEntries(t *testing.T) {
 	if byName["manual-sse"].Managed || byName["manual-sse"].Detail != "该条目不在 Reins 登记里，非受管。" {
 		t.Fatalf("manual-sse should be unmanaged: %+v", byName["manual-sse"])
 	}
+	if byName["alpha"].Prefill != nil {
+		t.Fatalf("managed entry must not carry prefill: %+v", byName["alpha"].Prefill)
+	}
+	prefill := byName["manual-sse"].Prefill
+	if prefill == nil || prefill.Transport != TransportSSE || prefill.URL == nil || *prefill.URL != "https://manual.example.com" {
+		t.Fatalf("unmanaged entry should carry decoded prefill: %+v", prefill)
+	}
 	if _, missing := byName["beta"]; missing {
 		t.Fatal("beta is not written and must not be listed in path entries")
 	}

@@ -144,6 +144,7 @@ func inspectMCPPathEntries(
 			Name:    key,
 			Managed: false,
 			Detail:  "该条目不在 Reins 登记里，非受管。",
+			Prefill: mcpFormatWriterFor(path.MCPConfigType).prefillEntry(path.ConfigPath, existing[key]),
 		})
 	}
 	return McpPathInspection{

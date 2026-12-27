@@ -14,10 +14,12 @@ type fakeWorkspaceAPI struct {
 	onGetWorkspaceState func(call int) (*domain.WorkspaceState, error)
 	state               *domain.WorkspaceState
 
-	onGetSkillPathPresets func() ([]domain.SkillPathPreset, error)
-	onGetMcpPathPresets   func() ([]domain.McpPathPreset, error)
-	onGetMcpFormatInfos   func() ([]domain.McpFormatInfo, error)
-	onGetProjectPresets   func(dir string) ([]domain.ProjectPathPreset, error)
+	onGetSkillPathPresets    func() ([]domain.SkillPathPreset, error)
+	onGetMcpPathPresets      func() ([]domain.McpPathPreset, error)
+	onGetMcpFormatInfos      func() ([]domain.McpFormatInfo, error)
+	onGetProjectPresets      func(dir string) ([]domain.ProjectPathPreset, error)
+	onSyncDetectedSkillPaths func() (*domain.DetectedPathSyncResult, error)
+	onSyncDetectedMcpPaths   func() (*domain.DetectedPathSyncResult, error)
 
 	onSelectLocalSkillSourceDirectory func(current *string) (*domain.WorkspaceSelection, error)
 	onSelectSkillBatchImportFile      func() (*domain.SkillBatchImportFile, error)
@@ -137,6 +139,20 @@ func (f *fakeWorkspaceAPI) GetProjectPathPresets(projectDir string) ([]domain.Pr
 		return f.onGetProjectPresets(projectDir)
 	}
 	return nil, nil
+}
+func (f *fakeWorkspaceAPI) SyncDetectedSkillPaths() (*domain.DetectedPathSyncResult, error) {
+	f.record("SyncDetectedSkillPaths")
+	if f.onSyncDetectedSkillPaths != nil {
+		return f.onSyncDetectedSkillPaths()
+	}
+	return &domain.DetectedPathSyncResult{}, nil
+}
+func (f *fakeWorkspaceAPI) SyncDetectedMcpPaths() (*domain.DetectedPathSyncResult, error) {
+	f.record("SyncDetectedMcpPaths")
+	if f.onSyncDetectedMcpPaths != nil {
+		return f.onSyncDetectedMcpPaths()
+	}
+	return &domain.DetectedPathSyncResult{}, nil
 }
 func (f *fakeWorkspaceAPI) SelectLocalSkillSourceDirectory(current *string) (*domain.WorkspaceSelection, error) {
 	f.record("SelectLocalSkillSourceDirectory", current)
