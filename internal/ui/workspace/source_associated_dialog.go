@@ -12,12 +12,6 @@ import (
 	domain "reins/internal/workspace"
 )
 
-type assocRowOutcome struct {
-	Tone  string // success | failure
-	Label string
-	Text  string
-}
-
 type assocRowContent struct {
 	Loading bool
 	Loaded  bool
@@ -39,7 +33,6 @@ type assocRow struct {
 	StatusLabel string
 	Conflicts   []domain.SourceSyncConflict
 	RemoveLinks []domain.SkillSyncItem
-	Outcome     *assocRowOutcome
 }
 
 type assocReadResult struct {
@@ -69,22 +62,19 @@ type sourceAssociatedDialog struct {
 	sourceType  *core.Signal[string]
 	sourceLabel *core.Signal[string]
 
-	loading           *core.Signal[bool]
-	pulling           *core.Signal[bool]
-	forcePulling      *core.Signal[bool]
-	cancelled         *core.Signal[bool]
-	err               *core.Signal[string]
-	refreshError      *core.Signal[string]
-	updateFailed      *core.Signal[bool]
-	degradedReason    *core.Signal[string]
-	updatePreview     *core.Signal[*domain.SourceAssociatedUpdatePreview]
-	removePreview     *core.Signal[*domain.SourceAssociatedRemovalPreview]
-	pullDismissed     *core.Signal[bool]
-	pullDismissedNote *core.Signal[string]
-	loadGuard         shared.Guard
+	loading        *core.Signal[bool]
+	pulling        *core.Signal[bool]
+	forcePulling   *core.Signal[bool]
+	cancelled      *core.Signal[bool]
+	err            *core.Signal[string]
+	updateFailed   *core.Signal[bool]
+	degradedReason *core.Signal[string]
+	updatePreview  *core.Signal[*domain.SourceAssociatedUpdatePreview]
+	removePreview  *core.Signal[*domain.SourceAssociatedRemovalPreview]
+	pullDismissed  *core.Signal[bool]
+	loadGuard      shared.Guard
 
 	applying *core.Signal[bool]
-	outcomes *core.Signal[map[string]assocRowOutcome]
 
 	expanded        *core.Signal[map[string]bool]
 	rowContent      *core.Signal[map[string]assocRowContent]
@@ -97,43 +87,41 @@ type sourceAssociatedDialog struct {
 	removalPathID *core.Signal[string]
 	removalSkill  *core.Signal[string]
 	removalDest   *core.Signal[string]
-	removalErr    *core.Signal[string]
 	removing      *core.Signal[bool]
+
+	warningsText       string
+	refreshWarningText string
 }
 
 func newSourceAssociatedDialog(cx *core.Scope, vm *workspaceVM) *sourceAssociatedDialog {
 	return &sourceAssociatedDialog{
-		cx:                cx,
-		vm:                vm,
-		api:               vm.api,
-		open:              core.NewSignal(cx, false),
-		sourceID:          core.NewSignal(cx, ""),
-		sourceType:        core.NewSignal(cx, ""),
-		sourceLabel:       core.NewSignal(cx, ""),
-		loading:           core.NewSignal(cx, false),
-		pulling:           core.NewSignal(cx, false),
-		forcePulling:      core.NewSignal(cx, false),
-		cancelled:         core.NewSignal(cx, false),
-		err:               core.NewSignal(cx, ""),
-		refreshError:      core.NewSignal(cx, ""),
-		updateFailed:      core.NewSignal(cx, false),
-		degradedReason:    core.NewSignal(cx, ""),
-		updatePreview:     newAnySignal[*domain.SourceAssociatedUpdatePreview](cx, nil),
-		removePreview:     newAnySignal[*domain.SourceAssociatedRemovalPreview](cx, nil),
-		pullDismissed:     core.NewSignal(cx, false),
-		pullDismissedNote: core.NewSignal(cx, ""),
-		applying:          core.NewSignal(cx, false),
-		outcomes:          newAnySignal[map[string]assocRowOutcome](cx, map[string]assocRowOutcome{}),
-		expanded:          newAnySignal[map[string]bool](cx, map[string]bool{}),
-		rowContent:        newAnySignal[map[string]assocRowContent](cx, map[string]assocRowContent{}),
-		rowTokens:         map[string]uint64{},
-		removalOpen:       core.NewSignal(cx, false),
-		removalKind:       core.NewSignal(cx, ""),
-		removalPathID:     core.NewSignal(cx, ""),
-		removalSkill:      core.NewSignal(cx, ""),
-		removalDest:       core.NewSignal(cx, ""),
-		removalErr:        core.NewSignal(cx, ""),
-		removing:          core.NewSignal(cx, false),
+		cx:             cx,
+		vm:             vm,
+		api:            vm.api,
+		open:           core.NewSignal(cx, false),
+		sourceID:       core.NewSignal(cx, ""),
+		sourceType:     core.NewSignal(cx, ""),
+		sourceLabel:    core.NewSignal(cx, ""),
+		loading:        core.NewSignal(cx, false),
+		pulling:        core.NewSignal(cx, false),
+		forcePulling:   core.NewSignal(cx, false),
+		cancelled:      core.NewSignal(cx, false),
+		err:            core.NewSignal(cx, ""),
+		updateFailed:   core.NewSignal(cx, false),
+		degradedReason: core.NewSignal(cx, ""),
+		updatePreview:  newAnySignal[*domain.SourceAssociatedUpdatePreview](cx, nil),
+		removePreview:  newAnySignal[*domain.SourceAssociatedRemovalPreview](cx, nil),
+		pullDismissed:  core.NewSignal(cx, false),
+		applying:       core.NewSignal(cx, false),
+		expanded:       newAnySignal[map[string]bool](cx, map[string]bool{}),
+		rowContent:     newAnySignal[map[string]assocRowContent](cx, map[string]assocRowContent{}),
+		rowTokens:      map[string]uint64{},
+		removalOpen:    core.NewSignal(cx, false),
+		removalKind:    core.NewSignal(cx, ""),
+		removalPathID:  core.NewSignal(cx, ""),
+		removalSkill:   core.NewSignal(cx, ""),
+		removalDest:    core.NewSignal(cx, ""),
+		removing:       core.NewSignal(cx, false),
 	}
 }
 
@@ -160,20 +148,21 @@ func (d *sourceAssociatedDialog) openDialog(source domain.SkillSourceConfigView)
 	d.forcePulling.Set(false)
 	d.cancelled.Set(false)
 	d.err.Set("")
-	d.refreshError.Set("")
 	d.updateFailed.Set(false)
 	d.degradedReason.Set("")
 	d.updatePreview.Set(nil)
 	d.removePreview.Set(nil)
 	d.pullDismissed.Set(false)
-	d.pullDismissedNote.Set("")
-	d.outcomes.Set(map[string]assocRowOutcome{})
 	d.expanded.Set(map[string]bool{})
 	d.rowContent.Set(map[string]assocRowContent{})
 	d.applying.Set(false)
 	d.removing.Set(false)
 	d.removalOpen.Set(false)
-	d.removalErr.Set("")
+	d.warningsText = ""
+	d.refreshWarningText = ""
+	d.vm.notifier.Dismiss("source-associated-warning")
+	d.vm.notifier.Dismiss("source-associated-refresh-warning")
+	d.vm.notifier.Dismiss("source-associated-pull")
 	d.open.Set(true)
 	d.loadPreviews("auto", false)
 }
@@ -190,20 +179,21 @@ func (d *sourceAssociatedDialog) close() {
 	d.forcePulling.Set(false)
 	d.cancelled.Set(false)
 	d.err.Set("")
-	d.refreshError.Set("")
 	d.updateFailed.Set(false)
 	d.degradedReason.Set("")
 	d.updatePreview.Set(nil)
 	d.removePreview.Set(nil)
 	d.pullDismissed.Set(false)
-	d.pullDismissedNote.Set("")
-	d.outcomes.Set(map[string]assocRowOutcome{})
 	d.expanded.Set(map[string]bool{})
 	d.rowContent.Set(map[string]assocRowContent{})
 	d.applying.Set(false)
 	d.removing.Set(false)
 	d.removalOpen.Set(false)
-	d.removalErr.Set("")
+	d.warningsText = ""
+	d.refreshWarningText = ""
+	d.vm.notifier.Dismiss("source-associated-warning")
+	d.vm.notifier.Dismiss("source-associated-refresh-warning")
+	d.vm.notifier.Dismiss("source-associated-pull")
 	d.open.Set(false)
 	d.sourceID.Set("")
 	d.sourceType.Set("")
@@ -265,6 +255,7 @@ func (d *sourceAssociatedDialog) startRead(seq uint64, sourceID string, backgrou
 			d.removePreview.Set(result.rem.Preview)
 			out.RemoveOK = true
 		}
+		d.updatePreviewWarnings()
 		done(out)
 	})
 }
@@ -290,19 +281,12 @@ func (d *sourceAssociatedDialog) loadPreviews(pull string, background bool) {
 		d.loading.Set(true)
 		d.err.Set("")
 		d.cancelled.Set(false)
-		d.refreshError.Set("")
 		d.pullDismissed.Set(false)
-		d.pullDismissedNote.Set("")
-		d.outcomes.Set(map[string]assocRowOutcome{})
 	}
 	skipUpdate := background && d.updateFailed.GetUntracked()
 	d.startRead(seq, sourceID, background, skipUpdate, func(result assocReadResult) {
 		if background {
-			if len(result.Failures) > 0 {
-				d.refreshError.Set("后台刷新预演失败：" + strings.Join(result.Failures, "；") + " 再次改动或重开弹窗会重试。")
-			} else {
-				d.refreshError.Set("")
-			}
+			d.updateRefreshWarning(result.Failures)
 			return
 		}
 		d.loading.Set(false)
@@ -370,11 +354,7 @@ func (d *sourceAssociatedDialog) pullThenReread(seq uint64, sourceID, pull strin
 			}
 			d.pulling.Set(false)
 			d.forcePulling.Set(false)
-			if len(read.Failures) > 0 {
-				d.refreshError.Set("后台刷新预演失败：" + strings.Join(read.Failures, "；") + " 再次改动或重开弹窗会重试。")
-			} else {
-				d.refreshError.Set("")
-			}
+			d.updateRefreshWarning(read.Failures)
 			d.invalidateRowContent()
 		})
 	})
@@ -392,12 +372,12 @@ func (d *sourceAssociatedDialog) settlePull(reason string, wasCancelled bool) {
 		}
 		return
 	}
-	note := "已取消拉取，当前显示的是本地缓存。"
-	if !wasCancelled {
-		note = "拉取最新内容失败：" + reason + " 当前显示的是本地缓存。"
-	}
 	d.pullDismissed.Set(true)
-	d.pullDismissedNote.Set(note)
+	if wasCancelled {
+		d.vm.notifier.Info("source-associated-pull", "已取消拉取，当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。")
+		return
+	}
+	d.vm.notifier.Warning("source-associated-pull", "拉取最新内容失败："+reason+" 当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。")
 }
 
 func (d *sourceAssociatedDialog) cancelFetch() {
@@ -411,26 +391,6 @@ func (d *sourceAssociatedDialog) pullWithoutContent() bool {
 	return d.pulling.Get() && d.cacheState() == domain.SkillSourceCacheMissing
 }
 
-func (d *sourceAssociatedDialog) pullNotice() string {
-	if !d.pulling.Get() || d.pullWithoutContent() {
-		return ""
-	}
-	if d.forcePulling.Get() {
-		return "正在强制拉取最新内容，当前显示的是本地缓存。"
-	}
-	return "本地缓存已到刷新时间，正在后台拉取最新内容，当前显示的是本地缓存。"
-}
-
-func (d *sourceAssociatedDialog) staleNotice() string {
-	if !d.pullDismissed.Get() {
-		return ""
-	}
-	if d.cacheState() != domain.SkillSourceCacheStale {
-		return ""
-	}
-	return d.pullDismissedNote.Get() + "本次打开不再自动拉取，需要最新内容请点「强制刷新」。"
-}
-
 func (d *sourceAssociatedDialog) degraded() bool {
 	return d.updateFailed.Get() && !d.loading.Get()
 }
@@ -438,7 +398,6 @@ func (d *sourceAssociatedDialog) degraded() bool {
 func (d *sourceAssociatedDialog) rows() []assocRow {
 	updatePreview := d.updatePreview.Get()
 	removePreview := d.removePreview.Get()
-	outcomes := d.outcomes.Get()
 	removeByPath := map[string][]domain.SkillSyncItem{}
 	if removePreview != nil {
 		for _, path := range removePreview.Paths {
@@ -451,16 +410,11 @@ func (d *sourceAssociatedDialog) rows() []assocRow {
 		for _, path := range updatePreview.Paths {
 			seen[path.PathID] = true
 			counts := &assocCounts{Add: path.AddCount, Remove: path.RemoveCount, Refresh: path.RefreshCount}
-			row := assocRow{
+			rows = append(rows, assocRow{
 				PathID: path.PathID, Dir: path.Dir, Counts: counts,
 				Skipped: path.SkipReason != "", StatusLabel: skipReasonLabel(path.SkipReason),
 				Conflicts: path.Conflicts, RemoveLinks: removeByPath[path.PathID],
-			}
-			if outcome, ok := outcomes[path.PathID]; ok {
-				copy := outcome
-				row.Outcome = &copy
-			}
-			rows = append(rows, row)
+			})
 		}
 	}
 	if removePreview != nil {
@@ -468,12 +422,7 @@ func (d *sourceAssociatedDialog) rows() []assocRow {
 			if seen[path.PathID] {
 				continue
 			}
-			row := assocRow{PathID: path.PathID, Dir: path.Dir, RemoveLinks: path.Links}
-			if outcome, ok := outcomes[path.PathID]; ok {
-				copy := outcome
-				row.Outcome = &copy
-			}
-			rows = append(rows, row)
+			rows = append(rows, assocRow{PathID: path.PathID, Dir: path.Dir, RemoveLinks: path.Links})
 		}
 	}
 	return rows
@@ -514,6 +463,38 @@ func (d *sourceAssociatedDialog) warnings() []string {
 		out = append(out, preview.Warnings...)
 	}
 	return out
+}
+
+// updatePreviewWarnings 让预览警告通知跟随预览数据：变空时关闭、文本变化时替换；
+// 文本未变时不再重复触发，避免后台重读在用户手动关闭后把通知弹回来。
+func (d *sourceAssociatedDialog) updatePreviewWarnings() {
+	text := strings.Join(d.warnings(), "\n")
+	if text == d.warningsText {
+		return
+	}
+	d.warningsText = text
+	if text == "" {
+		d.vm.notifier.Dismiss("source-associated-warning")
+		return
+	}
+	d.vm.notifier.Warning("source-associated-warning", text)
+}
+
+// updateRefreshWarning 同理跟随后台刷新失败状态，成功后关闭旧通知。
+func (d *sourceAssociatedDialog) updateRefreshWarning(failures []string) {
+	text := ""
+	if len(failures) > 0 {
+		text = "后台刷新预演失败：" + strings.Join(failures, "；") + " 再次改动或重开弹窗会重试。"
+	}
+	if text == d.refreshWarningText {
+		return
+	}
+	d.refreshWarningText = text
+	if text == "" {
+		d.vm.notifier.Dismiss("source-associated-refresh-warning")
+		return
+	}
+	d.vm.notifier.Warning("source-associated-refresh-warning", text)
 }
 
 func (d *sourceAssociatedDialog) toggleRow(pathID string) {
@@ -620,31 +601,27 @@ func (d *sourceAssociatedDialog) handleApply() {
 	}
 	sourceID := d.sourceID.GetUntracked()
 	d.applying.Set(true)
-	d.err.Set("")
-	d.outcomes.Set(map[string]assocRowOutcome{})
 	api := d.api
 	scopedAction(d.cx, func() ([]domain.SkillDistributionReceipt, error) {
 		return api.UpdateSourceAssociated(sourceID)
 	}, func(receipts []domain.SkillDistributionReceipt, err error) {
 		if err != nil {
 			d.applying.Set(false)
-			d.err.Set(shared.ExtractErrorMessage(err, "更新失败。"))
+			d.vm.notifier.Error("source-associated-update-error", shared.ExtractErrorMessage(err, "更新失败。"))
 			return
 		}
-		next := map[string]assocRowOutcome{}
+		failureLines := make([]string, 0)
 		for _, receipt := range receipts {
 			if !attempted[receipt.PathID] {
 				continue
 			}
-			if applied := appliedDistributionOf(receipt); applied != nil {
-				next[receipt.PathID] = assocRowOutcome{Tone: "success", Label: "已更新", Text: applied.Summary}
-				continue
-			}
 			if failure := distributionFailureOf(receipt, "已跳过", "更新失败"); failure != nil {
-				next[receipt.PathID] = assocRowOutcome{Tone: "failure", Label: failure.Label, Text: failure.Text}
+				failureLines = append(failureLines, receipt.PathID+"："+failure.Label+"："+failure.Text)
 			}
 		}
-		d.outcomes.Set(next)
+		if len(failureLines) > 0 {
+			d.vm.notifier.Error("source-associated-update-error", strings.Join(failureLines, "\n"))
+		}
 		d.afterMutate(func() { d.applying.Set(false) })
 	})
 }
@@ -657,7 +634,6 @@ func (d *sourceAssociatedDialog) askRemoveAll() {
 	if links == 0 {
 		return
 	}
-	d.removalErr.Set("")
 	d.removalKind.Set("all")
 	d.removalPathID.Set("")
 	d.removalSkill.Set("")
@@ -669,7 +645,6 @@ func (d *sourceAssociatedDialog) askRemovePath(row assocRow) {
 	if d.busy() || row.Skipped || len(row.RemoveLinks) == 0 {
 		return
 	}
-	d.removalErr.Set("")
 	d.removalKind.Set("path")
 	d.removalPathID.Set(row.PathID)
 	d.removalSkill.Set("")
@@ -681,7 +656,6 @@ func (d *sourceAssociatedDialog) askRemoveSkill(pathID string, link domain.Skill
 	if d.busy() || d.removing.GetUntracked() {
 		return
 	}
-	d.removalErr.Set("")
 	d.removalKind.Set("skill")
 	d.removalPathID.Set(pathID)
 	d.removalSkill.Set(link.SkillName)
@@ -694,7 +668,6 @@ func (d *sourceAssociatedDialog) closeRemovalConfirm() {
 		return
 	}
 	d.removalOpen.Set(false)
-	d.removalErr.Set("")
 }
 
 func (d *sourceAssociatedDialog) removalTitle() string {
@@ -743,7 +716,6 @@ func (d *sourceAssociatedDialog) confirmRemoval() {
 		return
 	}
 	d.removing.Set(true)
-	d.removalErr.Set("")
 	api := d.api
 	if kind == "skill" {
 		pathID := d.removalPathID.GetUntracked()
@@ -753,21 +725,10 @@ func (d *sourceAssociatedDialog) confirmRemoval() {
 		}, func(item *domain.SkillSyncItem, err error) {
 			if err != nil {
 				d.removing.Set(false)
-				d.removalErr.Set(shared.ExtractErrorMessage(err, "移除失败。"))
+				d.vm.notifier.Error("source-associated-remove-error", shared.ExtractErrorMessage(err, "移除失败。"))
 				return
 			}
-			name := skillName
-			if item != nil && item.SkillName != "" {
-				name = item.SkillName
-			}
-			outcomes := map[string]assocRowOutcome{}
-			for key, value := range d.outcomes.GetUntracked() {
-				outcomes[key] = value
-			}
-			outcomes[pathID] = assocRowOutcome{Tone: "success", Label: "已移除", Text: "移除链接 " + name}
-			d.outcomes.Set(outcomes)
 			d.removalOpen.Set(false)
-			d.removalErr.Set("")
 			d.afterMutate(func() { d.removing.Set(false) })
 		})
 		return
@@ -792,26 +753,19 @@ func (d *sourceAssociatedDialog) confirmRemoval() {
 	}, func(results []assocRemovalOutcome, err error) {
 		if err != nil {
 			d.removing.Set(false)
-			d.removalErr.Set(shared.ExtractErrorMessage(err, "移除失败。"))
+			d.vm.notifier.Error("source-associated-remove-error", shared.ExtractErrorMessage(err, "移除失败。"))
 			return
 		}
-		current := map[string]assocRowOutcome{}
-		for key, value := range d.outcomes.GetUntracked() {
-			current[key] = value
-		}
+		failureLines := make([]string, 0)
 		for _, result := range results {
 			if result.Err != nil {
-				current[result.PathID] = assocRowOutcome{
-					Tone: "failure", Label: "移除失败",
-					Text: shared.ExtractErrorMessage(result.Err, "移除失败。"),
-				}
-			} else {
-				delete(current, result.PathID)
+				failureLines = append(failureLines, result.PathID+"："+shared.ExtractErrorMessage(result.Err, "移除失败。"))
 			}
 		}
-		d.outcomes.Set(current)
+		if len(failureLines) > 0 {
+			d.vm.notifier.Error("source-associated-remove-error", strings.Join(failureLines, "\n"))
+		}
 		d.removalOpen.Set(false)
-		d.removalErr.Set("")
 		d.afterMutate(func() { d.removing.Set(false) })
 	})
 }
@@ -834,14 +788,13 @@ func (d *sourceAssociatedDialog) node() core.Node {
 		}},
 		core.Show{When: func() bool { return d.sourceType.Get() == "git" && !d.degraded() }, Then: func(*core.Scope) core.Node {
 			return ui.Button{Text: "强制刷新", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "source-associated-force-refresh",
-				Disabled: d.dialogBusy, OnPress: func() { d.loadPreviews("force", false) }}
+				Busy: func() bool { return d.pulling.Get() }, BusyLabel: "拉取中...",
+				Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeSmall, "拉取中...")},
+				Disabled: func() bool { return d.dialogBusy() }, OnPress: func() { d.loadPreviews("force", false) }}
 		}},
 		core.Show{When: func() bool { return !d.degraded() }, Then: func(*core.Scope) core.Node {
 			return ui.Button{
 				TextFunc: func() string {
-					if d.applying.Get() {
-						return "更新中..."
-					}
 					count := 0
 					for _, row := range d.rows() {
 						if !row.Skipped && row.Counts != nil {
@@ -850,8 +803,10 @@ func (d *sourceAssociatedDialog) node() core.Node {
 					}
 					return "开始更新 (" + itoa(count) + ")"
 				},
-				Variant: ui.ButtonPrimary, TestID: "source-associated-update",
-				Busy: func() bool { return d.applying.Get() },
+				BusyLabel: "更新中...",
+				Variant:   ui.ButtonPrimary, TestID: "source-associated-update",
+				Busy:  func() bool { return d.applying.Get() },
+				Style: core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "更新中...")},
 				Disabled: func() bool {
 					if d.dialogBusy() || d.cancelled.Get() {
 						return true
@@ -899,7 +854,6 @@ func (d *sourceAssociatedDialog) node() core.Node {
 			ConfirmLabel: "移除",
 			Danger:       true,
 			Loading:      func() bool { return d.removing.Get() },
-			Error:        func() string { return d.removalErr.Get() },
 			OnConfirm:    d.confirmRemoval,
 		})
 	})
@@ -944,12 +898,6 @@ func (d *sourceAssociatedDialog) bodyView() core.Node {
 			return core.Group(nil)
 		}
 		children := []core.Node{}
-		if notice := d.pullNotice(); notice != "" {
-			children = append(children, shared.Muted(notice))
-		}
-		if stale := d.staleNotice(); stale != "" {
-			children = append(children, shared.Muted(stale))
-		}
 		rows := d.rows()
 		skippedCount := 0
 		for _, row := range rows {
@@ -993,20 +941,6 @@ func (d *sourceAssociatedDialog) bodyView() core.Node {
 			}
 			children = append(children, shared.StackGap(10, rowNodes...))
 		}
-		if warnings := d.warnings(); len(warnings) > 0 {
-			warningNodes := []core.Node{core.Text{Content: "警告", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
-			for _, warning := range warnings {
-				text := warning
-				warningNodes = append(warningNodes, shared.Muted(text))
-			}
-			children = append(children, withTestID("source-associated-warnings", shared.StackGap(4, warningNodes...)))
-		}
-		if refreshErr := d.refreshError.Get(); refreshErr != "" {
-			children = append(children, withTestID("source-associated-refresh-error", shared.StackGap(4,
-				core.Text{Content: "提示", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
-				shared.Muted(refreshErr),
-			)))
-		}
 		return shared.StackGap(10, children...)
 	})
 }
@@ -1016,9 +950,7 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 		c := ui.ColorsOf(cx)
 		expanded := d.isExpanded(row.PathID)
 		meta := ""
-		if row.Outcome != nil && row.Outcome.Tone == "success" {
-			meta = row.Outcome.Text
-		} else if row.Counts != nil {
+		if row.Counts != nil {
 			meta = "新增 " + itoa(row.Counts.Add) + " · 净移除 " + itoa(row.Counts.Remove) + " · 刷新 " + itoa(row.Counts.Refresh)
 		} else {
 			meta = "移除 " + itoa(len(row.RemoveLinks)) + " 个链接"
@@ -1029,20 +961,7 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 				Content: row.PathID, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 				Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text),
 			}},
-			core.Show{When: func() bool { return row.Outcome != nil }, Then: func(*core.Scope) core.Node {
-				outcome := row.Outcome
-				if outcome == nil {
-					return core.Group(nil)
-				}
-				tone := shared.ToneSuccess
-				if outcome.Tone == "failure" {
-					tone = shared.ToneDanger
-				}
-				return core.View{TestID: "source-associated-row-outcome", Label: outcome.Label + "：" + outcome.Text, Children: []core.Node{
-					shared.RowGap(4, shared.Badge(outcome.Label, tone)),
-				}}
-			}},
-			core.Show{When: func() bool { return row.Outcome == nil && row.Skipped }, Then: func(*core.Scope) core.Node {
+			core.Show{When: func() bool { return row.Skipped }, Then: func(*core.Scope) core.Node {
 				return shared.Badge(row.StatusLabel, shared.ToneDanger)
 			}},
 		}
@@ -1060,9 +979,6 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 					shared.Muted(meta),
 				),
 			)),
-		}
-		if row.Outcome != nil && row.Outcome.Tone == "failure" {
-			headerButtonChildren = append(headerButtonChildren, core.Text{TestID: "source-associated-row-failure", Content: row.Outcome.Text, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)})
 		}
 		headerButton := core.View{
 			TestID: "source-associated-row-" + row.PathID,

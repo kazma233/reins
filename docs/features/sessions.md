@@ -36,9 +36,9 @@
 
 ### 3.1 页头、来源探测与加载
 
-- 页头 `AppPageHeader`：标题「历史会话」，meta「读取各 AI 编码工具本地目录中的会话记录」；右侧控件组：来源选择（AppSelect label「会话来源」，aria-label「选择会话来源」）、搜索框（type search，aria-label「筛选会话」，placeholder「按标题或 Session ID 模糊搜索」）、倒序切换图标按钮（aria-label/title 随状态：当前默认/反向切换提示）、刷新按钮（`aria-label="刷新会话来源"`，文案固定「刷新」/禁用不改文案，min-width 88）。
+- 页头 `AppPageHeader`：标题「历史会话」，meta「读取各 AI 编码工具本地目录中的会话记录」；右侧控件组：来源选择（AppSelect label「会话来源」，aria-label「选择会话来源」）、搜索框（type search，aria-label「筛选会话」，placeholder「按标题或 Session ID 模糊搜索」）、倒序切换图标按钮（aria-label/title 随状态：当前默认/反向切换提示）、刷新按钮（`aria-label="刷新会话来源"`，文案「刷新」；加载时 BusyLabel「刷新中」并禁用，使用 `shared.BusyButtonMinWidth` 保留宽度，min-width 88）。
 - 首次进入 `retryDetectSources`：loadingSources true、清 sourceError；调用 `DetectSources` → 成功写 sources；失败 sourceError=`extractErrorMessage(err,"加载来源失败。")`；finally 收 loadingSources false；无论探测成功/失败随后 `bootstrapToken++` 强制触发列表 watcher 首屏加载（即使初始 selectedSource 等于默认 all，setter 同值 no-op 不会触发 watcher）。
-- 探测中（loadingSources）不渲染列表（避免空态/加载并存），正文居中加载态：`role=status`；aria-label「正在检测会话来源」；进度条 + 「正在扫描历史会话」+「已用时 {秒数}`（useLoadElapsed 每 100ms 刷新、1 位小数、停止定格；reduced-motion 静态轨道/文案）；探测错误条 `AppLoadError` 在正文上方常驻，retrying=loadingSources，重试 `retryDetectSources`。
+- 探测中（loadingSources）不渲染列表（避免空态/加载并存），正文居中加载态：`role=status`；aria-label「正在检测会话来源」；进度条 + 「正在扫描历史会话」（reduced-motion 静态轨道/文案），不显示耗时数字；探测错误条 `AppLoadError` 在正文上方常驻，retrying=loadingSources，重试 `retryDetectSources`。
 - 来源选项：首项 `all` label `全部 · {availableCount}`（仅 available 来源 sessionCount 之和）；其余按后端顺序 label `{formatSourceAppName} · {count}`，不可用 `disabled`；切换来源禁用条件 refreshing || loadingSources || loadingSessions || loadingMoreSessions；**没有**“来源列表变化后自动回落” watcher（只有刷新返回 result.selectedSource 才切来源）；同值切换 no-op 保留列表/选中/overview；不同值清空 sessions/selectedKey/overview 后触发列表 replace；同源筛选/排序变化不清选中详情（`selectedSummary` 两级回退保留 overview）。
 
 ### 3.2 列表请求与刷新
@@ -55,7 +55,7 @@
   后端 RefreshSessions 只清内存目录/reader 内存缓存（`RescanSessionCachesInner`），重新 DetectSources（进程内目录）再 ListSessions(refresh=false)；不清持久摘要/行/用量缓存（靠 mtime 自失效）；单来源不可用回退首个可用来源否则 Codex；all 视图保持 all；返回 sources + page。
 - **加载更多**：无限滚动阈值 240px（距底 ≤240 触发）；`canLoadMore` 门控 = 机器 canLoadMore（nextOffset 非空、hasMore、!loading、!loadingMore）且页面门 `!loadMoreError`；`autoFillDeps` = loading/loadingMore/hasMore/loadMoreError/sessions.length/queryKey/reverse/sourceKey，挂载/deps 变时自动 check 内容短于视口自动补拉；错误未清停止自动重试；重试按钮点击先清 loadMoreError 再 loadMore（机器门控不含 error）。追加成功后 `nextOffset` 推进，resultKey 字符串不变（不触发滚动回顶）。
 - 列表展示：
-  - loading 且 query 由即时 `query.trim()` 判断显示顶部状态条：`正在筛选会话...`（输入非空）/`正在加载会话...` + `已用时 {秒}`；有旧数据保留旧行（不清空）。
+  - loading 时不显示列表顶部状态条/耗时提示；加载态由页头刷新按钮 Busy（「刷新中」，保留宽度）与禁用、选择/搜索禁用以及无数据时骨架卡表达；有旧数据保留旧行（不清空），不闪空态。
   - 骨架 `loading && !sessions.length`：6 条骨架行（title 线 + meta 线，行间 hairline，无卡片表面）；空态 `!loading && !sessions.length`：有 query.trim()「没有匹配的会话。」否则「该来源下暂无会话。」；列表容器累计 busy 语义（旧 aria-busy loading||loadingMore）。
   - 列表行（button，key 身份，无卡片表面、行间 hairline、Gap 0、行内边距 10/14）：标题最多显示 4 行省略；行本身不挂 Tooltip（不随每项弹出标题提示）；meta 行顺序：更新时间（formatTimestamp，null/0→「未知」）；合并视图显示来源产品名；模型角标（无模型不占位；单 model 名，多 `primary.model +N`，title 全部模型 `provider/model` 用、连接，角标不带 provider）；`archived` chip「已归档」+ tooltip 工具归档语义（warning）；`compressed` chip「已压缩」+ tooltip 压缩存储需解压（中性）；tokenUsage 存在显示 `⛁ 缩写总量 (命中率)`（等宽数字靠右可换行）；时间/用量不拆字。选中行 active 态（tint 背景 + Accent 底部 hairline）。
   - 页脚按优先级：loadingMore → `已加载 N / total` +「正在加载更多...」；loadMoreError → role=alert 错误 +「重试」按钮（手动重试）；hasMore → `已加载 N / total` +「向下滚动以加载更多」；否则 totalCount>0 → `共加载 N 条会话`（右对齐）；无数据/无总数不渲染。
@@ -67,7 +67,7 @@
 ### 4.1 加载与概览
 
 - 详情 watch `[detailReloadToken, selectedSessionKey, selectedSource, selectedSummary.sourceSessionId]`：每次先 `detailLoad.invalidate()`（作废旧请求、清 error/loading）；summary 不存在/不可加载 → 清 overview、loading false；否则 `detailLoad.run({fetch: async()=>{ setOverview(placeholderOverview(summary)); return GetSessionOverview(summary.sourceApp, summary.sourceSessionId)}, apply:setOverview, failureText:"加载会话详情失败。", isCurrent: ()=>!cancelled})`；`onCleanup` 置 cancelled=true；loading 桥接 store。overview 变化后时间线 watch 重置并加载。
-- 状态：`!overview && loading` → 详情骨架 3 块（概览块含 summary 网格占位、时间线块、消息块）；`!overview && !loading` →「请选择一个会话以查看其转录内容和元数据。」；有 overview 且 loading → 仍渲染完整详情（旧 aria-busy + 底部「正在加载会话详情...」覆盖层）；view 有 detailError → 工作区整块 AppLoadError 带重试。
+- 状态：`!overview && loading` → 详情骨架 3 块（概览块含 summary 网格占位、时间线块、消息块）；`!overview && !loading` →「请选择一个会话以查看其转录内容和元数据。」；有 overview 且 loading → 仍渲染完整详情（旧 aria-busy + 底部「正在加载会话详情...」覆盖层，不显示耗时数字）；view 有 detailError → 工作区整块 AppLoadError 带重试。
 - 概览字段：
   - 页头统一 `PageHeaderWithBack`：返回按钮 `sessions-back` + 会话标题 `session-detail-title`（RoleHeader 一级，单行截断 + tooltip 完整标题；未加载时占位「会话详情」）+ 会话 ID `session-detail-session-id`（等宽单行 + tooltip）；概览卡为普通 `shared.Card`（`sessions-overview-card`），无 header 色带，body 直接排字段网格/工作目录/模型/Token、`Divider` 与转录文件路径，不再在 body 内包一层带圆角填底的 Inset/卡片，避免卡片套卡片；
   - 来源（产品名）；分支（空/未知→「未知」）；创建/更新时间（formatTimestamp 未知）；工作目录（未知）；模型列表仅非空才显示，`provider/model` 或 model 以 `、` 连接；
@@ -185,14 +185,14 @@
 | `subagent-payload.test.ts`（3） | runs 解析字段、isFailedSubagentRun（0/缺失/非 0/stopReason error）、空 runs null → Go 单测 |
 | `timeline-group.test.ts`（23） | 全部 21+ 个 buildTimelineItems/groupProcessItems/processGroupSummary 用例（配对/孤儿/子代理入口/嵌套流/family group/搜索文本/标签/裁摘要/message-error/分组边界/摘要计数）→ Go 单测逐条迁，不缩水 + sessions BDD 渲染集成 |
 | `token-usage.test.ts`（11） | 总消耗/命中率/prompt 0/格式化 floor 99.6 不四舍五入/formatSessionUsage/缓存读 0/占位 → Go 单测（shared/token） |
-| 相关 shared 测试（format/infinite-scroll/use-load-elapsed/latest-wins） | 见 shared-ui 文档迁移去向；sessions 列表/详情/加载耗时通过 BDD 集成 |
+| 相关 shared 测试（format/infinite-scroll/use-load-elapsed/latest-wins） | 见 shared-ui 文档迁移去向；加载耗时仅保留 Go 控制器单测，生产界面不展示耗时；sessions 列表/详情通过 BDD 集成 |
 | 后端测试 | `internal/session/*_test.go`（catalog listing、usage_stats、service、token_usage、cache、readers 等）全部保留；进程内入口的参数解析等文案仍由入口测试守；wire-only 测试按架构审计 |
 
 ## 7. 易遗漏约束、已知漂移与重写核对
 
 - **状态保持/滚动**：只有 sessions 跨模式保留；抓拍时机必须在 DOM 还在时；列表 restoreOnMount、详情不 restore；列表→详情先抓拍；同会话重复点击不重拉；筛选/排序同来源不清选中详情；刷新重取 detail 若刷新结果切换 selectedSource 则不提交 page 并切来源。
 - **请求流**：`fetchPage` 必须 `refresh:false`；默认来源 `all`；探测失败仍尝试列表加载；来源加载/切换禁用条件；刷新 takeover begin/commit/settle；刷新 stale 时 finally 仍复位 refreshing 但不清 loading（已由新请求接管）；`nextOffset`/`totalCount` 兜底；append 去重覆盖不挪位；resultKey/滚动回顶只随 replace；`unmount` 后请求丢弃。
-- **列表细节**：loading 文案用即时 query.trim；空态文案区分筛选；骨架仅在无数据时；无限滚动 240 阈值、8 个 autoFillDeps、错误阻断自动补拉、手动重试清错；页脚四状态与文案；卡片 meta 顺序/模型角标/archived/compressed 说明/token 格式化/选中态；搜索 200ms 防抖；sort 图标按钮 aria-label/title 随状态；刷新按钮禁用不改文案；详情页使用统一页头返回按钮（无独立返回栏）。
+- **列表细节**：空态文案区分筛选；骨架仅在无数据时；无限滚动 240 阈值、8 个 autoFillDeps、错误阻断自动补拉、手动重试清错；页脚四状态与文案；卡片 meta 顺序/模型角标/archived/compressed 说明/token 格式化/选中态；搜索 200ms 防抖；sort 图标按钮 aria-label/title 随状态；刷新按钮加载时 Busy 显示「刷新中」并保留宽度，禁用不改视觉宽度；详情页使用统一页头返回按钮（无独立返回栏）。
 - **详情**：overview 占位/骨架/错误覆盖层；字段展示与缺省「未知」；隐藏 wire 字段；token 精确值/命中率；agent tabs 非 root/消歧/空隐藏/点击只开弹窗；过滤输入跨 tab 共享但立即按 tab 过滤；消息 300ms 防抖；过滤时不分组；计数标签按未分组单元；错误与空态不互相隐藏；空/加载/骨架状态。
 - **时间线分组**（最高遗漏风险，逐条见 §4.3）：三种 tool call/result kind；跨消息配对只向前；孤儿结果独立行；status no-result/ok/error 判定与 detail 分隔符；8 条 toolVerb 顺序；参数摘要 9 字段顺序 + JSON parse 一层 + 首行 80 截断；callInput/detail 读取顺序；Pi `subagent_run` 独占整消息、每 run 独立入口/key、失败判定、title 60 截断；抑制对应 tool 调用行；family marker 预扫/buckets/subagent-group 位置/key；子会话按 session 桶不与根交错；文本只认 conversation kind、合并连续文本、thinking 空丢弃、image 空入折叠、message_error 空入折叠；通用折叠标签映射与 system_prompt 摘要首行裁掉规则；过程组连续 ≥2 才包组、单条裸行、边界类型、key、摘要类别/顺序/只列出现类别；搜索文本 key 可搜、collapsed 不搜 label、image 不搜 payload、subagent 搜嵌套最后消息、不搜 usage/model 等；旧“只看对话”开关/消息级模型标注/单条过程包组已过时，不要复活。
 - **渲染**：Markdown 仅三 kind、GFM/breaks、原始 HTML 转义、非 Markdown pre；thinking 展开走 Markdown，其他折叠走 pre（优先 bodyText）；过程行默认收起；错误行 aria-expanded；图片 data:image 大小写敏感内联/外链不发请求仅引用行+展开 payload（展开时序列化）、caption；SubagentFlow 不支持子代理/分组/过程组；Pi 弹窗字段/chips（truthy 才显示、cacheWrite 不展示）/errorMessage+stderr 两处/嵌套空态；family 弹窗 title/loading/error/meta/empty、按需后端取全量、latest-wins/close invalidate/overview 变化关弹窗；raw 事件 lifecycle 四 kind/agent chip 条件/kind 危险正则/payload 空不渲染；messageCount/sourcePaths 等不渲染但契约保留。

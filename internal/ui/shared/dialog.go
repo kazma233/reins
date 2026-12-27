@@ -423,16 +423,14 @@ type ConfirmProps struct {
 	ConfirmLabel string
 	CancelLabel  string
 	Loading      func() bool
-	Error        func() string
 	Danger       bool
 	OnConfirm    func()
 	Eyebrow      string
 	TestID       string
 }
 
-// ConfirmDialog wraps the shared Dialog with busy-blocked dismissal, inline
-// error, loading-aware labels and the stable dialog-cancel/dialog-confirm
-// TestIDs.
+// ConfirmDialog wraps the shared Dialog with busy-blocked dismissal,
+// loading-aware labels and the stable dialog-cancel/dialog-confirm TestIDs.
 func ConfirmDialog(p ConfirmProps) core.Node {
 	if p.ConfirmLabel == "" {
 		p.ConfirmLabel = "确认"
@@ -444,10 +442,6 @@ func ConfirmDialog(p ConfirmProps) core.Node {
 		p.TestID = "confirm-dialog"
 	}
 	loading := func() bool { return p.Loading != nil && p.Loading() }
-	var body []core.Node
-	if p.Error != nil {
-		body = append(body, FieldErrorFunc(p.Error, p.TestID+"-error"))
-	}
 	variant := ui.ButtonPrimary
 	if p.Danger {
 		variant = ui.ButtonDanger
@@ -463,13 +457,9 @@ func ConfirmDialog(p ConfirmProps) core.Node {
 			TestID: "dialog-cancel",
 		},
 		ui.Button{
-			TextFunc: func() string {
-				if loading() {
-					return "处理中..."
-				}
-				return p.ConfirmLabel
-			},
+			Text: p.ConfirmLabel, BusyLabel: "处理中...",
 			Variant: variant, Busy: loading, Disabled: loading,
+			Style: core.Style{MinWidth: BusyButtonMinWidth(ui.SizeDefault, "处理中...")},
 			OnPress: func() {
 				if !loading() && p.OnConfirm != nil {
 					p.OnConfirm()
@@ -486,7 +476,6 @@ func ConfirmDialog(p ConfirmProps) core.Node {
 		Description:  p.Description,
 		Eyebrow:      p.Eyebrow,
 		Busy:         loading,
-		Body:         body,
 		Footer:       footer,
 		Role:         core.RoleAlertDialog,
 	})

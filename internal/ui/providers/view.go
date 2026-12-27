@@ -76,7 +76,6 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 				Description:  "将删除提供商 " + label + " 的元数据与其中的明文 API Key。已写入工具的配置不会被自动清理；如 " + appLabel(agents.ProviderClaude) + " 仍在引用该提供商，删除会被拒绝，请先在「工具配置」里移除。",
 				ConfirmLabel: "删除", Danger: true,
 				Loading:   func() bool { return w.runningAction.Get() },
-				Error:     func() string { return w.deleteError.Get() },
 				OnConfirm: w.confirmDeleteProvider,
 				TestID:    "provider-delete-dialog",
 			})
@@ -104,7 +103,6 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 				},
 				Title: title, Description: description, ConfirmLabel: "删除", Danger: true,
 				Loading:   func() bool { return w.runningAction.Get() },
-				Error:     func() string { return w.removeError.Get() },
 				OnConfirm: w.confirmRemove,
 				TestID:    "provider-remove-dialog",
 			})
@@ -349,31 +347,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 			}},
 		}
 	}
-	syncBadge := core.Dynamic(func(cx *core.Scope) core.Node {
-		result, ok := w.syncResults.Get()[providerID]
-		if !ok {
-			return core.Group(nil)
-		}
-		symbol := "✓"
-		tone := shared.ToneSuccess
-		if result.Tone == "danger" {
-			symbol = "!"
-			tone = shared.ToneDanger
-		}
-		return shared.Tooltip{
-			Text: result.Message,
-			Trigger: core.View{
-				TestID: "provider-sync-result-" + providerID, Role: core.RoleStatus, Label: result.Message,
-				Children: []core.Node{shared.Badge(symbol, tone)},
-			},
-		}
-	})
-	syncSlot := core.View{
-		Style:    core.Style{Width: core.Pt(24), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		Children: []core.Node{syncBadge},
-	}
 	actions := []core.Node{
-		syncSlot,
 		ui.Button{
 			Text: "应用到工具", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 			Disabled: func() bool { return w.runningAction.Get() },

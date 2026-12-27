@@ -7,7 +7,7 @@
 
 **Given** `DetectSources` 返回固定来源（含可用/不可用、sessionCount），列表首屏可延迟返回；入口记录调用。  
 **When** 从模式栏点击历史会话进入。  
-**Then** 首次显示来源探测加载态：`role=status`/「正在检测会话来源」「正在扫描历史会话」与已用时（每 100ms 刷新、1 位小数）；探测期间不渲染列表也不显示空态；探测成功后显示来源下拉（首项 `全部 · 可用来源计数和`，其余产品或名+计数，不可用来源禁用）；`bootstrapToken` 保证即使初始来源是 `all` 也发起列表首屏请求；成功渲染列表并隐藏加载态，定时器停止/清理；再次切回历史会话不重复探测/首屏（状态保留，见 SHELL-03）。  
+**Then** 首次显示来源探测加载态：`role=status`/「正在检测会话来源」「正在扫描历史会话」，不显示已用时；探测期间不渲染列表也不显示空态；探测成功后显示来源下拉（首项 `全部 · 可用来源计数和`，其余产品或名+计数，不可用来源禁用）；`bootstrapToken` 保证即使初始来源是 `all` 也发起列表首屏请求；成功渲染列表并隐藏加载态；再次切回历史会话不重复探测/首屏（状态保留，见 SHELL-03）。  
 **When** `DetectSources` 失败。  
 **Then** loadingSources 结束、显示来源错误 AppLoadError（错误文本优先，fallback「加载来源失败。」）带重试；仍继续尝试列表加载；显示列表区域与来源错误条并存；点击重试重新探测（retrying 态禁用）。
 
@@ -25,7 +25,7 @@
 
 **Given** 固定分页数据（每页 20、totalCount、nextOffset）；初始列表无数据。  
 **When** 首次加载/搜索/来源变化/排序变化触发 watcher。  
-**Then** 调用 `ListSessions` replace offset 0；loading 时显示顶部状态条（query 非空「正在筛选会话...」否则「正在加载会话...」+ 已用时）且旧数据保留；无数据时显示骨架 6 卡；成功后 replace 列表、totalCount；`resultKey` 变化触发滚动回顶；空列表且 query 非空显示「没有匹配的会话。」否则「该来源下暂无会话。」。  
+**Then** 调用 `ListSessions` replace offset 0；loading 时页头刷新按钮 Busy 并显示「刷新中」、来源/刷新禁用，不再显示列表顶部状态条或已用时，旧数据保留；无数据时显示骨架 6 卡；成功后 replace 列表、totalCount；`resultKey` 变化触发滚动回顶；空列表且 query 非空显示「没有匹配的会话。」否则「该来源下暂无会话。」。  
 **When** 向下滚动到距底 ≤240px（或内容短于视口自动补拉）。  
 **Then** 门控通过时调用 `ListSessions` append offset=当前 nextOffset；成功后按复合身份去重追加（同 key 新条目覆盖不挪位，新条目尾追加）；loadingMore 显示页脚「已加载 N / total」+「正在加载更多...」；追加不改变 resultKey、不重置滚动；无更多 hasMore=false 后页脚按 `已加载 N / total` → 完成态「共加载 N 条会话」；总数为 0 不渲染页脚。  
 **When** 追加请求失败。  
@@ -37,7 +37,7 @@
 
 **Given** 列表已加载，输入框 aria-label「筛选会话」/placeholder「按标题或 Session ID 模糊搜索」。  
 **When** 连续输入搜索词。  
-**Then** 200ms 内只发一次新查询请求（用防抖后的 query）；请求期间 loading 文案按即时 query.trim 区分；列表 loading 时不空白闪烁（保留旧行）；清空恢复无过滤请求；搜索词跨模式切换保留。  
+**Then** 200ms 内只发一次新查询请求（用防抖后的 query）；请求期间页头刷新按钮 Busy「刷新中」并按即时 query 保留旧行（不显示顶部加载条或已用时）；列表 loading 时不空白闪烁；清空恢复无过滤请求；搜索词跨模式切换保留。  
 **When** 点击排序切换按钮。  
 **Then** reverseSessions 翻转，aria-label/title 提示随状态改变（当前默认/反向、切换提示）；触发列表 replace（带 reverse 参数，后端在过滤/分页前反转整体）；再次点击翻回；排序状态保留。  
 **And** 加载/刷新中搜索与排序控件仍可交互（旧行为），变化通过 replace 作废旧请求。
@@ -148,10 +148,10 @@
 **Then** 不存在任何会话删除按钮/菜单/确认弹窗/删除 API 调用入口（功能已明确移除，矩阵标记移出）。  
 **And** 后端若仍保留旧删除函数/测试则不得暴露到新 UI；旧 `clearSelectedSession` 无 UI 调用不作为功能。
 
-## SESS-18 加载耗时与性能提示
+## SESS-18 加载耗时控制器（界面不展示耗时）
 
-**Given** 探测/列表/详情加载/统计加载 active 状态变化。  
-**Then** 加载计时从 0 起、每 100ms 更新、1 位小数 `x.xs`；停止时定格不清零；再次加载从头计；scope 销毁清理 timer；旧 `use-load-elapsed` 单测由 Go/测试时钟控制器测试；在 SESS-01/03/详情 loading 中通过 fixture 验证显示/定格。
+**Given** 共享 `LoadElapsed` 控制器的 active 状态变化。  
+**Then** 控制器计时从 0 起、每 100ms 更新、1 位小数 `x.xs`；停止定格、再次加载归零、scope 销毁清理 timer 由 Go 单测覆盖；生产界面（sessions/usage）不再展示“已用时”文字，仅由按钮 Busy/骨架/进度条等关联加载态表达，UI 测试断言不存在 `已用时` 与耗时元素。
 
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
@@ -172,7 +172,7 @@
 - `TestSESS15ScrollAndStatePreserved`
 - `TestSESS16PagedListControllerRules`
 - `TestSESS17NoSessionDeletion`
-- `TestSESS18LoadElapsedBehavior`
+- `TestSESS18LoadElapsedBehavior`（共享控制器单测 `TestLoadElapsedControllerRules`；界面不再显示耗时）
 
 ## 旧测试去向
 

@@ -1,13 +1,13 @@
 # BDD：会话统计（usage）
 
 - 对应功能说明：[features/usage.md](../features/usage.md)
-- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；`GetUsageStats` 用固定夹具/fake；时间/加载耗时用可推进测试时钟；纯推导用 Go 表驱动单测（原 `usage/model.test.ts` 全部迁移），下列场景覆盖界面积成。
+- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；`GetUsageStats` 用固定夹具/fake；时间用可推进测试时钟；纯推导用 Go 表驱动单测（原 `usage/model.test.ts` 全部迁移），下列场景覆盖界面积成。
 
 ## USAGE-01 首次加载、刷新、错误与筛选偏好保留
 
 **Given** `GetUsageStats` fake 可延迟/失败/成功；默认窗口今日、来源 all、模型 all；先设置某轮筛选（window=7、source=codex、model=m）。  
 **When** 进入会话统计页。  
-**Then** 首次加载一次 `GetUsageStats`，`loading && !stats` 显示首次加载文案（扫描各 agent 用量…）+ 已用时（100ms/1 位小数/停止定格）+ 进度条；成功后隐藏加载块，显示指标行与图表卡；刷新按钮 `aria-busy`/disabled 随 loading，标题「刷新中」/「刷新」。  
+**Then** 首次加载一次 `GetUsageStats`，`loading && !stats` 显示首次加载文案（扫描各 agent 用量…）+ 进度条，不显示已用时；成功后隐藏加载块，显示指标行与图表卡；刷新按钮 `aria-busy`/disabled 随 loading，标题「刷新中」/「刷新」。  
 **When** 点击刷新且请求失败（`Error("统计接口挂了")`）。  
 **Then** 加载开始清旧 error、loading=true；失败写入 error（错误文本优先，fallback「用量数据加载失败」无句号），保留旧 stats 继续显示指标/图表；顶部出现错误条 + 重试按钮；loading 复位；点重试重新进入加载并成功后清错误。  
 **When** 离开会话统计再进入。  

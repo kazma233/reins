@@ -175,7 +175,6 @@ func (p *skillsPanel) render(cx *core.Scope) core.Node {
 				Style:  ui.FillRest,
 				Children: []core.Node{panelBody("skills-sources-panel-body",
 					loadErrorBanner(vm),
-					busyPill(vm),
 					loading,
 					documentProblemCards(vm),
 					p.sourcesSection(cx, vm),
@@ -184,7 +183,6 @@ func (p *skillsPanel) render(cx *core.Scope) core.Node {
 		}
 		return panelBody("skills-panel-body",
 			loadErrorBanner(vm),
-			busyPill(vm),
 			loading,
 			documentProblemCards(vm),
 			p.pathsSection(cx, vm),

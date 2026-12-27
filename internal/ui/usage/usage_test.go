@@ -143,7 +143,7 @@ func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
 	}
 }
 
-func TestUSAGE01LoadElapsedRefreshErrorAndRetry(t *testing.T) {
+func TestUSAGE01RefreshErrorAndRetry(t *testing.T) {
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	started2 := make(chan struct{}, 1)
@@ -174,10 +174,8 @@ func TestUSAGE01LoadElapsedRefreshErrorAndRetry(t *testing.T) {
 		t.Fatal("first load block missing")
 	}
 	requiresText(t, app, "正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…")
-	requiresText(t, app, "已用时 0.0s")
-	elapsed := app.Find("id:usage-loading-elapsed")
-	if elapsed.Text != "已用时 0.0s" {
-		t.Fatalf("initial elapsed=%q", elapsed.Text)
+	if app.Exists("id:usage-loading-elapsed") {
+		t.Fatal("loading elapsed text must be removed")
 	}
 	if app.Enabled("id:usage-refresh") {
 		t.Fatal("refresh enabled while loading")
@@ -191,8 +189,8 @@ func TestUSAGE01LoadElapsedRefreshErrorAndRetry(t *testing.T) {
 	}
 
 	app.Advance(250 * time.Millisecond)
-	if got := app.Find("id:usage-loading-elapsed").Text; got != "已用时 0.2s" {
-		t.Fatalf("elapsed after 250ms=%q", got)
+	if app.Exists("id:usage-loading-elapsed") {
+		t.Fatal("loading elapsed element must not exist")
 	}
 
 	close(release)
@@ -207,11 +205,16 @@ func TestUSAGE01LoadElapsedRefreshErrorAndRetry(t *testing.T) {
 	if refresh.Props.Busy || refresh.Props.Label != "刷新" || !app.Enabled("id:usage-refresh") {
 		t.Fatalf("idle refresh busy=%v label=%q enabled=%v", refresh.Props.Busy, refresh.Props.Label, app.Enabled("id:usage-refresh"))
 	}
+	idleRefreshWidth := refresh.WindowFrame().Size.Width
 
 	app.Press("id:usage-refresh")
 	waitSignal(t, started2, "refresh request")
-	if !app.Find("id:usage-refresh").Props.Busy || app.Enabled("id:usage-refresh") {
+	busyRefresh := app.Find("id:usage-refresh")
+	if !busyRefresh.Props.Busy || app.Enabled("id:usage-refresh") {
 		t.Fatal("refresh not busy while loading")
+	}
+	if got := busyRefresh.WindowFrame().Size.Width; got != idleRefreshWidth {
+		t.Fatalf("busy refresh width = %v, want %v kept", got, idleRefreshWidth)
 	}
 	if !app.Exists("id:usage-metrics") || !exactText(app, "33") {
 		t.Fatal("old stats were not retained during refresh")

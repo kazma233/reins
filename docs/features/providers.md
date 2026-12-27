@@ -43,7 +43,8 @@
   - 协议列：`protocolLabel(protocol)`（caption 最多 2 行尾省略 + Tooltip）；Base URL 列：`{baseUrl}`（等宽最多 3 行尾省略 + Tooltip）。
   - 模型列：`{模型数} 个模型`（caption）；Key 列：「已设 Key」（`apiKey.trim()` 非空、applied 语义色）/「未设 Key」（muted）徽章。
   - 已应用列：`providerAppliedApps(state, provider.id)` 非空（已应用 + 配置有偏差的受管条目，外部不计）→ 每工具 chip（`appLabel`，按钮点击阻止冒泡并打开工具配置抽屉并定位对应工具卡片 `Ref.ScrollTo`）；无 →「尚未应用到任何工具」；多 chip 在列内自动换行，整行仍保持对齐。
-  - 操作列（右对齐，固定宽）：「同步模型」按钮常驻（未应用也显示，仅禁用，不隐藏），disabled=runningAction 或该 provider 无可用同步目标（未应用 / 目标全部被阻断）；Tooltip：runningAction →「正在执行其他操作，请稍候。」；无可用目标 → buttonTitle（未应用 `尚未应用到任何工具。` / 全部阻断 `无法同步：…。`）；有目标不显示；点击打开同步弹窗。同步结果徽标（`shared.ResultBadge`，按 provider 存 `syncResults[provider.id]`，success/danger + 图标 + 文案；message 为 `providerSyncResultText` 结果句；常驻直到下次同步/批量应用开始前清除；可聚焦，`RoleStatus` + Label 与 Tooltip 展示完整文本；固定槽位避免出现/消失推动按钮）、「应用到工具」次按钮（disabled=runningAction，先关闭工具抽屉再打开目标选择弹窗）。
+  - 操作列（右对齐，固定宽）：「同步模型」按钮常驻（未应用也显示，仅禁用，不隐藏），disabled=runningAction 或该 provider 无可用同步目标（未应用 / 目标全部被阻断）；Tooltip：runningAction →「正在执行其他操作，请稍候。」；无可用目标 → buttonTitle（未应用 `尚未应用到任何工具。` / 全部阻断 `无法同步：…。`）；有目标不显示；点击打开同步弹窗。「应用到工具」次按钮（disabled=runningAction，先关闭工具抽屉再打开目标选择弹窗）。
+- 列表行只展示由 `state` 与工具配置派生的持久状态（协议、Base URL、模型数、Key、已应用 chips 等），不放操作临时状态或结果徽标；同步成功由刷新后的列表状态表达，部分/全部失败汇总与 warnings 走应用内通知（见 §4.3）；操作结果错误与警告统一走应用内通知（常驻手动关闭）。
 - 列表层不显示协议不兼容/无 Key 阻断；阻断在目标选择、应用、同步弹窗/按钮提示与后端错误中呈现；漂移工具计入「已应用」chip，需进工具配置看「配置有偏差」；外部条目只在工具配置抽屉出现，不计入 applied、不计入同步候选、不计入替换列表。
 
 ### 2.3 协议兼容、阻断与状态判定（纯规则）
@@ -142,8 +143,8 @@
 
 ### 4.2 单工具应用弹窗
 
-- eyebrow「应用到工具」；标题 `应用 {provider.label} 到 {appLabel(app)}`；关闭 disabled=loading；主按钮 `应用`（loading「应用中…」）；错误显示在按钮左侧。
-- 打开初始化：作废预览；清 error；`preview=nil`；`initialApplySelection(appState, provider)` → selectedModelIds/defaultModelId/defaultReasoningLevel（默认控件隐藏但值保留）；打开即自动预览。
+- eyebrow「应用到工具」；标题 `应用 {provider.label} 到 {appLabel(app)}`；关闭 disabled=loading；主按钮 `应用`（loading「应用中…」，Busy 保留宽度）；操作结果错误走应用内错误通知 `provider-apply-error`，弹窗内不预留错误位。
+- 打开初始化：作废预览；清预览/字段状态；`preview=nil`；`initialApplySelection(appState, provider)` → selectedModelIds/defaultModelId/defaultReasoningLevel（默认控件隐藏但值保留）；打开即自动预览。
 - `initialApplySelection`：
   1. 已写入模型 = 该工具中该 provider 管理条目 `modelIds` 并集（保持顺序去重）∩ 当前 provider 目录（丢弃已下架）；非空沿用；为空则预选整目录（顺序）；
   2. current 默认模型 = 第一个有 defaultModelId 的条目的值；经 `defaultModelInSelection` 不在已选集合则顺延第一项（空集 `""`）；
@@ -151,29 +152,29 @@
   4. appState 缺失视为无 applied：整目录、默认首项、level nil；目录空则空选择/`""`。
 - 提示：additive → `该工具支持多个聚合提供商并存，本次应用只新增/更新本提供商的条目。`；非 additive → `该工具只保留一个活动聚合提供商，本次应用会替换旧提供商的配置。`；`unwrittenModelFieldsText` 非空显示；`appState.applyNotes` 逐条显示（Codex 为 `已运行的 Codex 不会自动读取本次变更：请完全退出 Codex 后重开；仍未生效时执行 codex app-server daemon restart（Codex 0.159 起模型目录由后台守护进程缓存）。`）；固定说明 `本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。`。
 - 阻断 `applyBlockers(appState, provider, selectedModelIds)`：协议/Key/空选（无空目录阻断那个由目标选择/同步用）；红色列表逐条展示；注意无 Key 时仍会发预览，预览可能报后端 Key 错误。
-- 默认思考等级不兼容（工具不支持 / Grok 默认模型不推理或档位不在模型菜单）不再阻断：后端把它降级为 `previews[*].warnings`（黄色），优先降到受支持的最近低档再写入，没有更低可用档位才跳过写入；预览成功、确认可用，已有配置中的默认档不被清空。
+- 默认思考等级不兼容（工具不支持 / Grok 默认模型不推理或档位不在模型菜单）不再阻断：后端把它降级为 `previews[*].warnings`（UI 发应用内警告通知，常驻手动关闭），优先降到受支持的最近低档再写入，没有更低可用档位才跳过写入；预览成功、确认可用，已有配置中的默认档不被清空。
 - 模型列表 `ModelSelectionList`（关闭重开重置搜索态）：items = provider.models（id + label）；loading=runningAction；空态 `该提供商还没有模型。`；勾选按目录顺序归一；选择变化联动 `defaultModelId = defaultModelInSelection(defaultModelId, ids)`。
 - 输入组装 `providerApplyInput(appState, provider, app, selection)`：返回 `{providerId, app, modelIds, defaultModelId, defaultReasoningLevel}`；additive 工具强制用 `appState.defaultReasoningLevel`（忽略 chosen）；非 additive 仅当 chosen 非空、appState 存在且 `reasoningLevelChoices` 包含 chosen 时保留，否则 nil；appState 缺失 level nil；不校验 modelIds 是否在目录（后端 ValidatePlan）。
-- 自动预览：输入键变化或打开时发起 `PreviewProviderApply(input)`；latest-wins 丢弃过期响应；关闭/重开作废在途预览；失败清空预览并显示 LoadError 可重试。显示：错误 → `shared.LoadErrorBox` retrying=previewLoading 重试；有预览或 loading 时标题 `变更预览`；loading 文案已有预览 →「预览更新中…」，否则「生成预览中…」；能力警告在「变更预览」卡片上方以黄色列出（`provider-apply-warnings`），`diffPreview` 只展示文件 diff。
-- 确认可用性：`!loading && blockers 为空 && preview 非空 && !previewLoading`；点击确认：清 error，调用 `ApplyProviderToApp(input)`（只刷新该工具卡片；成功关闭弹窗；失败弹窗保持 error 显示，可重试/取消）；关闭清 error。切换目标工具时表单/预览随之重置。
+- 自动预览：输入键变化或打开时发起 `PreviewProviderApply(input)`；latest-wins 丢弃过期响应；关闭/重开作废在途预览；失败清空预览并显示 LoadError 可重试。显示：错误 → `shared.LoadErrorBox` retrying=previewLoading 重试；有预览或 loading 时标题 `变更预览`；loading 文案已有预览 →「预览更新中…」，否则「生成预览中…」；能力警告不占弹窗内槽位，非空时发应用内警告通知 `provider-apply-warnings`（常驻手动关闭），预览/选择变化后 warnings 变空、预览失败或取消关闭弹窗时关闭该通知，确认成功按合并结果重发（见下），`diffPreview` 只展示文件 diff。
+- 确认可用性：`!loading && blockers 为空 && preview 非空 && !previewLoading`；点击确认：调用 `ApplyProviderToApp(input)`（只刷新该工具卡片；成功关闭弹窗，并把预览 warnings 与返回结果的 warnings 合并去重后发 `provider-apply-warnings` 通知（常驻手动关闭）；失败弹窗保持、确认恢复可重试，错误走应用内错误通知 `provider-apply-error` 手动关闭，弹窗内不预留错误位）；取消关闭清预览/字段状态。切换目标工具时表单/预览随之重置。
 
 ### 4.3 同步模型 / 批量应用
 
 - 入口：
   - `sync` 模式：列表行「同步模型」→ `providerSyncTargets` 重算；targetApps=targets；skipLines；initialSelectedIds=`initialSyncSelection(state, provider, targets)`（仅参与工具中该 provider 管理条目 modelIds 并集 ∩ 目录；空则回退整目录顺序 ID）；
   - `apply` 批量模式：目标选择器批量按钮 → targetApps=所选无阻断工具；skipLines 空；initialSelectedIds=provider.models 全部 ID。
-- eyebrow/标题：sync「同步到工具」/`同步 {provider.label} 的模型目录`；apply「应用到工具」/`应用 {provider.label} 到所选工具`；确认按钮 sync「确认同步」/apply「确认应用」（loading 同步中…/应用中…）；关闭 disabled=loading；错误显示在按钮旁。
+- eyebrow/标题：sync「同步到工具」/`同步 {provider.label} 的模型目录`；apply「应用到工具」/`应用 {provider.label} 到所选工具`；确认按钮 sync「确认同步」/apply「确认应用」（loading 同步中…/应用中…）；关闭 disabled=loading；操作结果错误与警告走应用内通知（常驻手动关闭），弹窗内不预留错误/结果位。
 - 说明条：sync `参与同步：{targetsText}。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。` + skipLines 非空显示 `未同步：{skipLines 用「；」连接}。`；apply `参与应用：…。勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型与思考等级保持当前值。` + skipLines（空则不显示）；targetsText = targetApps 映射为 appLabel 后用 `、` 连接；每个目标工具的 `appState.applyNotes` 逐条显示（Codex 提示同理）；固定提示 `变更预览会自动生成；确认前请先核对与当前选择一致的 diff。`。
 - 模型列表 `ModelSelectionList`（关闭重开重置搜索态），items provider.models（id+label）；loading=runningAction；空态 `该提供商还没有模型。`；选择为空显示阻断 `至少选择一个模型。`。
-- 自动预览：selection 变化或打开时调用 `runPreview`：若未打开、state 为空、targetApps 为空或 selectedIds 为空 → 作废并清空 previews；否则并行调用各目标 `PreviewProviderApply(providerSyncInput(state, provider, app, selectedIds))`，结果按 targetApps 顺序存入 previews；失败清空 previews；过期丢弃。显示：previewError → LoadError 重试；`previews` 非空或 loading 时标题 `变更预览`；loading 文案同应用弹窗；能力警告在「变更预览」卡片上方以黄色列出（`provider-sync-warnings`，多目标时每条前缀 `{appLabel}：`），`diffPreview` 按多 app 分组展示文件 diff。
-- 某目标默认思考等级不兼容时只记入该目标 preview 的 warnings（黄色），并按同样规则降档或跳过；不阻断该目标或其他目标的同步/批量应用。
+- 自动预览：selection 变化或打开时调用 `runPreview`：若未打开、state 为空、targetApps 为空或 selectedIds 为空 → 作废并清空 previews；否则并行调用各目标 `PreviewProviderApply(providerSyncInput(state, provider, app, selectedIds))`，结果按 targetApps 顺序存入 previews；失败清空 previews、关闭警告通知并显示 LoadError 重试；过期丢弃。显示：previewError → LoadError 重试；`previews` 非空或 loading 时标题 `变更预览`；loading 文案同应用弹窗；能力警告不占弹窗内槽位，非空时发应用内警告通知（`provider-sync-warnings`，多目标时每条前缀 `{appLabel}：`，常驻手动关闭），预览/选择变化后 warnings 变空或取消关闭弹窗时关闭仅由预览产生的通知（含执行结果 warnings 的保留到手动关闭，重新打开/下次同步后按新预览更新），`diffPreview` 按多 app 分组展示文件 diff。
+- 某目标默认思考等级不兼容时只记入该目标 preview 的 warnings（UI 发应用内警告通知，常驻手动关闭），并按同样规则降档或跳过；不阻断该目标或其他目标的同步/批量应用。
 - `providerSyncInput(state, provider, app, modelIds)`：用 `initialApplySelection(findAppState(state, app), provider)` 取 current defaultModelId/defaultReasoningLevel；返回 `{providerId, app, modelIds, defaultModelId: defaultModelInSelection(current.defaultModelId, modelIds), defaultReasoningLevel: current.defaultReasoningLevel}`；默认模型保持当前写入值，不在新选择内顺延首项，空选择清空 `""`；默认档位保持（工具不支持已为 nil；目录收窄仍保留已写档位；additive 同样保持工具当前默认）。
 - 确认可用性：`!loading && selectedIds 非空 && previews 非空 && !previewLoading`；点击确认：
-  1. 取当前 provider/state；复制 targets 与 skipLines；verb = apply→应用，sync→同步；先清除该 provider 的旧 syncResults；
-  2. worker 内按目标顺序串行 `ApplyProviderToApp(providerSyncInput(...))`；每个工具独立处理错误：成功记录 appLabel，失败记录 `${appLabel}：${ExtractErrorMessage(err, "${verb}失败。")}`；返回 `{synced, failures}`；
-  3. 整页重读在 onSuccess 之前；onSuccess：关闭 syncDialog；写入 `syncResults[providerId] = {message: providerSyncResultText(synced, failures, skipLines, verb), tone: failures 非空 ? danger : 正常}`（列表行操作列 ResultBadge 常驻）；
-  4. onError（仅外层意外错误传出，如整体动作异常）：`syncError=message` 留在弹窗，保留选择与说明可重试；普通逐工具写入失败不走外层 error，而是汇总到结果句并关闭弹窗（部分失败仍关闭、列表行 danger 徽标）。
-- `providerSyncResultText(synced, failures, skipLines, verb)`：done=已同步到/已应用到；none=没有可同步的工具/没有可应用的工具；skipped=未同步/未应用；parts 依次为：首个（synced 非空 → `「{done} {synced 用「、」连接}」` 否则 none）+ skipLines 非空 → `「{skipped}：{skipLines 用「；」连接}」` + failures 非空 → `「失败：{failures 用「；」连接}」`；最后用 `；` 连接各部分并加 `。`。结果示例：`已同步到 Codex、ZCode；未同步：Claude Code（未设 API Key）；失败：Grok Build：连接超时。`；`没有可同步的工具；未同步：…。`
+  1. 取当前 provider/state；复制 targets 与 skipLines；verb = apply→应用，sync→同步；
+  2. worker 内按目标顺序串行 `ApplyProviderToApp(providerSyncInput(...))`；每个工具独立处理错误：成功记录 appLabel 并收集返回 `ProviderMutationResult.Warnings`（多目标加 `{appLabel}：` 前缀），失败记录 `${appLabel}：${ExtractErrorMessage(err, "${verb}失败。")}`；返回 `{synced, failures, warnings}`；
+  3. 整页重读在 onSuccess 之前；onSuccess：failures 为空时关闭 syncDialog（成功由刷新后的列表状态表达，不额外提示），并把预览 warnings 与结果 warnings 合并去重后发 `provider-sync-warnings`（常驻手动关闭）；failures 非空时保持弹窗打开，将 `providerSyncResultText(synced, failures, skipLines, verb)` 发应用内错误通知 `provider-sync-error`（常驻手动关闭），合并后的 warnings 发 `provider-sync-warnings` 且结果 warnings 保留到手动关闭或下一次同步操作，并刷新预览（可重试或关闭）；弹窗内不预留错误位；
+  4. onError（仅外层意外错误传出，如整体动作异常）：同样发应用内错误通知 `provider-sync-error`，保留选择与说明可重试；普通逐工具写入失败不走外层 error，而是汇总到结果句通知（部分失败保持打开、不回写列表）。
+- `providerSyncResultText(synced, failures, skipLines, verb)`：done=已同步到/已应用到；none=没有可同步的工具/没有可应用的工具；skipped=未同步/未应用；parts 依次为：首个（synced 非空 → `「{done} {synced 用「、」连接}」` 否则 none）+ skipLines 非空 → `「{skipped}：{skipLines 用「；」连接}」` + failures 非空 → `「失败：{failures 用「；」连接}」`；最后用 `；` 连接各部分并加 `。`。结果示例：`已同步到 Codex、ZCode；未同步：Claude Code（未设 API Key）；失败：Grok Build：连接超时。`；`没有可同步的工具；未同步：…。`（用于部分失败时应用内错误通知的文案）
 
 ### 4.4 工具配置抽屉
 
@@ -193,11 +194,11 @@
     - `toolDefaultModelInput(appState, option)`：`{providerId: option.providerId, modelIds: option.modelIds, defaultModelId: option.modelId, defaultReasoningLevel: appState.defaultReasoningLevel}`（只重写该模型所属条目，其他条目不动，档位保持当前工具默认）；
     - `toolDefaultReasoningInput(appState, value)`：写进当前默认条目 `{providerId, modelIds: entry.modelIds 或 [], defaultModelId: entry.defaultModelId, defaultReasoningLevel: value == "" ? nil : value}`；无当前默认条目返回 nil；
     - `toolDefaultModelValue` 当前默认 value 或空串；`toolDefaultReasoningValue` raw level 或空串。
-  - 提交 `saveToolDefault(appState, input)`：先清 `defaultErrors[app]` 与 `defaultWarnings[app]`；调用 `ApplyProviderToApp({...input, app: appState.app})` 并单行刷新；成功由刷新行表达，返回的 `warnings`（含默认档自动降档/跳过说明）在对应工具卡片内以黄色列出（`tool-default-warnings-<app>`），失败 `defaultErrors[app]` 红字原位显示；下一条动作或关闭/重开抽屉清空。
+  - 提交 `saveToolDefault(appState, input)`：调用 `ApplyProviderToApp({...input, app: appState.app})` 并单行刷新；成功由刷新行表达，返回的 warnings（含默认档自动降档/跳过说明）发应用内警告通知 `provider-tool-default-warnings-<app>`（常驻手动关闭）；失败发应用内错误通知 `provider-tool-default-error-<app>`（常驻手动关闭），不改动卡片默认值；不再在卡片内预留错误/警告槽位。
   - 工具元信息：配置路径（configPaths 每个路径，Tooltip 全路径、等宽）；支持协议（中文 ` · `）；`reasoningEffortMappingText` 非空显示「思考等级」+ 映射文本（只列 writes != level 如 `max→xhigh、off→none`）。
-  - 错误：`item.appState.loadError` → LoadError `读取失败：{loadError}` 重试 `reloadApp`；`appErrors[app]` → LoadError `刷新失败：{appErrors[app]}` 重试 `reloadApp`；defaultErrors 红字；`defaultWarnings[app]` 黄色警告。
+  - 状态语义：工具配置抽屉/编辑表单保留字段校验、表单字段错误与读取/刷新失败 LoadError；操作结果类错误（删除/移除/默认保存等）与警告走应用内通知；添加/更新保存失败仍作为表单级保存错误原位保留在编辑弹窗顶部 `provider-form-error`（弹窗保持可重试）。确认弹窗（删除提供商/移除应用）失败时弹窗保持、按钮恢复可重试，错误通知 `provider-delete-error`/`provider-remove-error` 常驻手动关闭；工具抽屉默认保存失败通知 `provider-tool-default-error-<app>`，成功返回的 warnings 通知 `provider-tool-default-warnings-<app>`（常驻手动关闭），成功由刷新行表达；不再在卡片/按钮旁预留错误或警告槽位。
   - 条目紧凑表格（每行 key `${app}-${entry.key}`；表格前始终显示与工具头对齐（不缩进）的标题 `tool-entries-title-{app}`：有条目时为「已配置供应商：」（正文色 Text）+ 右侧条目计数（筛选激活时「N 个匹配条目」否则「N 个条目」），无条目时只写「未配置供应商」且下方表格整体隐藏（不显示「无提供商」）；有条目时标题下先显示无卡片表头 `tool-entries-header-{app}` 列 提供商 / 协议 / 地址 / 模型 / 操作（协议与地址同列；模型列略宽且允许换行），列宽与行共用 `toolEntryTableColumns` 网格；表格本体相对工具头缩进 12pt，在缩进区域内表头下与行间允许 hairline、最后一行不加，工具之间的分隔仍是唯一的全宽 hairline）：
-    - 提供商列（`tool-entry-provider-{app}-{key}`）：提供商主名称（外部条目 → `entry.label` 或「外部配置」；其他 → `entryProviderLabel(entry)` 或 `entry.key`；单行尾省略并保留完整 Tooltip）；完整名称 Tooltip 只包名称文字（`tool-entry-name-bubble-{app}-{key}`），notes 非空时名称右侧显示 `?`（`tool-entry-help-{app}-{key}`），hover Tooltip（`tool-entry-help-bubble-{app}-{key}`）用换行连接展示该条目的原始 notes 提示；两个气泡互斥触发，悬停 `?` 不弹名称 Tooltip；无 notes 不显示该问号；+ drifted 徽标「配置有偏差」；其下仅显示等宽注册键（primary 不等于 key 时，带 Tooltip），notes 不再平铺在行内；地址列（`tool-entry-address-{app}-{key}`）：协议（非空 protocol → protocolLabel，否则 `—`，最多 2 行尾省略）与 baseUrl（存在时等宽最多 3 行尾省略 + Tooltip）上下同格；模型列（`tool-entry-models-{app}-{key}`）：modelIds 非空 → 用「、」连接等宽最多 3 行尾省略 + Tooltip，否则 `—`；操作列右对齐按钮组：重新应用（`reapplyTarget(entry)` 非空：有 providerId 且当前 providers 能按 id 找到；external/已删平台漂移无）→ 打开单工具应用弹窗（抽屉内复用同一应用弹窗；loading=runningAction，小按钮）；移除（`entry.providerId != ""` 且非 external，含 drifted）→ 移除确认（managed：标题「移除应用」，描述 `将从 {label} 的配置文件中移除 {entryKey} 相关条目（默认模型仍引用时随移除清空）。`）；删除（仅 external 且 app 非 Claude）→ 删除确认（external：标题「删除外部条目」，描述 `将从 {label} 的配置文件中直接删除外部条目「{entryKey}」。这是工具配置中手工添加的内容，删除后无法从 Reins 恢复。`）；ConfirmDialog 确认统一「删除」，loading=runningAction，error 就地 `removeError`；确认 external → `RemoveExternalEntry(app, entryKey)`；managed → `RemoveProviderFromApp(providerId, app)`；单卡刷新 app；成功清 removeTarget；失败留确认弹窗错误；关闭清状态。
+    - 提供商列（`tool-entry-provider-{app}-{key}`）：提供商主名称（外部条目 → `entry.label` 或「外部配置」；其他 → `entryProviderLabel(entry)` 或 `entry.key`；单行尾省略并保留完整 Tooltip）；完整名称 Tooltip 只包名称文字（`tool-entry-name-bubble-{app}-{key}`），notes 非空时名称右侧显示 `?`（`tool-entry-help-{app}-{key}`），hover Tooltip（`tool-entry-help-bubble-{app}-{key}`）用换行连接展示该条目的原始 notes 提示；两个气泡互斥触发，悬停 `?` 不弹名称 Tooltip；无 notes 不显示该问号；+ drifted 徽标「配置有偏差」；其下仅显示等宽注册键（primary 不等于 key 时，带 Tooltip），notes 不再平铺在行内；地址列（`tool-entry-address-{app}-{key}`）：协议（非空 protocol → protocolLabel，否则 `—`，最多 2 行尾省略）与 baseUrl（存在时等宽最多 3 行尾省略 + Tooltip）上下同格；模型列（`tool-entry-models-{app}-{key}`）：modelIds 非空 → 用「、」连接等宽最多 3 行尾省略 + Tooltip，否则 `—`；操作列右对齐按钮组：重新应用（`reapplyTarget(entry)` 非空：有 providerId 且当前 providers 能按 id 找到；external/已删平台漂移无）→ 打开单工具应用弹窗（抽屉内复用同一应用弹窗；loading=runningAction，小按钮）；移除（`entry.providerId != ""` 且非 external，含 drifted）→ 移除确认（managed：标题「移除应用」，描述 `将从 {label} 的配置文件中移除 {entryKey} 相关条目（默认模型仍引用时随移除清空）。`）；删除（仅 external 且 app 非 Claude）→ 删除确认（external：标题「删除外部条目」，描述 `将从 {label} 的配置文件中直接删除外部条目「{entryKey}」。这是工具配置中手工添加的内容，删除后无法从 Reins 恢复。`）；ConfirmDialog 确认统一「删除」，loading=runningAction；确认 external → `RemoveExternalEntry(app, entryKey)`；managed → `RemoveProviderFromApp(providerId, app)`；单卡刷新 app；成功清 removeTarget（条目消失/刷新由列表表达）；失败弹窗保持可重试、错误发应用内错误通知 `provider-remove-error`（常驻手动关闭，弹窗内不预留错误位）；关闭清状态。
     - 长内容必须换行或截断在对应单元格内，不溢出抽屉或工具列表行边界；条目表格缩进区域外不得添加横线，工具之间的分隔线保持唯一。
   - 内嵌应用弹窗：抽屉内复用同一应用弹窗状态/动作；关闭后回抽屉；重新应用成功单卡刷新。
   - focus 滚动：从列表 applied chip 打开带 `focusApp` 时，挂载后把对应工具列表行滚到可视区（`Ref.ScrollTo`，顶部留 8pt）；只首次挂载执行。
@@ -206,7 +207,7 @@
   - **Claude Code**：单活动提供商：应用即替换 settings.json 里的 base URL、认证、模型与 effortLevel，文件中其他键保留；聚合模型对 Claude Code 是「不认识的模型 ID」，上下文窗口按内置同名模型推断。
   - **OpenCode**：手动选过的思考档位（变体）会覆盖这里写入的默认档并长期生效，要让默认档生效请在 OpenCode 的 Select variant 里选回 Default；模型声明的思考等级会写入 `capabilities.reasoning` 的 effort 列表（含 max，off 写成 none），由 OpenCode 生成对应变体；OpenCode 同时加载 opencode.json 与 opencode.jsonc（后者整键优先），Reins 写入两者中已存在的最高优先级文件。
   - **Pi**：默认 Provider、模型与思考档写在 settings.json；移除平台时这三项随删清空。
-  - **Grok Build**：思考档位是每模型菜单：Reins 按模型声明写 `reasoning_efforts`，未声明沿用默认菜单（low/medium/high/xhigh，端点自报菜单为准）；每个菜单标默认项：默认模型优先用工具默认档，其余模型取 high（未声明 high 取最高档）；否则 Grok 退回菜单第一项，按枚举序可能为「无」；默认思考等级只作用于默认模型，不在模型菜单内时降到菜单内最近低档并给黄色警告，没有更低可用档位或模型不支持推理时跳过默认档写入并警告，不阻断模型应用（Grok 的 /effort 与 --effort 仍只接受菜单内档位）；「最高（max）」只在菜单声明 max 时写 max，模型未声明等级时折算 `xhigh`；关闭档写 none（Grok 不接受 off），不推理模型写 `supports_reasoning_effort = false`；Anthropic Messages 协议下 Grok 固定请求 `{Base URL}/messages`，不自动补 `/v1`。
+  - **Grok Build**：思考档位是每模型菜单：Reins 按模型声明写 `reasoning_efforts`，未声明沿用默认菜单（low/medium/high/xhigh，端点自报菜单为准）；每个菜单标默认项：默认模型优先用工具默认档，其余模型取 high（未声明 high 取最高档）；否则 Grok 退回菜单第一项，按枚举序可能为「无」；默认思考等级只作用于默认模型，不在模型菜单内时降到菜单内最近低档并记录警告（UI 以应用内警告通知展示），没有更低可用档位或模型不支持推理时跳过默认档写入并警告，不阻断模型应用（Grok 的 /effort 与 --effort 仍只接受菜单内档位）；「最高（max）」只在菜单声明 max 时写 max，模型未声明等级时折算 `xhigh`；关闭档写 none（Grok 不接受 off），不推理模型写 `supports_reasoning_effort = false`；Anthropic Messages 协议下 Grok 固定请求 `{Base URL}/messages`，不自动补 `/v1`。
   - **DeepSeek Harness**：桌面版对 settings.yaml 一次性导入语义（启动改名 .imported），Reins 不写它：路由与默认档以行级 patch 写入全局与 desktop profile 的 `cordis.patch.yml`；密钥写入 dsh 托管的 `.credentials.yaml`（严格名字映射），路由经 `apiKeyEnv` 引用。
   - **ZCode**：模型与思考档选择是会话级、不落盘：Reins 不写这两项；官方 OAuth 登录不经 Reins（凭据由 ZCode 自管理 credentials.json，不读写）。
 - 工具能力表（UI 展示/校验来源，后端 `agents.AgentSpecs` 派发）：
@@ -226,7 +227,7 @@
 - 输入 `previews: ProviderApplyPreview[]`（应用弹窗 1 个；同步/批量按 targetApps 顺序多个）。按 `preview.app` 分组 header `appLabel(app)`；组内每个 `file` 一个可折叠文件行（TestID `diff-file-toggle-<preview>-<file>`，默认展开），路径 header 使用 `ui.ListRow` 并 sticky 吸顶；应用/同步弹窗宽可重设计。
 - 后端只提供原文，不预计算 diff：`file = {path, exists, oldContent, newContent}`；旧文件不存在时 `exists=false`、`oldContent=""`；旧文件读取失败使预览失败显示错误并允许重试（`Failed to read <path>`），不当作空文件展示全量新增。预览直接展示真实内容，不做密钥脱敏，弹窗标题固定「变更预览」。
 - 文件展开区使用 NSGo 官方 `github.com/nsgo-dev/nsgo/ui/diff` 的 `View`（`base/diff.DiffView` + NSGo 外观），完整保留其默认行为：split 双栏、行号/gutter、增删行 tint、行内词级高亮、Chroma 语法高亮（按文件后缀映射 `.json`/`.jsonc`→`json`、`.toml`→`toml`、`.yaml`/`.yml`→`yaml`，其余纯文本）、默认 `ContextLines`（0 等价 3 行；其余未变行折叠为可展开分隔条，NSGo 默认英文文案如 `Expand all` / `N unchanged lines` 原样接受）、竖条 indicators、每侧独立横向滚动；不设置 `NoLineNumbers`/`ExpandAll`/`SoftWrap`/`Indicators`/`RenderSeparator`/`RenderFileHeader` 等覆盖；`FitContent: true` 使高度随行自适应，纵向滚动交给弹窗唯一滚动区（不渲染内部 `diff-scroll`）。不再有自绘「当前/应用后」栏标题、`sideBySideRows` 配对、`+ `/`- ` 文本前缀、cell Tooltip 或 `diff-cell-*` TestID。
-- `previews[*].warnings`: 每条非空在「变更预览」区块上方渲染为黄色列表（warning 语义色），不进入 `diffPreview`；应用弹窗 `provider-apply-warnings`，同步/批量弹窗 `provider-sync-warnings`（多目标时每条前缀 `{appLabel}：`）；来源后端 `ValidatePlan` 能力警告（缺上下文窗口/最大输出，以及默认思考等级不兼容：`%s 不支持思考等级 %s，默认思考等级降为 %s。`、`%s 不支持思考等级 %s，本次跳过默认思考等级写入。`、`默认模型 X 声明为不支持思考等级，本次跳过默认思考等级写入。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），已降为 %s。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），没有更低的可用档位，本次跳过默认思考等级写入。`）；不阻断 apply。
+- `previews[*].warnings`: 每条非空发应用内警告通知（warning 语义，常驻手动关闭），不进入 `diffPreview`；应用弹窗 `provider-apply-warnings`，同步/批量弹窗 `provider-sync-warnings`（多目标时每条前缀 `{appLabel}：`）；预览/选择变化导致 warnings 变空或仅含预览 warnings 的弹窗关闭时关闭通知；确认结果中的 warnings 作为操作结果保留到手动关闭；确认成功时把预览 warnings 与 `ApplyProviderToApp` 返回的 `ProviderMutationResult.Warnings` 合并去重后发同一通知；来源后端 `ValidatePlan` 能力警告（缺上下文窗口/最大输出，以及默认思考等级不兼容：`%s 不支持思考等级 %s，默认思考等级降为 %s。`、`%s 不支持思考等级 %s，本次跳过默认思考等级写入。`、`默认模型 X 声明为不支持思考等级，本次跳过默认思考等级写入。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），已降为 %s。`、`默认思考等级 X 不在模型 Y 的菜单内（可选：...），没有更低的可用档位，本次跳过默认思考等级写入。`）；不阻断 apply。
 
 ## 6. 后端入口映射与关键约束
 
@@ -273,11 +274,11 @@
   - Key 明文边界与显示：state `ProviderView.apiKey` 返回明文，列表行只显示有无；SecretInput 每次重开重置遮蔽（输入控件，仍可切换显示明文）；清空保存删 Key；预览/diff 与拉取模型错误摘要直接展示真实内容，不做脱敏；日志仍不记录请求头/响应体或 Key；
   - 应用弹窗默认模型/思考等级隐藏但回写；默认模型取消选择顺延第一项；additive 强制当前工具默认档；非 additive current 档位在候选集外追加保留；`providerApplyInput` 不校验选择在目录/默认在目录，后端校验；默认思考等级与工具/模型不兼容时后端降级为 warnings，优先降到受支持最近低档，无低档才跳过该默认档写入（已有配置不变）；
   - 自动预览无按钮、旧预览在更新中保留文案、失败清空 preview、确认必须在非 loading 且 preview 完整；关闭重开作废旧请求；输入 key 变化防乱序；
-  - 同步/批量应用：sync 候选只 applied/drifted 管理条目、不含外部；skipLines 规则与去句号；批量 apply 目标来自目标选择器当前无阻断且勾选；逐工具串行、失败不中断、部分失败仍关闭弹窗写列表行徽标 danger；外层异常才留 syncError；结果句动词/无成功/失败格式；reload 先于 onSuccess；开始前清旧 syncResults；目标选择器保留下层；工具抽屉先关再开目标选择器；嵌套弹窗顺序；工具抽屉通过焦点定位滚动到目标工具；
+  - 同步/批量应用：sync 候选只 applied/drifted 管理条目、不含外部；skipLines 规则与去句号；批量 apply 目标来自目标选择器当前无阻断且勾选；逐工具串行、失败不中断、全部成功才关同步弹窗；部分失败保持弹窗打开并走应用内错误通知（手动关闭）且刷新预览可重试；结果句动词/无成功/失败格式；reload 先于 onSuccess；同步成功由列表刷新状态表达、列表不放临时结果徽标；外层异常也走 `provider-sync-error` 通知；警告走应用内警告通知；目标选择器保留下层；工具抽屉先关再开目标选择器；嵌套弹窗顺序；工具抽屉通过焦点定位滚动到目标工具；
   - 模型选择列表：搜索只影响可见/全选范围，清空清全部，计数按全部可选项、全选只加可见未禁，禁用项显示勾选+标注，结果按 items 顺序归一，空搜索无结果 vs 空数据文案，关闭重开重置搜索；
   - 手工新增/编辑模型：三态推理切换规则与空数组保留 levels、思考等级禁用条件；空提交/重复 ID 确认框；models.dev 只填空缺、对行找不到先关弹窗不回填；补全弹窗唯一匹配直接回填、多匹配单选、重试不强制刷新缓存；
   - 拉取弹窗用未保存表单值、空 key/URL 走 error、失败 attempts 展示、成功地址/空列表/重试、已有目录禁用标注、确认只返回新增且父层再判重 skipped 确认；
-  - 工具配置抽屉：状态筛选与搜索组合规则、工具名命中在非 all 筛选下消失、空态分区、条目列展示（当前 provider label 实时映射、drifted 徽标、外部名称/Claude 无删除、notes/协议/模型/路径）、重新应用/移除/删除按钮显示条件与确认文案、默认设置选项/disabled/错误就地、工具行为说明 hover 提示、条目行小字 hover 说明、条目计数位于标题行、空条目隐藏表格、工具栏随正文滚动、focus 滚动、筛选/错误状态重开重置；
+  - 工具配置抽屉：状态筛选与搜索组合规则、工具名命中在非 all 筛选下消失、空态分区、条目列展示（当前 provider label 实时映射、drifted 徽标、外部名称/Claude 无删除、notes/协议/模型/路径）、重新应用/移除/删除按钮显示条件与确认文案、默认设置选项/disabled/保存失败与 warnings 通知、工具行为说明 hover 提示、条目行小字 hover 说明、条目计数位于标题行、空条目隐藏表格、工具栏随正文滚动、focus 滚动、筛选/错误状态重开重置；
   - `ProviderAppState.appReasoningLevel`/`configExists` 暂未消费但保留契约；`ProviderMutationResult.detail/action` UI 不展示，但域语义与测试保留；
   - 运行时入口动作互斥：新增按钮、目标选择关闭、拉取/modelsdev/手工模型弹窗关闭/输入在 runningAction 时按动作包装规范处理，不静默引入双重提交；
   - 模型数量/搜索性能可用 NSGo List/网格虚拟化重设计；表格/矩阵密度可重排。
@@ -292,11 +293,11 @@
 
 - 纯逻辑测试：`internal/ui/providers/*_test.go` 中的 Go 表驱动单测覆盖协议兼容/思考等级/三态/归一化/derived targets/initial apply 选择/reasoning 候选/工具默认输入/同步输入与结果/validateProviderForm/formToInput/defaultModelInSelection/mergeFetchedModels 等全部规则（如 `TestProtocolCompatible`、`TestReasoningLevelOptions`、`TestValidateProviderForm`、`TestFormToInput`、`TestInitialApplySelection`、`TestProviderSyncInput`、`TestProviderSyncResultText` 等）；覆盖矩阵逐项登记实际 Go 测试函数。
 - 控制器测试：`internal/ui/providers` 的 action 包装与状态控制器测试（`TestPROV19...` 系列）守住单卡/整页刷新、先刷新后回调、失败仍 onSuccess、错误兜底与 runningAction 复位。
-- UI 行为测试：`nsgotest` + BDD `docs/context/bdd-providers.md` PROV-01…PROV-21 场景（如 `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns`、`TestPROVLongProviderRowContentStaysInsideRow`、`TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV07ManualModelDialogDuplicateAndMeta`、`TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode`、`TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge`、`TestPROV12BatchApplyModeResultTextAndTargetRemains`、`TestPROV17DiffPreviewNSGoViewAndRawContent`、`TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` 等）；旧前端测试去向只登记在覆盖矩阵 §2–§6，不再作为本功能说明的实现依据。
-- 后端 `internal/providers/*_test.go` 与进程内入口 `service_test.go` 保持全绿；parse helper 断言由入口测试守护，未知 app/protocol/reasoning 文案保留。后端断言含：providers.yaml 读写/冲突/权限/归一化/模型去重排序；各工具适配器 apply/inspect/remove/remove_external 幂等、漂移、保留其他键、默认引用清理、旧键清理、owner-only、错误文案（逐字）；Codex 目录/settings/active provider；Claude env/legacy key/外部拒绝/base_url 归属；OpenCode json/jsonc 优先级与 capabilities.reasoning；Pi 条目识别/baseURL 守卫/默认清空；Grok 思考菜单/默认档不兼容降档与黄色警告/max→xhigh/off→none/Anthropic /messages；DSH patch/credentials/权限；ZCode modelOrder/personalModelIds/协议未知；catalog 候选/重试/响应摘要与 models.dev 缓存匹配/推理选项；dialect 方言表往返。
+- UI 行为测试：`nsgotest` + BDD `docs/context/bdd-providers.md` PROV-01…PROV-21 场景（如 `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns`、`TestPROVLongProviderRowContentStaysInsideRow`、`TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV07ManualModelDialogDuplicateAndMeta`、`TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode`、`TestPROV10SingleApplySelectionPreviewApplyAndErrors`、`TestPROV11SyncModelsDialogPreviewPartialFailureNotification`、`TestPROV12BatchApplyModeAndTargetRemains`、`TestPROV16ToolDefaultReasoningWarningNotification`、`TestPROV17DiffPreviewNSGoViewAndRawContent`、`TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading` 等）；旧前端测试去向只登记在覆盖矩阵 §2–§6，不再作为本功能说明的实现依据。
+- 后端 `internal/providers/*_test.go` 与进程内入口 `service_test.go` 保持全绿；parse helper 断言由入口测试守护，未知 app/protocol/reasoning 文案保留。后端断言含：providers.yaml 读写/冲突/权限/归一化/模型去重排序；各工具适配器 apply/inspect/remove/remove_external 幂等、漂移、保留其他键、默认引用清理、旧键清理、owner-only、错误文案（逐字）；Codex 目录/settings/active provider；Claude env/legacy key/外部拒绝/base_url 归属；OpenCode json/jsonc 优先级与 capabilities.reasoning；Pi 条目识别/baseURL 守卫/默认清空；Grok 思考菜单/默认档不兼容降档与警告/max→xhigh/off→none/Anthropic /messages；DSH patch/credentials/权限；ZCode modelOrder/personalModelIds/协议未知；catalog 候选/重试/响应摘要与 models.dev 缓存匹配/推理选项；dialect 方言表往返。
 
 ## 9. 重设计自由度
 
 - 外观与布局可完全重设计：提供商列表（网格→列表/表格/卡片均可）、搜索位置、编辑弹窗步骤布局（是否仍分两步可保留功能语义；第一步保存/第二步模型的副作用与提示必须保留）、模型行折叠/展开/摘要样式、三态控件（可用 NSGo Select/Radio/分段，但必须表达未设置/支持/不支持与联动规则）、目标选择列表/抽屉表格样式、diff 预览（使用 NSGo `ui/diff` 组件，必须保留按工具分组/文件折叠/警告展示）、默认设置控件、行为说明弹窗、focus 滚动等。
-- 必须保留：所有入口、字段、校验与错误文案语义、阻断与状态判定、两/三态转换与思考等级规则、默认模型/档位归属写入规则、自动预览/确认前置、同步/批量应用的部分成功与结果语义、工具抽屉全部条目操作与外部条目边界、凭据展示口径（预览/错误摘要展示真实内容不做脱敏；编辑表单 `SecretInput` 仍默认遮蔽）、工具落盘路径/方言/键清理后端契约、就地反馈/弹窗嵌套/焦点语义、就地重读/单卡刷新语义。
-- 不新增：官方 OpenAI/Anthropic 纳管、按工具分别同步模型、写入前备份/回滚、全站对比度治理推进、复制 URL/模型 ID 按钮、强制刷新 models.dev 按钮等旧“未纳入”功能（除非另立需求）；保持无全局 toast、无 i18n。
+- 必须保留：所有入口、字段、校验与错误文案语义、阻断与状态判定、两/三态转换与思考等级规则、默认模型/档位归属写入规则、自动预览/确认前置、同步/批量应用的部分成功与结果语义、工具抽屉全部条目操作与外部条目边界、凭据展示口径（预览/错误摘要展示真实内容不做脱敏；编辑表单 `SecretInput` 仍默认遮蔽）、工具落盘路径/方言/键清理后端契约、成功由对象状态表达、操作结果错误/警告走应用内通知、弹窗嵌套/焦点语义、就地重读/单卡刷新语义。
+- 不新增：官方 OpenAI/Anthropic 纳管、按工具分别同步模型、写入前备份/回滚、全站对比度治理推进、复制 URL/模型 ID 按钮、强制刷新 models.dev 按钮等旧“未纳入”功能（除非另立需求）；保持无 i18n，临时反馈统一走应用内通知（见 shared-ui §2.9）。

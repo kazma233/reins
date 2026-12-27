@@ -32,12 +32,6 @@ type syncReceipt struct {
 	Failed bool
 }
 
-type appliedDistribution struct {
-	Removed int
-	Applied int
-	Summary string
-}
-
 type distributionFailure struct {
 	Label string
 	Text  string
@@ -65,25 +59,6 @@ func distributionReceipt(receipt domain.SkillDistributionReceipt) syncReceipt {
 		text += "冲突：" + conflicts + "。"
 	}
 	return syncReceipt{Text: text, Failed: true}
-}
-
-func appliedDistributionOf(receipt domain.SkillDistributionReceipt) *appliedDistribution {
-	if receipt.Status != domain.SkillDistributionApplied {
-		return nil
-	}
-	removed, applied := distributionCounts(receipt)
-	parts := make([]string, 0, 2)
-	if removed > 0 {
-		parts = append(parts, "移除 "+itoa(removed)+" 个旧链接")
-	}
-	if applied > 0 {
-		parts = append(parts, "写入/刷新 "+itoa(applied)+" 个链接")
-	}
-	summary := "没有链接变化"
-	if len(parts) > 0 {
-		summary = strings.Join(parts, " · ")
-	}
-	return &appliedDistribution{Removed: removed, Applied: applied, Summary: summary}
 }
 
 func distributionFailureOf(receipt domain.SkillDistributionReceipt, skippedLabel, failedLabel string) *distributionFailure {

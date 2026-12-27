@@ -230,7 +230,7 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	applyInputs := make(chan domain.ApplyProviderInput, 4)
 	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
 		applyInputs <- input
-		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入"}, nil
+		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入", Warnings: []string{"执行阶段补充警告。"}}, nil
 	}
 	refreshed := makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
 		s.Additive = false
@@ -267,12 +267,12 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	app.WaitFor("id:provider-apply-diff", time.Second)
 	app.Find("text:变更预览")
 	app.WaitFor("id:provider-apply-warnings", time.Second)
-	app.Find("text:模型 model-a 未填写最大输出。")
-	app.Find("text:默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。")
-	warningsFrame := app.Find("id:provider-apply-warnings").WindowFrame()
-	previewFrame := app.Find("id:provider-apply-preview").WindowFrame()
-	if warningsFrame.Origin.Y >= previewFrame.Origin.Y {
-		t.Fatalf("warnings must sit above the change preview: warnings=%+v preview=%+v", warningsFrame, previewFrame)
+	if !app.Exists("id:provider-apply-warnings >> text:模型 model-a 未填写最大输出。") ||
+		!app.Exists("id:provider-apply-warnings >> text:默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。") {
+		t.Fatal("preview warnings must be rendered in the in-app notification")
+	}
+	if app.Exists("id:provider-apply-dialog >> id:provider-apply-warnings") {
+		t.Fatal("warnings must not occupy a reserved slot inside the dialog")
 	}
 	if app.Find("id:provider-apply-confirm").Props.Disabled {
 		t.Fatal("confirm should be enabled once preview settles")
@@ -316,6 +316,12 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 		t.Fatalf("applied input = %+v", applied)
 	}
 	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	app.WaitFor("id:provider-apply-warnings", time.Second)
+	if !app.Exists("id:provider-apply-warnings >> text:模型 model-a 未填写最大输出。") ||
+		!app.Exists("id:provider-apply-warnings >> text:默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。") ||
+		!app.Exists("id:provider-apply-warnings >> text:执行阶段补充警告。") {
+		t.Fatal("apply success must merge preview and mutation warnings into one notification")
+	}
 	select {
 	case appName := <-appStateCalls:
 		if appName != "codex" {
@@ -337,6 +343,46 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	app.Find("id:provider-apply-target-dialog")
 	app.Press("id:provider-target-close")
 	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}
+
+func TestPROV10ApplyPreviewWarningsFollowPreviewState(t *testing.T) {
+	state, _ := applyTestState()
+	api := &fakeAPI{}
+	api.getStateFn = func() (*domain.ProvidersState, error) {
+		cp := *state
+		cp.Providers = append([]domain.ProviderView{}, state.Providers...)
+		cp.Apps = append([]domain.ProviderAppState{}, state.Apps...)
+		return &cp, nil
+	}
+	var mu sync.Mutex
+	previewCalls := 0
+	previewInputs := make(chan domain.ApplyProviderInput, 8)
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		mu.Lock()
+		previewCalls++
+		n := previewCalls
+		mu.Unlock()
+		previewInputs <- input
+		if n == 1 {
+			return previewFor(input, "首次预览警告。"), nil
+		}
+		return previewFor(input), nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	app.Press("id:apply-target-action-codex")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	app.WaitFor("id:provider-apply-warnings >> text:首次预览警告。", time.Second)
+	_ = waitInput(t, previewInputs, func(domain.ApplyProviderInput) bool { return true })
+
+	// 选择变化后的新预览没有 warnings：旧警告通知随之关闭。
+	app.Press("id:model-selection-item-model-c")
+	_ = waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return len(v.ModelIDs) == 2 })
+	app.WaitForGone("id:provider-apply-warnings", time.Second)
+	app.Press("id:provider-apply-close")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
 }
 
 func TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins(t *testing.T) {
@@ -395,17 +441,27 @@ func TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins(t *testing.T) 
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-apply-confirm").Props.Disabled })
 	app.Find("text:新预览:model-a")
 
-	// 应用失败留在弹窗，错误显示在按钮旁；弹窗保持，目标选择仍在。
+	// 应用失败留在弹窗，错误走应用内通知（手动关闭）；弹窗保持，目标选择仍在。
 	app.Press("id:provider-apply-confirm")
 	app.WaitFor("id:provider-apply-error", time.Second)
-	app.Find("text:后端拒绝应用")
+	if !app.Exists("id:provider-apply-error >> text:后端拒绝应用") {
+		t.Fatal("apply error notification missing backend message")
+	}
 	app.Find("id:provider-apply-dialog")
 	app.Find("id:provider-apply-target-dialog")
+	if app.Exists("id:provider-apply-dialog >> id:provider-apply-error") {
+		t.Fatal("apply error must not use a dialog error slot")
+	}
 	if app.Find("id:provider-apply-confirm").Props.Disabled {
 		t.Fatal("confirm should remain enabled for retry after backend failure")
 	}
 	app.Press("id:provider-apply-close")
 	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	if !app.Exists("id:provider-apply-error") {
+		t.Fatal("apply error notification must stay until dismissed")
+	}
+	app.Press("id:provider-apply-error-close")
+	app.WaitForGone("id:provider-apply-error", time.Second)
 	app.Press("id:provider-target-close")
 	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
 }

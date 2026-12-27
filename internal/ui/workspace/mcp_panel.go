@@ -81,7 +81,6 @@ func (p *mcpPanel) render(cx *core.Scope, vm *workspaceVM) core.Node {
 				Style:  ui.FillRest,
 				Children: []core.Node{panelBody("mcp-servers-panel-body",
 					loadErrorBanner(vm),
-					busyPill(vm),
 					loading,
 					documentProblemCards(vm),
 					p.serversSection(cx, vm),
@@ -90,7 +89,6 @@ func (p *mcpPanel) render(cx *core.Scope, vm *workspaceVM) core.Node {
 		}
 		return panelBody("mcp-panel-body",
 			loadErrorBanner(vm),
-			busyPill(vm),
 			loading,
 			documentProblemCards(vm),
 			p.pathsSection(cx, vm),

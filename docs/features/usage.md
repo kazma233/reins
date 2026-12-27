@@ -32,7 +32,7 @@
   - `setWindowDays(days)` 直接设置；`setSelectedSource(source)` 即使同值也写入来源并**总把 selectedModel 重置为 `"all"`**（也是 `clearFilters()` 的唯一入口）；`setSelectedModel(model)` 直接设置。
 - 工具栏（页头下方独立一行，左对齐）：Agent 下拉（label「Agent」/aria-label「选择 Agent 工具」；选项标题：all→「全部」，否则 product name；原生 title 长模型/来源可读）；模型下拉（label「模型」/aria-label「选择模型」；选项 title：all→「全部模型」否则模型名）；时间窗口分段按钮组（role=group aria-label「时间窗口」；每个按钮选中态 `is-active` 当 `option.days===windowDays`；点击 setWindowDays）；刷新按钮（`aria-busy=loading`、disabled=loading、文案 `loading ? "刷新中" : "刷新"`、固定 min-width 防位移）。
 - 错误条：`error` 非空显示在内容顶部（红色文案 +「重试」按钮，点击 loadUsageStats 重新加载并显示 loading）；常驻直到下一次加载开始/成功（`loadUsageStats` 启动清 error）。
-- 首次加载态（`loading && !stats`）：文案 `正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…` + 已用时（useLoadElapsed 100ms/1 位小数/停止定格）+ 进度条（reduced-motion 静态）；有 stats 时刷新不显示此块，只禁用刷新按钮显示「刷新中」。
+- 首次加载态（`loading && !stats`）：文案 `正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…` + 进度条（reduced-motion 静态），不显示耗时数字；有 stats 时刷新不显示此块，只禁用刷新按钮显示「刷新中」。
 - 无 stats 且非首次加载（无数据/失败后无数据）→ 空态「暂无用量数据」；数据存在时渲染指标行 + 图表卡。
 
 ## 3. 时间轴推导（model.ts，迁 Go 单测）
@@ -138,7 +138,7 @@
 ## 8. 页面空态/错误/加载/模型筛选提示
 
 - 顶部错误条（error 非空）+ 旧 stats 仍显示（页面上方错误、下方内容保留）；重试按钮可用；loading 中刷新按钮禁用。
-- `v-if loading && !stats` 首次加载块（文案 + 耗时 + 进度条）优先于 stats 空态。
+- `v-if loading && !stats` 首次加载块（文案 + 进度条，不显示耗时数字）优先于 stats 空态。
 - 有 stats：
   1. 指标行 `UsageMetricsRow`（mode today/window、windowLabel、dayCount=axis.length）；
   2. 图表卡：header 标题 `今日「各 Agent 每小时消耗」` / 窗口「各 Agent 每日消耗」`；headerMeta 仅 `selectedModel !== "all"` 时显示 `仅统计模型 {selectedModel}`（未筛选不写归桶说明）；
@@ -173,6 +173,6 @@
 - 空态与清除筛选三态顺序（hasWindowUsage 判断全来源；筛选无消耗显示清除；无任何数据不清除）；旧 stats 失败保留 + 错误条 + 重试。
 - 图表全部细节（§7）：固定高度/宽度最小/坐标/1:1/网格/y 量程 niceCeil/x 标签抽稀规则/日首尾贴边小时中点+两端平段/单点圆点/全零曲线过滤/图例过滤与降序/鼠标 hour 区间 floor vs day 最近 round/离开清/聚焦最后桶/失焦清/键盘 4 键/Esc/axis series 变化清 hover/cursor 虚线/hover 圆点仅多轴/tooltip 行 >0 降序/空行无消耗/合计/hour 标题 en dash/day 标题原样/tooltip clamp 居中/宽度 148 兜底/aria-live/role img/tabindex/aria-label 含键盘提示）。
 - 数字/token 展示与 `sessions/token-usage.ts` 单一来源共用（不在 usage 再复刻一套；命中率 floor 避免假 100、无命中率 `—`、k/M 小数一位、精确 zh-CN 千分位）。
-- 文案集合：页面标题/meta；刷新按钮「刷新中/刷新」；首次加载文案与耗时；空态文案；窗口 label；指标卡标题/meta；图表标题/meta；图例/tooltip 行与合计/无消耗；`NO_CONSUME` 清除筛选文案；错误 fallback「用量数据加载失败」（无句号，保持契约）。
+- 文案集合：页面标题/meta；刷新按钮「刷新中/刷新」（Busy 保留宽度）；首次加载文案；空态文案；窗口 label；指标卡标题/meta；图表标题/meta；图例/tooltip 行与合计/无消耗；`NO_CONSUME` 清除筛选文案；错误 fallback「用量数据加载失败」（无句号，保持契约）。
 - 源色固定对应（可调色值但需稳定/可读/一致）；主题深浅色下 Canvas 重绘；旧 CSS/字体/布局不要求逐像素。
 - 旧死字段/未消费字段（source counts、`ProviderAppState` 无关）保留兼容；不新增导出按钮/自动轮询/自定义日期选择等未要求功能。

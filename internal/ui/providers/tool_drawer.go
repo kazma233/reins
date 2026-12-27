@@ -128,8 +128,6 @@ func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 		}
 		cards := make([]core.Node, 0, len(items))
 		appErrors := w.appErrors.Get()
-		defaultErrors := w.toolsDefaultErrors.Get()
-		defaultWarnings := w.toolsDefaultWarnings.Get()
 		for index, item := range items {
 			it := item
 			ref := &core.Ref{}
@@ -142,7 +140,7 @@ func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 					StyleFunc: ui.Filled(func() core.Color { return ui.ColorsOf(cx).Line() }),
 				})
 			}
-			cards = append(cards, w.buildToolCard(cx, ref, it, hasFilter, state.Providers, appErrors, defaultErrors, defaultWarnings))
+			cards = append(cards, w.buildToolCard(cx, ref, it, hasFilter, state.Providers, appErrors))
 		}
 		if focusApp != "" && !focusDone {
 			focusDone = true
@@ -178,7 +176,7 @@ func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 	})
 }
 
-func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardItem, hasActiveFilter bool, providers []domain.ProviderView, appErrors map[domain.ProviderApp]string, defaultErrors map[domain.ProviderApp]string, defaultWarnings map[domain.ProviderApp][]string) core.Node {
+func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardItem, hasActiveFilter bool, providers []domain.ProviderView, appErrors map[domain.ProviderApp]string) core.Node {
 	colors := ui.ColorsOf(cx)
 	appState := item.AppState
 	app := appState.App
@@ -300,19 +298,6 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 	if message := appErrors[app]; message != "" {
 		text := "刷新失败：" + message
 		body = append(body, shared.LoadErrorBox(func() string { return text }, nil, "重试", func() { w.reloadProviderAppState(app) }, "tool-refresh-error-"+string(app)))
-	}
-	if message := defaultErrors[app]; message != "" {
-		body = append(body, shared.FieldError(message, "tool-default-error-"+string(app)))
-	}
-	if warnings := defaultWarnings[app]; len(warnings) > 0 {
-		items := make([]core.Node, 0, len(warnings))
-		for _, warning := range warnings {
-			items = append(items, core.Text{Content: warning, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Warn)})
-		}
-		body = append(body, core.View{
-			TestID:   "tool-default-warnings-" + string(app),
-			Children: []core.Node{shared.StackGap(2, items...)},
-		})
 	}
 
 	// 标题与工具头对齐；只有表格本体相对工具头缩进 1 个字符，表头下与行间的 hairline 属于该缩进区域。

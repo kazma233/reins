@@ -105,15 +105,19 @@ func sessionListView(cx *core.Scope, st *State) core.Node {
 			TestID:   "sessions-sort",
 		},
 		ui.Button{
-			Text:    "刷新",
-			Label:   "刷新会话来源",
+			Text:      "刷新",
+			Label:     "刷新会话来源",
+			BusyLabel: "刷新中",
+			Busy: func() bool {
+				return st.refreshing.Get() || st.loadingSources.Get() || st.loadingSessions.Get()
+			},
 			Variant: ui.ButtonSecondary,
 			OnPress: st.handleRefresh,
 			Disabled: func() bool {
 				return st.loadingSources.Get() || st.loadingSessions.Get() || st.loadingMore.Get() || st.refreshing.Get()
 			},
 			TestID: "sessions-refresh",
-			Style:  core.Style{MinWidth: core.Pt(88)},
+			Style:  core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "刷新中")},
 		},
 	)
 
@@ -162,46 +166,12 @@ func sourcesLoadingView(cx *core.Scope, st *State) core.Node {
 			core.View{Style: core.Style{Width: core.Pt(220)}, Children: []core.Node{
 				ui.Progress{Indeterminate: func() bool { return true }, Label: "正在检测会话来源", TestID: "sessions-sources-progress"},
 			}},
-			shared.ToolbarRow(
-				core.Text{Content: "正在扫描历史会话", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{
-					ContentFunc: func() string { return "已用时 " + st.sourceElapsed.Text.Get() },
-					Style:       ui.TypeCaption,
-					StyleFunc:   ui.Colored(colors.Muted),
-				},
-			),
+			core.Text{Content: "正在扫描历史会话", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
 		},
 	}
 }
 
 func sessionListBody(cx *core.Scope, st *State) core.Node {
-	colors := ui.ColorsOf(cx)
-	statusBar := core.Show{
-		When: func() bool { return st.loadingSessions.Get() },
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				TestID: "sessions-list-loading",
-				Children: []core.Node{shared.Toolbar(
-					core.Text{
-						ContentFunc: func() string {
-							if strings.TrimSpace(st.sessionQuery.Get()) != "" {
-								return "正在筛选会话..."
-							}
-							return "正在加载会话..."
-						},
-						Style:     ui.TypeCaption,
-						StyleFunc: ui.Colored(colors.Muted),
-					},
-					core.Text{
-						ContentFunc: func() string { return "已用时 " + st.listElapsed.Text.Get() },
-						Style:       ui.TypeCaption,
-						StyleFunc:   ui.Colored(colors.Muted),
-					},
-				)},
-			}
-		},
-	}
-
 	lastReset := st.listResetToken.GetUntracked()
 	listRef := &core.Ref{}
 	core.Watch(cx, func() int { return st.listResetToken.Get() }, func(token int) {
@@ -285,9 +255,8 @@ func sessionListBody(cx *core.Scope, st *State) core.Node {
 		},
 	}
 	return core.View{
-		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column, Gap: 4},
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Direction: core.Column},
 		Children: []core.Node{
-			statusBar,
 			core.View{Style: ui.FillRest, Children: []core.Node{listContent}},
 		},
 	}

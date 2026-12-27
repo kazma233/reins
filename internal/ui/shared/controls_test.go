@@ -31,14 +31,14 @@ func TestResultBadgeAccessibilityAndTooltip(t *testing.T) {
 
 func TestConfirmDialogFlow(t *testing.T) {
 	var opened, confirmed, closed int
+	var loading *core.Signal[bool]
 	root := func(cx *core.Scope) core.Node {
 		return core.Func(func(cx *core.Scope) core.Node {
 			open := core.NewSignal(cx, false)
-			loading := core.NewSignal(cx, false)
-			errMsg := core.NewSignal(cx, "")
+			loading = core.NewSignal(cx, false)
 			return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Column}), Children: []core.Node{
 				PageBody(
-					ui.Button{Text: "打开", TestID: "open-dialog", OnPress: func() { opened++; errMsg.Set(""); open.Set(true) }},
+					ui.Button{Text: "打开", TestID: "open-dialog", OnPress: func() { opened++; open.Set(true) }},
 				),
 				ConfirmDialog(ConfirmProps{
 					Open: open.Get,
@@ -52,15 +52,16 @@ func TestConfirmDialogFlow(t *testing.T) {
 					Description:  "会删除条目。",
 					ConfirmLabel: "确认删除",
 					Loading:      loading.Get,
-					Error:        errMsg.Get,
 					Danger:       true,
 					OnConfirm: func() {
 						confirmed++
 						if confirmed == 1 {
-							errMsg.Set("删除失败")
+							loading.Set(true)
 							return
 						}
-						open.Set(false)
+						if confirmed >= 2 {
+							open.Set(false)
+						}
 					},
 				}),
 			}}
@@ -78,13 +79,36 @@ func TestConfirmDialogFlow(t *testing.T) {
 		t.Fatalf("cancel must not confirm")
 	}
 	app.Press("id:open-dialog")
+	confirmWidth := app.Find("id:dialog-confirm").WindowFrame().Size.Width
+	cancelWidth := app.Find("id:dialog-cancel").WindowFrame().Size.Width
 	app.Press("id:dialog-confirm")
-	app.WaitFor("text:删除失败", time.Second)
 	if confirmed != 1 {
 		t.Fatalf("confirm count=%d", confirmed)
 	}
+	app.WaitFor("text:处理中...", time.Second)
+	if !app.Find("id:dialog-confirm").Props.Disabled || !app.Find("id:dialog-cancel").Props.Disabled {
+		t.Fatal("loading must disable confirm and cancel")
+	}
+	if got := app.Find("id:dialog-confirm").WindowFrame().Size.Width; got != confirmWidth {
+		t.Fatalf("busy label must keep confirm width: before=%v after=%v", confirmWidth, got)
+	}
+	if got := app.Find("id:dialog-cancel").WindowFrame().Size.Width; got != cancelWidth {
+		t.Fatalf("cancel width changed while busy: before=%v after=%v", cancelWidth, got)
+	}
+	app.Key("Escape")
+	if app.Enabled("id:confirm-dialog-close") {
+		t.Fatal("loading dialog must disable close")
+	}
 	if !app.Exists("text:删除确认") {
-		t.Fatalf("dialog must stay open after failure")
+		t.Fatal("loading dialog must stay open")
+	}
+	app.Post(func() { loading.Set(false) })
+	app.Settle()
+	if app.Find("id:dialog-confirm").Props.Disabled || app.Find("id:dialog-cancel").Props.Disabled {
+		t.Fatal("controls must re-enable after loading")
+	}
+	if !app.Exists("text:删除确认") {
+		t.Fatalf("dialog must stay open until caller closes it")
 	}
 	app.Press("id:dialog-confirm")
 	app.WaitForGone("text:删除确认", time.Second)
@@ -94,7 +118,7 @@ func TestConfirmDialogFlow(t *testing.T) {
 	app.Press("id:open-dialog")
 	app.Press("id:dialog-confirm")
 	app.WaitForGone("text:删除确认", time.Second)
-	if app.Exists("text:删除失败") {
-		t.Fatalf("error must be cleared on reopen")
+	if closed == 0 {
+		t.Fatal("dialog must report close")
 	}
 }

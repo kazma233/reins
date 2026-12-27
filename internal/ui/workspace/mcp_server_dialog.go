@@ -18,7 +18,6 @@ type mcpDeleteState struct {
 	open        *core.Signal[bool]
 	serverNames *core.Signal[[]string]
 	duplicate   *core.Signal[bool]
-	err         *core.Signal[string]
 }
 
 func newMcpDeleteState(cx *core.Scope) *mcpDeleteState {
@@ -26,7 +25,6 @@ func newMcpDeleteState(cx *core.Scope) *mcpDeleteState {
 		open:        core.NewSignal(cx, false),
 		serverNames: newAnySignal[[]string](cx, nil),
 		duplicate:   core.NewSignal(cx, false),
-		err:         core.NewSignal(cx, ""),
 	}
 }
 
@@ -34,7 +32,6 @@ func (s *mcpDeleteState) close() {
 	s.open.Set(false)
 	s.serverNames.Set(nil)
 	s.duplicate.Set(false)
-	s.err.Set("")
 }
 
 type mcpServerDialog struct {
@@ -51,7 +48,6 @@ type mcpServerDialog struct {
 	renameNext     *core.Signal[string]
 	renamePathIDs  *core.Signal[[]string]
 	renamePayload  *core.Signal[*mcpPayload]
-	renameErr      *core.Signal[string]
 	renaming       *core.Signal[bool]
 
 	deleteState *mcpDeleteState
@@ -70,7 +66,6 @@ func newMcpServerDialog(cx *core.Scope, vm *workspaceVM) *mcpServerDialog {
 		renameNext:     core.NewSignal(cx, ""),
 		renamePathIDs:  newAnySignal[[]string](cx, nil),
 		renamePayload:  newAnySignal[*mcpPayload](cx, nil),
-		renameErr:      core.NewSignal(cx, ""),
 		renaming:       core.NewSignal(cx, false),
 		deleteState:    newMcpDeleteState(cx),
 	}
@@ -86,7 +81,6 @@ func (d *mcpServerDialog) resetRename() {
 	d.renameNext.Set("")
 	d.renamePathIDs.Set(nil)
 	d.renamePayload.Set(nil)
-	d.renameErr.Set("")
 	d.renaming.Set(false)
 }
 
@@ -199,7 +193,6 @@ func (d *mcpServerDialog) submit() {
 			d.renameNext.Set(payload.Name)
 			d.renamePathIDs.Set(pathIDs)
 			d.renamePayload.Set(&payloadCopy)
-			d.renameErr.Set("")
 			d.renaming.Set(false)
 			d.renameOpen.Set(true)
 			return
@@ -218,7 +211,6 @@ func (d *mcpServerDialog) save(payload mcpPayload, original *string, rename bool
 	if rename {
 		fallback = "更新 MCP 服务并同步已安装路径失败。"
 		d.renaming.Set(true)
-		d.renameErr.Set("")
 	}
 	originalName := ""
 	if original != nil {
@@ -239,7 +231,7 @@ func (d *mcpServerDialog) save(payload mcpPayload, original *string, rename bool
 			if rename {
 				d.renaming.Set(false)
 				d.loading.Set(false)
-				d.renameErr.Set(message)
+				d.vm.notifier.Error("mcp-rename-error", message)
 				return
 			}
 			d.loading.Set(false)
@@ -298,7 +290,6 @@ func (d *mcpServerDialog) deleteFromEdit() {
 }
 
 func (d *mcpServerDialog) openDelete(names []string, duplicate bool) {
-	d.deleteState.err.Set("")
 	d.deleteState.serverNames.Set(names)
 	d.deleteState.duplicate.Set(duplicate)
 	d.deleteState.open.Set(true)
@@ -320,7 +311,6 @@ func (d *mcpServerDialog) confirmDelete() {
 		d.deleteState.close()
 		return
 	}
-	d.deleteState.err.Set("")
 	api := d.api
 	runAction(d.vm, d.cx, actionOptions[bool]{
 		pageLock: true, reload: true, errorFallback: "删除 MCP 服务失败。",
@@ -328,7 +318,7 @@ func (d *mcpServerDialog) confirmDelete() {
 			_, err := api.DeleteWorkspaceMCP(names[0])
 			return true, err
 		},
-		onError:   func(message string) { d.deleteState.err.Set(message) },
+		onError:   func(message string) { d.vm.notifier.Error("mcp-delete-error", message) },
 		onSuccess: func(bool) { d.deleteState.close() },
 	})
 }
@@ -607,15 +597,9 @@ func (d *mcpServerDialog) node() core.Node {
 			return "该 MCP 服务已安装到 " + itoa(len(d.renamePathIDs.Get())) + " 条 MCP 路径，重命名后需要同步更新这些路径的配置。"
 		},
 		Busy: func() bool { return d.renaming.Get() },
-		Body: []core.Node{
-			shared.FieldErrorFunc(func() string { return d.renameErr.Get() }, "mcp-rename-confirm-dialog-error"),
-		},
 		Footer: confirmFooter(func() bool { return d.renaming.Get() }, false, func() string {
-			if d.renaming.Get() {
-				return "同步中..."
-			}
 			return "同步 " + itoa(len(d.renamePathIDs.Get())) + " 条路径"
-		}, d.closeRename, d.confirmRename),
+		}, "同步中...", d.closeRename, d.confirmRename),
 	})
 	deleteDialog := shared.Dialog(shared.DialogProps{
 		Open: func() bool { return d.deleteState.open.Get() },
@@ -633,15 +617,9 @@ func (d *mcpServerDialog) node() core.Node {
 		},
 		DescriptionFunc: d.deleteDescription,
 		Busy:            func() bool { return d.vm.running.Get() },
-		Body: []core.Node{
-			shared.FieldErrorFunc(func() string { return d.deleteState.err.Get() }, "mcp-delete-dialog-error"),
-		},
 		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
-			if d.vm.running.Get() {
-				return "删除中..."
-			}
 			return "确认删除"
-		}, d.closeDelete, d.confirmDelete),
+		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})
 	return core.Group{formDialog, renameDialog, deleteDialog}
 }

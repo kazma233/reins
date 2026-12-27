@@ -19,35 +19,27 @@ const manualModelsDevTarget = "__manual__"
 // align under the row title instead of the chevron.
 const listRowTitleIndent core.Points = 34
 
-type syncResult struct {
-	Message string
-	Tone    string
-}
-
 type workspace struct {
 	cx  *core.Scope
 	api API
 
+	notifier      *shared.Notifier
 	state         *core.Signal[*domain.ProvidersState]
 	errorMsg      *core.Signal[string]
 	appErrors     *core.Signal[map[domain.ProviderApp]string]
 	loadingState  *core.Signal[bool]
 	runningAction *core.Signal[bool]
 	searchQuery   *core.Signal[string]
-	syncResults   *core.Signal[map[string]syncResult]
 
-	toolsOpen            *core.Signal[bool]
-	toolsFocusApp        *core.Signal[string]
-	toolsQuery           *core.Signal[string]
-	toolsStatus          *core.Signal[string]
-	toolsDefaultErrors   *core.Signal[map[domain.ProviderApp]string]
-	toolsDefaultWarnings *core.Signal[map[domain.ProviderApp][]string]
-	removeOpen           *core.Signal[bool]
-	removeExternal       *core.Signal[bool]
-	removeApp            *core.Signal[string]
-	removeProviderID     *core.Signal[string]
-	removeEntryKey       *core.Signal[string]
-	removeError          *core.Signal[string]
+	toolsOpen        *core.Signal[bool]
+	toolsFocusApp    *core.Signal[string]
+	toolsQuery       *core.Signal[string]
+	toolsStatus      *core.Signal[string]
+	removeOpen       *core.Signal[bool]
+	removeExternal   *core.Signal[bool]
+	removeApp        *core.Signal[string]
+	removeProviderID *core.Signal[string]
+	removeEntryKey   *core.Signal[string]
 
 	editOpen            *core.Signal[bool]
 	editCreating        *core.Signal[bool]
@@ -58,7 +50,6 @@ type workspace struct {
 	deleteOpen          *core.Signal[bool]
 	deleteProviderID    *core.Signal[string]
 	deleteProviderLabel *core.Signal[string]
-	deleteError         *core.Signal[string]
 	fetchOpen           *core.Signal[bool]
 	fetchProtocol       *core.Signal[domain.ProviderProtocol]
 	fetchBaseURL        *core.Signal[string]
@@ -94,7 +85,6 @@ type workspace struct {
 	applySelected       *core.Signal[[]string]
 	applyDefaultModel   *core.Signal[string]
 	applyDefaultLevel   *core.Signal[string]
-	applyError          *core.Signal[string]
 	applyPreview        *core.Signal[*domain.ProviderApplyPreview]
 	applyPreviewLoading *core.Signal[bool]
 	applyPreviewError   *core.Signal[string]
@@ -108,7 +98,7 @@ type workspace struct {
 	syncPreviews        *core.Signal[[]domain.ProviderApplyPreview]
 	syncPreviewLoading  *core.Signal[bool]
 	syncPreviewError    *core.Signal[string]
-	syncError           *core.Signal[string]
+	syncResultWarnings  []string
 	syncSeq             shared.Guard
 }
 
@@ -120,28 +110,24 @@ func newMapSignal[K comparable, V any](cx *core.Scope, value map[K]V) *core.Sign
 	return core.NewSignalFunc(cx, value, nil)
 }
 
-func newWorkspace(cx *core.Scope, api API) *workspace {
-	w := &workspace{cx: cx, api: api}
+func newWorkspace(cx *core.Scope, api API, notifier *shared.Notifier) *workspace {
+	w := &workspace{cx: cx, api: api, notifier: notifier}
 	w.state = core.NewSignal(cx, (*domain.ProvidersState)(nil))
 	w.errorMsg = core.NewSignal(cx, "")
 	w.appErrors = newMapSignal(cx, map[domain.ProviderApp]string{})
 	w.loadingState = core.NewSignal(cx, true)
 	w.runningAction = core.NewSignal(cx, false)
 	w.searchQuery = core.NewSignal(cx, "")
-	w.syncResults = newMapSignal(cx, map[string]syncResult{})
 
 	w.toolsOpen = core.NewSignal(cx, false)
 	w.toolsFocusApp = core.NewSignal(cx, "")
 	w.toolsQuery = core.NewSignal(cx, "")
 	w.toolsStatus = core.NewSignal(cx, "all")
-	w.toolsDefaultErrors = newMapSignal(cx, map[domain.ProviderApp]string{})
-	w.toolsDefaultWarnings = newMapSignal(cx, map[domain.ProviderApp][]string{})
 	w.removeOpen = core.NewSignal(cx, false)
 	w.removeExternal = core.NewSignal(cx, false)
 	w.removeApp = core.NewSignal(cx, "")
 	w.removeProviderID = core.NewSignal(cx, "")
 	w.removeEntryKey = core.NewSignal(cx, "")
-	w.removeError = core.NewSignal(cx, "")
 
 	w.editOpen = core.NewSignal(cx, false)
 	w.editCreating = core.NewSignal(cx, false)
@@ -153,7 +139,6 @@ func newWorkspace(cx *core.Scope, api API) *workspace {
 	w.deleteOpen = core.NewSignal(cx, false)
 	w.deleteProviderID = core.NewSignal(cx, "")
 	w.deleteProviderLabel = core.NewSignal(cx, "")
-	w.deleteError = core.NewSignal(cx, "")
 	w.fetchOpen = core.NewSignal(cx, false)
 	w.fetchProtocol = core.NewSignal(cx, domain.ProtocolOpenaiChatCompletions)
 	w.fetchBaseURL = core.NewSignal(cx, "")
@@ -188,7 +173,6 @@ func newWorkspace(cx *core.Scope, api API) *workspace {
 	w.applySelected = newSliceSignal(cx, []string{})
 	w.applyDefaultModel = core.NewSignal(cx, "")
 	w.applyDefaultLevel = core.NewSignal(cx, "")
-	w.applyError = core.NewSignal(cx, "")
 	w.applyPreview = core.NewSignal(cx, (*domain.ProviderApplyPreview)(nil))
 	w.applyPreviewLoading = core.NewSignal(cx, false)
 	w.applyPreviewError = core.NewSignal(cx, "")
@@ -201,7 +185,6 @@ func newWorkspace(cx *core.Scope, api API) *workspace {
 	w.syncPreviews = newSliceSignal(cx, []domain.ProviderApplyPreview{})
 	w.syncPreviewLoading = core.NewSignal(cx, false)
 	w.syncPreviewError = core.NewSignal(cx, "")
-	w.syncError = core.NewSignal(cx, "")
 	return w
 }
 
@@ -606,13 +589,11 @@ func (w *workspace) requestDeleteProviderFromEdit() {
 	w.closeEditSubdialogs()
 	w.deleteProviderID.Set(providerID)
 	w.deleteProviderLabel.Set(label)
-	w.deleteError.Set("")
 	w.deleteOpen.Set(true)
 }
 
 func (w *workspace) closeDeleteDialog() {
 	w.deleteOpen.Set(false)
-	w.deleteError.Set("")
 }
 
 func (w *workspace) confirmDeleteProvider() {
@@ -620,13 +601,12 @@ func (w *workspace) confirmDeleteProvider() {
 		return
 	}
 	providerID := w.deleteProviderID.GetUntracked()
-	w.deleteError.Set("")
 	runProvidersAction(w, actionOptions[domain.ProviderMutationResult]{
 		Action: func() (domain.ProviderMutationResult, error) { return w.api.DeleteProvider(providerID) },
 		Reload: true,
 		Error:  "删除失败。",
 		OnError: func(message string) {
-			w.deleteError.Set(message)
+			w.notifier.Error("provider-delete-error", message)
 		},
 		OnSuccess: func(domain.ProviderMutationResult) {
 			w.deleteOpen.Set(false)
@@ -1172,7 +1152,7 @@ func (w *workspace) openApplyDialog(app domain.ProviderApp, providerID string) {
 	w.syncSeq.Invalidate()
 	w.applyProviderID.Set(providerID)
 	w.applyApp.Set(string(app))
-	w.applyError.Set("")
+	w.showWarningNotice("provider-apply-warnings", nil)
 	w.applyPreview.Set(nil)
 	w.applyPreviewError.Set("")
 	w.applyPreviewLoading.Set(false)
@@ -1195,10 +1175,10 @@ func (w *workspace) closeApplyDialog() {
 	w.applyPreviewLoading.Set(false)
 	w.applyPreview.Set(nil)
 	w.applyPreviewError.Set("")
-	w.applyError.Set("")
 	w.applySelected.Set([]string{})
 	w.applyDefaultModel.Set("")
 	w.applyDefaultLevel.Set("")
+	w.showWarningNotice("provider-apply-warnings", nil)
 }
 
 func levelFromString(value string) *domain.ReasoningLevel {
@@ -1234,6 +1214,7 @@ func (w *workspace) runApplyPreview() {
 		w.applyPreview.Set(nil)
 		w.applyPreviewError.Set("生成预览失败。")
 		w.applyPreviewLoading.Set(false)
+		w.showWarningNotice("provider-apply-warnings", nil)
 		return
 	}
 	seq := w.applySeq.Next()
@@ -1249,15 +1230,18 @@ func (w *workspace) runApplyPreview() {
 			if err != nil {
 				w.applyPreview.Set(nil)
 				w.applyPreviewError.Set(shared.ExtractErrorMessage(err, "生成预览失败。"))
+				w.showWarningNotice("provider-apply-warnings", nil)
 				return
 			}
 			if result == nil {
 				w.applyPreview.Set(nil)
 				w.applyPreviewError.Set("生成预览失败。")
+				w.showWarningNotice("provider-apply-warnings", nil)
 				return
 			}
 			w.applyPreview.Set(result)
 			w.applyPreviewError.Set("")
+			w.showWarningNotice("provider-apply-warnings", result.Warnings)
 		})
 	}()
 }
@@ -1302,13 +1286,20 @@ func (w *workspace) confirmApply() {
 		return
 	}
 	app := input.App
-	w.applyError.Set("")
+	previewWarnings := []string{}
+	if preview := w.applyPreview.GetUntracked(); preview != nil {
+		previewWarnings = preview.Warnings
+	}
 	runProvidersAction(w, actionOptions[domain.ProviderMutationResult]{
 		Action:    func() (domain.ProviderMutationResult, error) { return w.api.ApplyProviderToApp(input) },
 		ReloadApp: app,
 		Error:     "应用失败。",
-		OnSuccess: func(domain.ProviderMutationResult) { w.closeApplyDialog() },
-		OnError:   func(message string) { w.applyError.Set(message) },
+		OnSuccess: func(result domain.ProviderMutationResult) {
+			merged := mergeWarningLines(previewWarnings, result.Warnings)
+			w.closeApplyDialog()
+			w.showWarningNotice("provider-apply-warnings", merged)
+		},
+		OnError: func(message string) { w.notifier.Error("provider-apply-error", message) },
 	})
 }
 
@@ -1368,22 +1359,25 @@ func (w *workspace) openSyncDialog(providerID, mode string, targetApps []domain.
 	selectedCopy := make([]string, len(initial))
 	copy(selectedCopy, initial)
 	w.syncSelected.Set(selectedCopy)
-	w.syncError.Set("")
 	w.syncPreviews.Set([]domain.ProviderApplyPreview{})
 	w.syncPreviewError.Set("")
 	w.syncPreviewLoading.Set(false)
+	w.syncResultWarnings = nil
 	w.syncOpen.Set(true)
 	w.runSyncPreview()
 }
 
 func (w *workspace) closeSyncDialog() {
+	if len(w.syncResultWarnings) == 0 {
+		w.showWarningNotice("provider-sync-warnings", nil)
+	}
 	w.syncOpen.Set(false)
 	w.syncSeq.Invalidate()
 	w.syncPreviewLoading.Set(false)
-	w.syncError.Set("")
 	w.syncPreviewError.Set("")
 	w.syncPreviews.Set([]domain.ProviderApplyPreview{})
 	w.syncSelected.Set([]string{})
+	w.syncResultWarnings = nil
 }
 
 func (w *workspace) runSyncPreview() {
@@ -1399,12 +1393,14 @@ func (w *workspace) runSyncPreview() {
 		w.syncPreviewLoading.Set(false)
 		w.syncPreviewError.Set("")
 		w.syncPreviews.Set([]domain.ProviderApplyPreview{})
+		w.showWarningNotice("provider-sync-warnings", w.syncResultWarnings)
 		return
 	}
 	inputs := make([]domain.ApplyProviderInput, 0, len(targets))
 	for _, app := range targets {
 		inputs = append(inputs, providerSyncInput(*state, *provider, app, selected))
 	}
+	resultWarnings := append([]string(nil), w.syncResultWarnings...)
 	seq := w.syncSeq.Next()
 	w.syncPreviewLoading.Set(true)
 	w.syncPreviewError.Set("")
@@ -1431,12 +1427,53 @@ func (w *workspace) runSyncPreview() {
 			if err != nil {
 				w.syncPreviews.Set([]domain.ProviderApplyPreview{})
 				w.syncPreviewError.Set(shared.ExtractErrorMessage(err, "生成预览失败。"))
+				w.showWarningNotice("provider-sync-warnings", resultWarnings)
 				return
 			}
 			w.syncPreviews.Set(results)
 			w.syncPreviewError.Set("")
+			w.showWarningNotice("provider-sync-warnings", mergeWarningLines(previewWarningLines(results), resultWarnings))
 		})
 	}()
+}
+
+func mergeWarningLines(groups ...[]string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0)
+	for _, group := range groups {
+		for _, line := range group {
+			if line == "" || seen[line] {
+				continue
+			}
+			seen[line] = true
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func previewWarningLines(previews []domain.ProviderApplyPreview) []string {
+	lines := make([]string, 0)
+	prefixApp := len(previews) > 1
+	for _, preview := range previews {
+		for _, warning := range preview.Warnings {
+			if prefixApp {
+				lines = append(lines, appLabel(preview.App)+"："+warning)
+			} else {
+				lines = append(lines, warning)
+			}
+		}
+	}
+	return mergeWarningLines(lines)
+}
+
+func (w *workspace) showWarningNotice(id string, lines []string) {
+	text := strings.Join(mergeWarningLines(lines), "\n")
+	if text == "" {
+		w.notifier.Dismiss(id)
+		return
+	}
+	w.notifier.Warning(id, text)
 }
 
 func (w *workspace) setSyncSelection(ids []string) {
@@ -1446,6 +1483,7 @@ func (w *workspace) setSyncSelection(ids []string) {
 	copyIDs := make([]string, len(ids))
 	copy(copyIDs, ids)
 	w.syncSelected.Set(copyIDs)
+	w.syncResultWarnings = nil
 	w.runSyncPreview()
 }
 
@@ -1457,6 +1495,7 @@ func (w *workspace) syncConfirmable() bool {
 type syncOutcome struct {
 	synced   []string
 	failures []string
+	warnings []string
 }
 
 func (w *workspace) confirmSync() {
@@ -1485,49 +1524,47 @@ func (w *workspace) confirmSync() {
 	for _, app := range targets {
 		inputs = append(inputs, providerSyncInput(*state, providerCopy, app, selected))
 	}
-	// 开始新同步前清掉旧结果徽标。
-	results := w.syncResults.GetUntracked()
-	cleared := make(map[string]syncResult, len(results))
-	for k, v := range results {
-		if k != providerID {
-			cleared[k] = v
-		}
-	}
-	w.syncResults.Set(cleared)
-	w.syncError.Set("")
+	previewLines := previewWarningLines(w.syncPreviews.GetUntracked())
+	multiTarget := len(targets) > 1
 	runProvidersAction(w, actionOptions[syncOutcome]{
 		Action: func() (syncOutcome, error) {
 			synced := make([]string, 0, len(targets))
 			failures := make([]string, 0)
+			resultWarnings := make([]string, 0)
 			for i, input := range inputs {
 				app := targets[i]
-				if _, err := w.api.ApplyProviderToApp(input); err != nil {
+				result, err := w.api.ApplyProviderToApp(input)
+				if err != nil {
 					failures = append(failures, fmt.Sprintf("%s：%s", appLabel(app), shared.ExtractErrorMessage(err, verb+"失败。")))
-				} else {
-					synced = append(synced, appLabel(app))
+					continue
+				}
+				synced = append(synced, appLabel(app))
+				for _, warning := range result.Warnings {
+					if multiTarget {
+						resultWarnings = append(resultWarnings, appLabel(app)+"："+warning)
+					} else {
+						resultWarnings = append(resultWarnings, warning)
+					}
 				}
 			}
-			return syncOutcome{synced: synced, failures: failures}, nil
+			return syncOutcome{synced: synced, failures: failures, warnings: resultWarnings}, nil
 		},
 		Reload: true,
 		Error:  verb + "失败。",
 		OnError: func(message string) {
-			w.syncError.Set(message)
+			w.notifier.Error("provider-sync-error", message)
 		},
 		OnSuccess: func(outcome syncOutcome) {
-			w.closeSyncDialog()
-			message := providerSyncResultText(outcome.synced, outcome.failures, skipLines, verb)
-			tone := "normal"
-			if len(outcome.failures) > 0 {
-				tone = "danger"
+			merged := mergeWarningLines(previewLines, outcome.warnings)
+			if len(outcome.failures) == 0 {
+				w.closeSyncDialog()
+				w.showWarningNotice("provider-sync-warnings", merged)
+				return
 			}
-			current := w.syncResults.GetUntracked()
-			next := make(map[string]syncResult, len(current)+1)
-			for k, v := range current {
-				next[k] = v
-			}
-			next[providerID] = syncResult{Message: message, Tone: tone}
-			w.syncResults.Set(next)
+			w.syncResultWarnings = append([]string(nil), outcome.warnings...)
+			w.showWarningNotice("provider-sync-warnings", merged)
+			w.notifier.Error("provider-sync-error", providerSyncResultText(outcome.synced, outcome.failures, skipLines, verb))
+			w.runSyncPreview()
 		},
 	})
 }
@@ -1539,10 +1576,7 @@ func (w *workspace) confirmSync() {
 func (w *workspace) openToolsDrawer(focus domain.ProviderApp) {
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
-	w.toolsDefaultErrors.Set(map[domain.ProviderApp]string{})
-	w.toolsDefaultWarnings.Set(map[domain.ProviderApp][]string{})
 	w.removeOpen.Set(false)
-	w.removeError.Set("")
 	w.removeEntryKey.Set("")
 	w.removeProviderID.Set("")
 	w.removeApp.Set("")
@@ -1555,10 +1589,7 @@ func (w *workspace) closeToolsDrawer() {
 	w.toolsFocusApp.Set("")
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
-	w.toolsDefaultErrors.Set(map[domain.ProviderApp]string{})
-	w.toolsDefaultWarnings.Set(map[domain.ProviderApp][]string{})
 	w.removeOpen.Set(false)
-	w.removeError.Set("")
 	w.removeEntryKey.Set("")
 	w.removeProviderID.Set("")
 	w.removeApp.Set("")
@@ -1572,39 +1603,7 @@ func (w *workspace) setToolsStatus(value string) {
 	w.toolsStatus.Set(value)
 }
 
-func (w *workspace) setToolDefaultError(app domain.ProviderApp, message string) {
-	current := w.toolsDefaultErrors.GetUntracked()
-	next := make(map[domain.ProviderApp]string, len(current)+1)
-	for k, v := range current {
-		next[k] = v
-	}
-	if message == "" {
-		delete(next, app)
-	} else {
-		next[app] = message
-	}
-	w.toolsDefaultErrors.Set(next)
-}
-
-func (w *workspace) setToolDefaultWarnings(app domain.ProviderApp, warnings []string) {
-	current := w.toolsDefaultWarnings.GetUntracked()
-	next := make(map[domain.ProviderApp][]string, len(current)+1)
-	for k, v := range current {
-		next[k] = v
-	}
-	if len(warnings) == 0 {
-		delete(next, app)
-	} else {
-		copied := make([]string, len(warnings))
-		copy(copied, warnings)
-		next[app] = copied
-	}
-	w.toolsDefaultWarnings.Set(next)
-}
-
 func (w *workspace) saveToolDefault(app domain.ProviderApp, input toolDefaultInput) {
-	w.setToolDefaultError(app, "")
-	w.setToolDefaultWarnings(app, nil)
 	full := domain.ApplyProviderInput{
 		ProviderID: input.ProviderID, App: app, ModelIDs: input.ModelIDs,
 		DefaultModelID: input.DefaultModelID, DefaultReasoningLevel: input.DefaultReasoningLevel,
@@ -1614,12 +1613,12 @@ func (w *workspace) saveToolDefault(app domain.ProviderApp, input toolDefaultInp
 		ReloadApp: app,
 		Error:     "保存失败。",
 		OnSuccess: func(result domain.ProviderMutationResult) {
-			w.setToolDefaultError(app, "")
-			w.setToolDefaultWarnings(app, result.Warnings)
+			if len(result.Warnings) > 0 {
+				w.notifier.Warning("provider-tool-default-warnings-"+string(app), strings.Join(result.Warnings, "\n"))
+			}
 		},
 		OnError: func(message string) {
-			w.setToolDefaultWarnings(app, nil)
-			w.setToolDefaultError(app, message)
+			w.notifier.Error("provider-tool-default-error-"+string(app), message)
 		},
 	})
 }
@@ -1659,7 +1658,6 @@ func (w *workspace) setToolDefaultReasoning(app domain.ProviderApp, value string
 }
 
 func (w *workspace) requestRemoveManaged(app domain.ProviderApp, providerID, entryKey string) {
-	w.removeError.Set("")
 	w.removeExternal.Set(false)
 	w.removeApp.Set(string(app))
 	w.removeProviderID.Set(providerID)
@@ -1668,7 +1666,6 @@ func (w *workspace) requestRemoveManaged(app domain.ProviderApp, providerID, ent
 }
 
 func (w *workspace) requestRemoveExternal(app domain.ProviderApp, entryKey string) {
-	w.removeError.Set("")
 	w.removeExternal.Set(true)
 	w.removeApp.Set(string(app))
 	w.removeProviderID.Set("")
@@ -1678,7 +1675,6 @@ func (w *workspace) requestRemoveExternal(app domain.ProviderApp, entryKey strin
 
 func (w *workspace) closeRemoveDialog() {
 	w.removeOpen.Set(false)
-	w.removeError.Set("")
 	w.removeEntryKey.Set("")
 	w.removeProviderID.Set("")
 	w.removeApp.Set("")
@@ -1693,7 +1689,6 @@ func (w *workspace) confirmRemove() {
 	app := domain.ProviderApp(w.removeApp.GetUntracked())
 	providerID := w.removeProviderID.GetUntracked()
 	entryKey := w.removeEntryKey.GetUntracked()
-	w.removeError.Set("")
 	action := func() (domain.ProviderMutationResult, error) {
 		if external {
 			return w.api.RemoveExternalEntry(string(app), entryKey)
@@ -1704,7 +1699,7 @@ func (w *workspace) confirmRemove() {
 		Action:    action,
 		ReloadApp: app,
 		Error:     "删除失败。",
-		OnError:   func(message string) { w.removeError.Set(message) },
+		OnError:   func(message string) { w.notifier.Error("provider-remove-error", message) },
 		OnSuccess: func(domain.ProviderMutationResult) { w.closeRemoveDialog() },
 	})
 }
@@ -1730,11 +1725,6 @@ func sortedProvidersFiltered(state *domain.ProvidersState, query string) []domai
 		}
 	}
 	return out
-}
-
-func (w *workspace) providerSyncResult(providerID string) (syncResult, bool) {
-	result, ok := w.syncResults.GetUntracked()[providerID]
-	return result, ok
 }
 
 // 供测试与工具抽屉复用：当前工具卡片里 provider 的展示标签。

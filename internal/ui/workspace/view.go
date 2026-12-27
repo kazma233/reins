@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"reins/internal/ui/shared"
@@ -11,20 +10,20 @@ import (
 
 // SkillsView is the top-level Skills mode entry. It mounts fresh page state on
 // every entry and loads workspace state once.
-func SkillsView(cx *core.Scope, svc *domain.WorkspaceService) core.Node {
-	return NewSkillsViewWithAPI(cx, &serviceAPI{svc: svc})
+func SkillsView(cx *core.Scope, svc *domain.WorkspaceService, notifier *shared.Notifier) core.Node {
+	return NewSkillsViewWithAPI(cx, &serviceAPI{svc: svc}, notifier)
 }
 
 // McpView is the top-level MCP mode entry. It mounts fresh page state on every
 // entry and loads workspace state once.
-func McpView(cx *core.Scope, svc *domain.WorkspaceService) core.Node {
-	return NewMcpViewWithAPI(cx, &serviceAPI{svc: svc})
+func McpView(cx *core.Scope, svc *domain.WorkspaceService, notifier *shared.Notifier) core.Node {
+	return NewMcpViewWithAPI(cx, &serviceAPI{svc: svc}, notifier)
 }
 
 // NewSkillsViewWithAPI builds the Skills page over a neutral API adapter,
 // which tests use to drive the full UI with a fake backend.
-func NewSkillsViewWithAPI(cx *core.Scope, api API) core.Node {
-	vm := newWorkspaceVM(cx, api)
+func NewSkillsViewWithAPI(cx *core.Scope, api API, notifier *shared.Notifier) core.Node {
+	vm := newWorkspaceVM(cx, api, notifier)
 	cx.Effect(func() {
 		vm.initialLoad()
 	})
@@ -32,8 +31,8 @@ func NewSkillsViewWithAPI(cx *core.Scope, api API) core.Node {
 }
 
 // NewMcpViewWithAPI builds the MCP page over a neutral API adapter.
-func NewMcpViewWithAPI(cx *core.Scope, api API) core.Node {
-	vm := newWorkspaceVM(cx, api)
+func NewMcpViewWithAPI(cx *core.Scope, api API, notifier *shared.Notifier) core.Node {
+	vm := newWorkspaceVM(cx, api, notifier)
 	cx.Effect(func() {
 		vm.initialLoad()
 	})
@@ -89,23 +88,6 @@ func loadErrorBanner(vm *workspaceVM) core.Node {
 		vm.retryLoad,
 		"workspace-load-error",
 	)
-}
-
-func busyPill(vm *workspaceVM) core.Node {
-	return core.Show{
-		When: func() bool { return vm.running.Get() },
-		Then: func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
-			return core.View{
-				TestID: "workspace-running-action",
-				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 2)},
-				Children: []core.Node{
-					ui.IconOf(lucide.RefreshCw, 14, colors.Muted),
-					shared.Muted("正在检查状态..."),
-				},
-			}
-		},
-	}
 }
 
 func documentProblemCards(vm *workspaceVM) core.Node {

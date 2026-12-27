@@ -63,13 +63,13 @@ func TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields(t *testing.T) {
 			t.Fatalf("back button must be icon-only with an accessible label: %v", app.Texts())
 		}
 		app.WaitFor("id:sessions-detail-loading", 2*time.Second)
-		if !containsText(app, "正在加载会话详情...") || !containsText(app, "已用时 0.0s") {
+		if !containsText(app, "正在加载会话详情...") {
 			t.Fatalf("loading overlay texts missing: %v", app.Texts())
 		}
-		app.Advance(100 * time.Millisecond)
-		if !containsText(app, "已用时 0.1s") {
-			t.Fatalf("detail elapsed did not tick: %v", app.Texts())
+		if containsText(app, "已用时") {
+			t.Fatalf("detail elapsed text must be removed: %v", app.Texts())
 		}
+		app.Advance(100 * time.Millisecond)
 		// The placeholder overview renders list summary fields immediately.
 		for _, want := range []string{"Alpha Session", "alpha", "/tmp/codex/alpha.jsonl", "来源", "分支", "工作目录", "未知"} {
 			if !containsText(app, want) {

@@ -10,6 +10,7 @@ import (
 
 	"reins/internal/agents"
 	domain "reins/internal/providers"
+	"reins/internal/ui/shared"
 )
 
 type controllerEvent struct {
@@ -29,10 +30,11 @@ func startControllerApp(t *testing.T, api *fakeAPI) (*nsgotest.App, *workspace) 
 	t.Helper()
 	ready := make(chan *workspace, 1)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		ws := newWorkspace(cx, api)
+		notifier := shared.NewNotifier(cx)
+		ws := newWorkspace(cx, api, notifier)
 		ready <- ws
 		cx.Post(func() { ws.reloadProvidersState() })
-		return ws.render(cx)
+		return withTestNotifier(notifier, ws.render(cx))
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(defaultTestEnv()))
 	ws := <-ready
 	app.WaitFor("id:provider-card-p1", time.Second)

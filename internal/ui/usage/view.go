@@ -35,7 +35,6 @@ type usagePage struct {
 	loading    *core.Signal[bool]
 	errMsg     *core.Signal[string]
 	today      *core.Signal[string]
-	elapsed    *shared.LoadElapsed
 	latest     *shared.LatestWins[session.UsageStats]
 
 	isToday           *core.Memo[bool]
@@ -65,13 +64,9 @@ func newUsagePage(cx *core.Scope, api API, prefs *Prefs) *usagePage {
 		errMsg:     core.NewSignal(cx, ""),
 		today:      core.NewSignal(cx, dayString(cx.WallTime())),
 	}
-	p.elapsed = shared.NewLoadElapsed(cx)
 	p.latest = shared.NewLatestWins[session.UsageStats](func() {
 		p.loading.Set(p.latest.Loading())
 		p.errMsg.Set(p.latest.Error())
-		if !p.latest.Loading() {
-			p.elapsed.Finish()
-		}
 	})
 
 	p.isToday = core.NewMemo(cx, func() bool { return p.windowDays.Get() == 1 })
@@ -190,7 +185,6 @@ func (p *usagePage) loadUsageStats() {
 		return
 	}
 	p.today.Set(dayString(p.cx.WallTime()))
-	p.elapsed.Start()
 	api := p.api
 	p.latest.Run(p.cx, func() (session.UsageStats, error) {
 		return api.GetUsageStats()
@@ -281,7 +275,7 @@ func (p *usagePage) renderToolbar() core.Node {
 		Disabled:  func() bool { return p.loading.Get() },
 		OnPress:   p.loadUsageStats,
 		TestID:    "usage-refresh",
-		Style:     core.Style{MinWidth: core.Pt(84)},
+		Style:     core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "刷新中")},
 	}
 	return shared.Card([]core.Node{
 		shared.Toolbar(
@@ -321,12 +315,6 @@ func (p *usagePage) renderLoading(cx *core.Scope) core.Node {
 				Content:   "正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…",
 				Style:     ui.TypeBody,
 				StyleFunc: ui.Colored(colors.Text),
-			}),
-			ui.Tabular(core.Text{
-				TestID:      "usage-loading-elapsed",
-				ContentFunc: func() string { return "已用时 " + p.elapsed.Text.Get() },
-				Style:       ui.TypeCode,
-				StyleFunc:   ui.Colored(colors.Muted),
 			}),
 			ui.Progress{
 				Indeterminate: func() bool { return p.loading.Get() },

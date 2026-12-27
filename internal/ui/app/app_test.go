@@ -8,8 +8,10 @@ import (
 	_ "github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 
 	"reins/internal/testsupport"
+	"reins/internal/ui/shared"
 )
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
@@ -17,7 +19,8 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func startAbout(t *testing.T, clear func() error) *nsgotest.App {
 	t.Helper()
 	root := func(cx *core.Scope) core.Node {
-		return aboutView(cx, clear)
+		notifier := shared.NewNotifier(cx)
+		return core.View{Style: ui.FillRest, Children: []core.Node{aboutView(cx, clear, notifier), notifier.Node()}}
 	}
 	return nsgotest.Start(t, root, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
 }
@@ -41,11 +44,17 @@ func TestSHELL06ClearCachesConfirmSuccess(t *testing.T) {
 		t.Fatalf("clearing before confirm: calls=%d", calls)
 	}
 	app.Press("id:dialog-confirm")
-	app.WaitFor("id:about-clear-success", time.Second)
+	app.WaitFor("id:about-clear-notice", time.Second)
+	if !app.Exists("id:about-clear-notice >> text:缓存已清空，下次加载会话时将全量重建。") {
+		t.Fatal("clear success notification missing")
+	}
 	app.WaitForGone("text:强制清空会话缓存？", time.Second)
 	if calls != 1 {
 		t.Fatalf("calls=%d want 1", calls)
 	}
+	// 普通通知 1 秒后自动消失。
+	app.Advance(2 * time.Second)
+	app.WaitForGone("id:about-clear-notice", time.Second)
 }
 
 func TestSHELL07ClearCachesCancelDoesNotCall(t *testing.T) {
@@ -57,6 +66,9 @@ func TestSHELL07ClearCachesCancelDoesNotCall(t *testing.T) {
 	app.WaitForGone("text:强制清空会话缓存？", time.Second)
 	if calls != 0 {
 		t.Fatalf("calls=%d want 0", calls)
+	}
+	if app.Exists("id:about-clear-notice") || app.Exists("id:about-clear-error") {
+		t.Fatal("cancel must not emit notifications")
 	}
 	app.Press("id:about-clear-caches")
 	app.WaitFor("text:强制清空会话缓存？", time.Second)
@@ -79,16 +91,27 @@ func TestSHELL08ClearCachesFailureStaysInDialog(t *testing.T) {
 	app.Press("id:about-clear-caches")
 	app.WaitFor("text:强制清空会话缓存？", time.Second)
 	app.Press("id:dialog-confirm")
-	app.WaitFor("text:清空缓存失败：磁盘忙", time.Second)
+	app.WaitFor("id:about-clear-error", time.Second)
+	if !app.Exists("id:about-clear-error >> text:清空缓存失败：磁盘忙") {
+		t.Fatal("clear failure notification missing backend message")
+	}
 	if !app.Exists("text:强制清空会话缓存？") {
 		t.Fatal("dialog must stay open on failure")
 	}
-	if app.Exists("id:about-clear-success") {
+	if app.Exists("id:about-clear-notice") {
 		t.Fatal("success feedback must not show on failure")
 	}
+	if app.Exists("id:about-clear-cache-dialog >> id:about-clear-error") {
+		t.Fatal("operation error must not use a dialog error slot")
+	}
 	app.Press("id:dialog-confirm")
-	app.WaitFor("id:about-clear-success", time.Second)
+	app.WaitFor("id:about-clear-notice", time.Second)
 	app.WaitForGone("text:强制清空会话缓存？", time.Second)
+	if !app.Exists("id:about-clear-error") {
+		t.Fatal("error notification must stay until dismissed")
+	}
+	app.Press("id:about-clear-error-close")
+	app.WaitForGone("id:about-clear-error", time.Second)
 	if calls != 2 {
 		t.Fatalf("calls=%d want 2", calls)
 	}
@@ -112,7 +135,7 @@ func TestSHELL09ClearCachesBusyBlocksClose(t *testing.T) {
 	app.Key("Escape")
 	app.WaitUntil(200*time.Millisecond, func() bool { return app.Exists("text:处理中...") })
 	close(release)
-	app.WaitFor("id:about-clear-success", time.Second)
+	app.WaitFor("id:about-clear-notice", time.Second)
 	app.WaitForGone("text:强制清空会话缓存？", time.Second)
 	if calls != 1 {
 		t.Fatalf("calls=%d want 1", calls)
@@ -225,13 +248,39 @@ func TestAboutLayoutSingleColumnNoCards(t *testing.T) {
 	app.Press("id:about-clear-caches")
 	app.WaitFor("id:about-clear-cache-dialog", time.Second)
 	app.Press("id:dialog-confirm")
-	app.WaitFor("id:about-clear-success", time.Second)
-	success := app.Find("id:about-clear-success")
-	if success.Props.Role != core.RoleStatus || success.Props.Label != "缓存已清空，下次加载会话时将全量重建。" {
-		t.Fatalf("clear success accessibility = %+v", success.Props)
+	app.WaitFor("id:about-clear-notice", time.Second)
+	if !app.Exists("id:about-clear-notice >> text:缓存已清空，下次加载会话时将全量重建。") {
+		t.Fatal("clear success notification missing")
 	}
-	successFrame := success.WindowFrame()
-	if successFrame.Origin.X < contentFrame.Origin.X-0.5 || successFrame.Origin.X+successFrame.Size.Width > contentFrame.Origin.X+contentFrame.Size.Width+0.5 {
-		t.Fatalf("success feedback overflows the about column: success=%+v content=%+v", successFrame, contentFrame)
+	noticeFrame := app.Find("id:about-clear-notice").WindowFrame()
+	if noticeFrame.Origin.X < 0 || noticeFrame.Origin.Y < 0 || noticeFrame.Origin.X+noticeFrame.Size.Width > 1200.5 || noticeFrame.Origin.Y+noticeFrame.Size.Height > 800.5 {
+		t.Fatalf("notification overflows window: %+v", noticeFrame)
+	}
+	if app.Exists("id:about-cache-card >> role:status") ||
+		app.Exists("id:about-cache-card >> text:缓存已清空，下次加载会话时将全量重建。") ||
+		app.Exists("id:about-cache-card >> text:✓ 缓存已清空，下次加载会话时将全量重建。") {
+		t.Fatal("cache card must not reserve a success feedback slot")
+	}
+}
+
+func TestRootMountsSingleNotifierOverlay(t *testing.T) {
+	testsupport.SetHome(t, testsupport.TestDir(t, "app-root-notifier-home"))
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		deps := DefaultDeps(cx)
+		deps.ClearCaches = func() error { return nil }
+		return Root(cx, deps)
+	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+	app.WaitFor("id:skills-page", time.Second)
+	app.Press("id:rail-about")
+	app.WaitFor("id:about-page", time.Second)
+	app.Press("id:about-clear-caches")
+	app.WaitFor("id:about-clear-cache-dialog", time.Second)
+	app.Press("id:dialog-confirm")
+	app.WaitFor("id:about-clear-notice", time.Second)
+	if got := len(app.Query("id:app-notifications")); got != 1 {
+		t.Fatalf("root notification overlays = %d, want 1", got)
+	}
+	if !app.Exists("id:app-notifications >> id:about-clear-notice") {
+		t.Fatal("root notification overlay must host about clear notice")
 	}
 }

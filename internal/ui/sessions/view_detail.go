@@ -165,11 +165,6 @@ func detailPanel(cx *core.Scope, st *State) core.Node {
 									Children: []core.Node{
 										ui.Spinner{},
 										core.Text{Content: "正在加载会话详情...", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
-										core.Text{
-											ContentFunc: func() string { return "已用时 " + st.detailElapsed.Text.Get() },
-											Style:       ui.TypeCaption,
-											StyleFunc:   ui.Colored(colors.Muted),
-										},
 									},
 								},
 							}, ""),

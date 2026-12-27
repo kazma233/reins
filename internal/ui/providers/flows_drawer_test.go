@@ -505,8 +505,13 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 	mu.Unlock()
 	app.Press("id:tool-default-model-codex")
 	app.Press("role:option Alpha · Model A")
-	app.WaitFor("id:tool-default-error-codex", time.Second)
-	app.Find("text:默认设置写不进去")
+	app.WaitFor("id:provider-tool-default-error-codex", time.Second)
+	if !app.Exists("id:provider-tool-default-error-codex >> text:默认设置写不进去") {
+		t.Fatal("default save error must be rendered as a notification")
+	}
+	if app.Exists("id:tool-card-codex >> id:provider-tool-default-error-codex") {
+		t.Fatal("default save error must not use a card error slot")
+	}
 	// 失败后旧卡片值仍在。
 	app.Find("id:tool-default-model-codex >> text:Alpha · Model B")
 	// 清空默认思考等级写 null。
@@ -524,16 +529,18 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 	app.WaitForGone("id:provider-tools-drawer", time.Second)
 }
 
-func TestPROV16ToolDefaultReasoningWarningShownInline(t *testing.T) {
+func TestPROV16ToolDefaultReasoningWarningNotification(t *testing.T) {
 	state := drawerState()
 	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
 	var mu sync.Mutex
 	warnings := []string{"默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。"}
 	firstWarning := warnings[0]
+	applied := make(chan domain.ApplyProviderInput, 4)
 	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
 		mu.Lock()
 		ws := append([]string{}, warnings...)
 		mu.Unlock()
+		applied <- input
 		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入：…（1 条能力警告）", Warnings: ws}, nil
 	}
 	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
@@ -553,17 +560,28 @@ func TestPROV16ToolDefaultReasoningWarningShownInline(t *testing.T) {
 
 	app.Press("id:tool-default-model-codex")
 	app.Press("role:option Alpha · Model B")
-	app.WaitFor("id:tool-default-warnings-codex", time.Second)
-	app.Find("text:" + firstWarning)
+	app.WaitFor("id:provider-tool-default-warnings-codex", time.Second)
+	if !app.Exists("id:provider-tool-default-warnings-codex >> text:" + firstWarning) {
+		t.Fatal("default warnings must be rendered as a notification")
+	}
+	if app.Exists("id:tool-card-codex >> id:provider-tool-default-warnings-codex") {
+		t.Fatal("default warnings must not use a card warning slot")
+	}
+	<-applied
 
-	// 下一条默认设置动作先清旧警告；成功且无警告时警告区消失。
+	// 下一条默认设置动作成功且无警告：旧警告按错误规则常驻，仍需手动关闭。
 	mu.Lock()
 	warnings = nil
 	mu.Unlock()
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:tool-default-level-codex").Props.Disabled })
 	app.Press("id:tool-default-level-codex")
 	app.Press("role:option 不设置（应用不改档位）")
-	app.WaitForGone("id:tool-default-warnings-codex", time.Second)
+	<-applied
+	if !app.Exists("id:provider-tool-default-warnings-codex") {
+		t.Fatal("warning notification must stay until dismissed")
+	}
+	app.Press("id:provider-tool-default-warnings-codex-close")
+	app.WaitForGone("id:provider-tool-default-warnings-codex", time.Second)
 }
 
 func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T) {
@@ -637,10 +655,15 @@ func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T
 	if got := <-removeCalls; got != [2]string{"alpha", "codex"} {
 		t.Fatalf("remove args = %v", got)
 	}
-	app.WaitFor("id:provider-remove-dialog-error", time.Second)
-	app.Find("text:移除被拒")
+	app.WaitFor("id:provider-remove-error", time.Second)
+	if !app.Exists("id:provider-remove-error >> text:移除被拒") {
+		t.Fatal("remove failure notification missing")
+	}
 	app.Find("id:provider-remove-dialog")
 	app.Find("id:provider-tools-drawer")
+	if app.Exists("id:provider-remove-dialog >> id:provider-remove-error") {
+		t.Fatal("remove failure must not use a confirm-dialog error slot")
+	}
 	mu.Lock()
 	removeFail = false
 	mu.Unlock()
@@ -652,6 +675,8 @@ func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T
 	if got := <-appStateCalls; got != "codex" {
 		t.Fatalf("refresh app = %q", got)
 	}
+	app.Press("id:provider-remove-error-close")
+	app.WaitForGone("id:provider-remove-error", time.Second)
 	app.Find("id:provider-tools-drawer")
 	callsBefore := api.Calls()
 	// 不应触发整页重读（初始一次 GetProvidersState 已在窗口里）。

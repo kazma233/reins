@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"reins/internal/ui/shared"
 	domain "reins/internal/workspace"
 )
 
@@ -29,17 +31,23 @@ func emptyState() *domain.WorkspaceState {
 	}
 }
 
+func workspaceTestRoot(notifier *shared.Notifier, content core.Node) core.Node {
+	return core.View{Style: ui.FillRest, Children: []core.Node{content, notifier.Node()}}
+}
+
 func startSkillsView(t *testing.T, api API) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return NewSkillsViewWithAPI(cx, api)
+		notifier := shared.NewNotifier(cx)
+		return workspaceTestRoot(notifier, NewSkillsViewWithAPI(cx, api, notifier))
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
 }
 
 func startMcpView(t *testing.T, api API) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return NewMcpViewWithAPI(cx, api)
+		notifier := shared.NewNotifier(cx)
+		return workspaceTestRoot(notifier, NewMcpViewWithAPI(cx, api, notifier))
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
 }
 
@@ -49,29 +57,25 @@ func startWorkspaceModes(t *testing.T, api API, initial string) (*nsgotest.App, 
 	t.Helper()
 	var mode *core.Signal[string]
 	root := func(cx *core.Scope) core.Node {
+		notifier := shared.NewNotifier(cx)
 		return core.Func(func(cx *core.Scope) core.Node {
 			mode = core.NewSignal(cx, initial)
-			return core.View{
-				Style: ui.FillRest,
-				Children: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						switch mode.Get() {
-						case "mcp":
-							return NewMcpViewWithAPI(cx, api)
-						case "other":
-							return core.View{
-								TestID: "other-page",
-								Style:  ui.FillRest,
-								Children: []core.Node{
-									core.Text{Content: "other"},
-								},
-							}
-						default:
-							return NewSkillsViewWithAPI(cx, api)
-						}
-					}),
-				},
-			}
+			return workspaceTestRoot(notifier, core.Dynamic(func(cx *core.Scope) core.Node {
+				switch mode.Get() {
+				case "mcp":
+					return NewMcpViewWithAPI(cx, api, notifier)
+				case "other":
+					return core.View{
+						TestID: "other-page",
+						Style:  ui.FillRest,
+						Children: []core.Node{
+							core.Text{Content: "other"},
+						},
+					}
+				default:
+					return NewSkillsViewWithAPI(cx, api, notifier)
+				}
+			}))
 		})
 	}
 	app := nsgotest.Start(t, root, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
@@ -450,7 +454,7 @@ func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 		t.Fatalf("import args = %#v", args)
 	}
 
-	// Batch git mode: pick file fills content, submit keeps dialog open with results.
+	// Batch git mode: pick file fills content, submit closes dialog and failures go to notification.
 	app.Press("id:skills-add-source")
 	waitExists(t, app, "id:skill-import-dialog")
 	app.Press("id:skill-import-kind-batch")
@@ -458,19 +462,16 @@ func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 	app.Press("id:skill-import-batch-pick")
 	waitExists(t, app, "text:sources.json")
 	app.Press("id:skill-import-submit")
-	waitExists(t, app, "id:batch-import-results")
-	waitExists(t, app, "text:1 个失败")
-	if !app.Exists("text:成功 1 个来源，导入 2 个 skills。") {
-		t.Fatal("batch summary missing")
-	}
-	if !app.Exists("text:仓库不可读") || !app.Exists("text:alpha, beta") {
-		t.Fatal("batch item details missing")
-	}
-	if app.Exists("id:skill-import-dialog") == false {
-		t.Fatal("batch success must keep dialog open")
-	}
-	app.Press("id:skill-import-close")
 	waitGone(t, app, "id:skill-import-dialog")
+	waitExists(t, app, "id:skill-import-error")
+	if !app.Exists("id:skill-import-error >> text:https://example.com/b.git：仓库不可读") {
+		t.Fatal("batch import failure notification missing")
+	}
+	if app.Exists("id:batch-import-results") {
+		t.Fatal("batch import result list must be removed")
+	}
+	app.Press("id:skill-import-error-close")
+	waitGone(t, app, "id:skill-import-error")
 	// Reopen preserves last source kind (batch-git) and reset other state.
 	app.Press("id:skills-add-source")
 	waitExists(t, app, "id:skill-import-dialog")
@@ -1421,15 +1422,22 @@ func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 	if len(syncArgs.Cells) != 2 || syncArgs.Cells[0].ServerName != "alpha" || syncArgs.Cells[1].ServerName != "alpha" {
 		t.Fatalf("executable cells = %+v", syncArgs.Cells)
 	}
-	// Cell outcomes: failedCreates = 无法写入 on sse-srv->p1; failed = 同步失败 on alpha->p2.
-	waitExists(t, app, "id:mcp-sync-cell-outcome-sse-srv-p1")
-	waitExists(t, app, "id:mcp-sync-cell-outcome-alpha-p2")
-	if !app.Exists("id:mcp-sync-cell-outcome-sse-srv-p1 >> text:无法写入") || !app.Exists("id:mcp-sync-cell-outcome-alpha-p2 >> text:同步失败") {
-		t.Fatal("cell outcome labels missing")
+	// Failures go to an in-app error notification; no per-cell markers or footer result slot.
+	waitExists(t, app, "id:mcp-sync-error")
+	if !app.Exists("id:mcp-sync-error >> text:sse-srv → p1：无法序列化条目") ||
+		!app.Exists("id:mcp-sync-error >> text:alpha → p2：写入失败：权限不足") {
+		t.Fatal("per-cell failure details missing from notification")
 	}
-	resultText := app.Find("id:mcp-sync-result").Text
-	if !containsAll(resultText, "预演警告：跳过坏路径", "执行警告：一列被跳过") {
-		t.Fatalf("result warnings = %q", resultText)
+	if app.Exists("id:mcp-sync-cell-outcome-sse-srv-p1") || app.Exists("id:mcp-sync-cell-outcome-alpha-p2") {
+		t.Fatal("per-cell outcome markers must be removed")
+	}
+	if app.Exists("id:mcp-sync-result") {
+		t.Fatal("sync footer result slot must be removed")
+	}
+	waitExists(t, app, "id:mcp-sync-warning")
+	if !app.Exists("id:mcp-sync-warning >> text:预演警告：跳过坏路径") ||
+		!app.Exists("id:mcp-sync-warning >> text:执行警告：一列被跳过") {
+		t.Fatal("preview and execution warnings must merge into the warning notification")
 	}
 	// Checked selection not reset after sync.
 	waitExists(t, app, "text:已勾选 3 格")
@@ -1440,8 +1448,8 @@ func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 	if app.Exists("id:mcp-sync-dialog") == false {
 		t.Fatal("sync dialog should stay open after direct execution")
 	}
-	waitExists(t, app, "text:执行警告：某格跳过")
-	// Execution failure in confirm dialog keeps confirm open with inline error.
+	waitExists(t, app, "id:mcp-sync-warning >> text:执行警告：某格跳过")
+	// Execution failure in confirm dialog keeps confirm open and reports through notification.
 	previewCalls = -10
 	api.onPreviewMcpSync = func(input domain.McpSyncInput) (*domain.McpSyncPreview, error) {
 		return &domain.McpSyncPreview{Items: []domain.McpSyncPreviewItem{{ServerName: "alpha", PathID: "p2", Action: domain.McpSyncActionCreate, Detail: "将新建"}}, FailedCreates: []domain.McpSyncPreviewItem{}, Warnings: []string{}}, nil
@@ -1452,9 +1460,12 @@ func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 	app.Press("id:mcp-sync-start")
 	waitExists(t, app, "id:mcp-sync-confirm-dialog")
 	app.Press("id:dialog-confirm")
-	waitExists(t, app, "text:同步命令失败")
+	waitExists(t, app, "id:mcp-sync-error >> text:同步命令失败")
 	if !app.Exists("id:mcp-sync-confirm-dialog") {
 		t.Fatal("execution failure must keep confirm open")
+	}
+	if app.Exists("id:mcp-sync-confirm-dialog >> id:mcp-sync-error") || app.Exists("id:mcp-sync-confirm-dialog-error") {
+		t.Fatal("execution error must not use a confirm-dialog error slot")
 	}
 	app.Press("id:dialog-cancel")
 	waitGone(t, app, "id:mcp-sync-confirm-dialog")
@@ -1523,8 +1534,16 @@ func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 	waitExists(t, app, "text:移除 1 个链接")
 	waitExists(t, app, "text:冲突跳过")
 	waitExists(t, app, "text:别名跳过")
-	waitExists(t, app, "text:来源警告1")
-	waitExists(t, app, "text:移除警告1")
+	waitExists(t, app, "id:source-associated-warning")
+	if !app.Exists("id:source-associated-warning >> text:来源警告1") ||
+		!app.Exists("id:source-associated-warning >> text:移除警告1") {
+		t.Fatal("preview warnings must be rendered as a notification")
+	}
+	if app.Exists("id:source-associated-dialog >> text:来源警告1") {
+		t.Fatal("warnings must not occupy a slot inside the dialog")
+	}
+	app.Press("id:source-associated-warning-close")
+	waitGone(t, app, "id:source-associated-warning")
 	// Exactly 2 rows should be applicable -> start update (2).
 	waitExists(t, app, "text:开始更新 (2)")
 	// Expand codex row, filtered links only for source s1.
@@ -1538,18 +1557,26 @@ func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 		t.Fatal("other source link should be filtered out")
 	}
 	waitExists(t, app, "text:old")
-	// Source update runs once and writes per-row outcomes.
+	// Source update runs once; failures go to an error notification and no row outcome slots remain.
 	app.Press("id:source-associated-update")
-	waitExists(t, app, "id:source-associated-row-outcome")
-	waitExists(t, app, "text:已更新")
-	waitExists(t, app, "text:移除 1 个旧链接 · 写入/刷新 2 个链接")
-	waitExists(t, app, "text:更新失败")
-	waitExists(t, app, "text:磁盘满")
+	waitExists(t, app, "id:source-associated-update-error")
+	if !app.Exists("id:source-associated-update-error >> text:brokenpath：更新失败：磁盘满") {
+		t.Fatal("source update failure notification missing")
+	}
+	if app.Exists("id:source-associated-row-outcome") || app.Exists("text:已更新") {
+		t.Fatal("success outcome slot must be removed")
+	}
 	if api.count("UpdateSourceAssociated") != 1 || api.args("UpdateSourceAssociated")[0] != "s1" {
 		t.Fatalf("UpdateSourceAssociated calls/args = %d %#v", api.count("UpdateSourceAssociated"), api.args("UpdateSourceAssociated"))
 	}
 	// Background re-read after mutation called previews again (update + removal) and workspace state.
-	app.WaitUntil(2*time.Second, func() bool { return api.count("PreviewSourceAssociatedUpdate") >= 2 })
+	app.WaitUntil(2*time.Second, func() bool {
+		return api.count("PreviewSourceAssociatedUpdate") >= 2 && api.count("PreviewSourceAssociatedRemoval") >= 2
+	})
+	app.Settle()
+	if app.Exists("id:source-associated-warning") {
+		t.Fatal("unchanged background re-read must not re-show a dismissed warning")
+	}
 	// Confirm removal dialog levels: row path remove.
 	app.Press("id:source-associated-row-remove-codex")
 	waitExists(t, app, "text:移除路径关联: codex")
@@ -1598,11 +1625,19 @@ func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
 	waitExists(t, app, "id:source-manage-0")
 	app.Press("id:source-manage-0")
 	waitExists(t, app, "id:source-associated-dialog")
-	waitExists(t, app, "text:已取消拉取，当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。")
+	waitExists(t, app, "id:source-associated-pull")
+	if !app.Exists("id:source-associated-pull >> text:已取消拉取，当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。") {
+		t.Fatal("cancel pull info notification missing")
+	}
+	if app.Exists("id:source-associated-dialog >> text:已取消拉取") {
+		t.Fatal("pull cancel notice must not occupy a dialog slot")
+	}
 	if api.count("RefreshGitSkillSource") != 1 {
 		t.Fatalf("auto pull calls = %d", api.count("RefreshGitSkillSource"))
 	}
-	// Force refresh pulls again even if stale note shown.
+	// Ordinary notification disappears after 1s; force refresh still pulls again.
+	app.Advance(2 * time.Second)
+	waitGone(t, app, "id:source-associated-pull")
 	api.onRefreshGitSkillSource = func(sourceID string) (*domain.SkillSourceRefreshResult, error) {
 		return &domain.SkillSourceRefreshResult{}, nil
 	}
@@ -1632,6 +1667,98 @@ func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
 	waitExists(t, app2, "text:移除 1 个链接")
 }
 
+func TestSKILLS16SourceAssociatedWarningsFollowDataAndClose(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+	}
+	api := newFakeAPI(state)
+	var mu sync.Mutex
+	warnings := []string{"来源警告A"}
+	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
+		mu.Lock()
+		ws := append([]string{}, warnings...)
+		mu.Unlock()
+		return &domain.SourceAssociatedUpdatePreview{
+			CacheState: domain.SkillSourceCacheFresh,
+			Warnings:   ws,
+			Paths:      []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex", AddCount: 1}},
+		}, nil
+	}
+	api.onPreviewSourceAssociatedRemoval = func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
+		return &domain.SourceAssociatedRemovalPreview{Paths: []domain.SourceAssociatedRemovalPath{}}, nil
+	}
+	api.onUpdateSourceAssociated = func(sourceID string) ([]domain.SkillDistributionReceipt, error) {
+		return []domain.SkillDistributionReceipt{{PathID: "codex", SourceID: "s1", Status: domain.SkillDistributionApplied, Applied: []domain.SkillSyncItem{{SkillName: "a"}}}}, nil
+	}
+	app := startSkillsView(t, api)
+	openSkillSources(t, app)
+	waitExists(t, app, "id:source-manage-0")
+	app.Press("id:source-manage-0")
+	waitExists(t, app, "id:source-associated-warning >> text:来源警告A")
+	app.Press("id:source-associated-close")
+	waitGone(t, app, "id:source-associated-dialog")
+	waitGone(t, app, "id:source-associated-warning")
+
+	// 重新打开；更新后后台重读得到空 warnings，旧通知自动关闭。
+	app.Press("id:source-manage-0")
+	waitExists(t, app, "id:source-associated-warning >> text:来源警告A")
+	mu.Lock()
+	warnings = nil
+	mu.Unlock()
+	app.Press("id:source-associated-update")
+	waitGone(t, app, "id:source-associated-warning")
+}
+
+func TestMCP12PreviewWarningDismissedOnEmptyAndClose(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	state.Document.Config.McpPaths = []domain.McpPathView{
+		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true, MCPFormatDescription: "通用 JSON"},
+	}
+	state.Inspection.Mcps = []domain.McpInspection{
+		{Name: "alpha", Paths: []domain.McpPathStateInspection{{PathID: "p1", State: domain.PathStatePresent, Detail: "alpha 已存在"}}},
+	}
+	api := newFakeAPI(state)
+	var mu sync.Mutex
+	warnings := []string{"预演警告A"}
+	api.onPreviewMcpSync = func(input domain.McpSyncInput) (*domain.McpSyncPreview, error) {
+		mu.Lock()
+		ws := append([]string{}, warnings...)
+		mu.Unlock()
+		return &domain.McpSyncPreview{Items: []domain.McpSyncPreviewItem{}, FailedCreates: []domain.McpSyncPreviewItem{}, Warnings: ws}, nil
+	}
+	api.onSyncMcpsToPaths = func(input domain.McpSyncInput) (*domain.McpSyncResult, error) {
+		return &domain.McpSyncResult{Applied: []domain.McpSyncItem{}, Removed: []domain.McpSyncItem{}, Failed: []domain.McpSyncItem{}, Warnings: []string{}}, nil
+	}
+	app := startMcpView(t, api)
+	waitExists(t, app, "id:mcp-sync-open")
+	app.Press("id:mcp-sync-open")
+	waitExists(t, app, "id:mcp-sync-dialog")
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-warning >> text:预演警告A")
+	app.WaitUntil(2*time.Second, func() bool { return app.Enabled("id:mcp-sync-start") })
+	app.Press("id:mcp-sync-close")
+	waitGone(t, app, "id:mcp-sync-dialog")
+	waitGone(t, app, "id:mcp-sync-warning")
+
+	// 新预览为空 warnings 时，旧的预演警告通知关闭。
+	app.Press("id:mcp-sync-open")
+	waitExists(t, app, "id:mcp-sync-dialog")
+	app.Press("id:mcp-sync-start")
+	waitExists(t, app, "id:mcp-sync-warning >> text:预演警告A")
+	app.WaitUntil(2*time.Second, func() bool { return app.Enabled("id:mcp-sync-start") })
+	mu.Lock()
+	warnings = nil
+	mu.Unlock()
+	app.Press("id:mcp-sync-start")
+	waitGone(t, app, "id:mcp-sync-warning")
+	app.Press("id:mcp-sync-close")
+	waitGone(t, app, "id:mcp-sync-dialog")
+}
+
 type fakeDialogPort struct{}
 
 func (fakeDialogPort) PickFolder(domain.DialogOptions) (string, bool) { return "", false }
@@ -1646,7 +1773,10 @@ func TestMCP13RealServiceMatrixSyncWritesAndRemovesConfig(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 	svc := domain.NewWorkspaceService(store, &domain.SkillDiscoveryState{}, &domain.SkillSourceFetchCancelState{}, fakeDialogPort{})
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node { return McpView(cx, svc) }, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		notifier := shared.NewNotifier(cx)
+		return workspaceTestRoot(notifier, McpView(cx, svc, notifier))
+	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
 	waitExists(t, app, "id:mcp-panel")
 	waitExists(t, app, "id:mcp-sync-open")
 	app.Press("id:mcp-sync-open")

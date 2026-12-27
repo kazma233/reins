@@ -47,7 +47,6 @@ type mcpPathDialog struct {
 	deleteHasBlocked    *core.Signal[bool]
 	deleteBlockedReason *core.Signal[string]
 	deleteServerNames   *core.Signal[[]string]
-	deleteErr           *core.Signal[string]
 	deleteGuard         shared.Guard
 }
 
@@ -80,7 +79,6 @@ func newMcpPathDialog(cx *core.Scope, vm *workspaceVM) *mcpPathDialog {
 		deleteHasBlocked:    core.NewSignal(cx, false),
 		deleteBlockedReason: core.NewSignal(cx, ""),
 		deleteServerNames:   newAnySignal[[]string](cx, nil),
-		deleteErr:           core.NewSignal(cx, ""),
 	}
 }
 
@@ -383,7 +381,6 @@ func (d *mcpPathDialog) submit() {
 
 func (d *mcpPathDialog) openDelete(pathID, blockedReason string, blocked bool) {
 	d.deleteGuard.Invalidate()
-	d.deleteErr.Set("")
 	d.deletePathID.Set(pathID)
 	d.deleteHasBlocked.Set(blocked)
 	d.deleteBlockedReason.Set(blockedReason)
@@ -401,7 +398,7 @@ func (d *mcpPathDialog) openDelete(pathID, blockedReason string, blocked bool) {
 			return
 		}
 		if err != nil {
-			d.deleteErr.Set(shared.ExtractErrorMessage(err, "读取清理预演失败。"))
+			d.vm.notifier.Error("mcp-path-delete-error", shared.ExtractErrorMessage(err, "读取清理预演失败。"))
 			return
 		}
 		names := []string{}
@@ -422,7 +419,6 @@ func (d *mcpPathDialog) closeDelete() {
 	d.deleteHasBlocked.Set(false)
 	d.deleteBlockedReason.Set("")
 	d.deleteServerNames.Set(nil)
-	d.deleteErr.Set("")
 }
 
 func (d *mcpPathDialog) deleteFromEdit() {
@@ -448,7 +444,6 @@ func (d *mcpPathDialog) confirmDelete() {
 		return
 	}
 	cleanup := !d.deleteHasBlocked.GetUntracked()
-	d.deleteErr.Set("")
 	api := d.api
 	runAction(d.vm, d.cx, actionOptions[bool]{
 		pageLock: true, reload: true, errorFallback: "删除 MCP 路径失败。",
@@ -456,7 +451,7 @@ func (d *mcpPathDialog) confirmDelete() {
 			_, err := api.DeleteMcpPath(pathID, cleanup)
 			return true, err
 		},
-		onError: func(message string) { d.deleteErr.Set(message) },
+		onError: func(message string) { d.vm.notifier.Error("mcp-path-delete-error", message) },
 		onSuccess: func(bool) {
 			d.deleteGuard.Invalidate()
 			d.deleteOpen.Set(false)
@@ -464,7 +459,6 @@ func (d *mcpPathDialog) confirmDelete() {
 			d.deleteHasBlocked.Set(false)
 			d.deleteBlockedReason.Set("")
 			d.deleteServerNames.Set(nil)
-			d.deleteErr.Set("")
 		},
 	})
 }
@@ -707,15 +701,9 @@ func (d *mcpPathDialog) node() core.Node {
 		TitleFunc:       func() string { return "删除 MCP 路径: " + d.deletePathID.Get() },
 		DescriptionFunc: d.deleteDescription,
 		Busy:            func() bool { return d.vm.running.Get() },
-		Body: []core.Node{
-			shared.FieldErrorFunc(func() string { return d.deleteErr.Get() }, "mcp-path-delete-dialog-error"),
-		},
 		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
-			if d.vm.running.Get() {
-				return "删除中..."
-			}
 			return "确认删除"
-		}, d.closeDelete, d.confirmDelete),
+		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})
 	return core.Group{formDialog, deleteDialog}
 }

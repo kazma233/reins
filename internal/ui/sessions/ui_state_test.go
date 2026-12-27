@@ -289,7 +289,7 @@ func TestSESS15ListScrollResetsOnReplace(t *testing.T) {
 	})
 	app.Press("id:sessions-sort")
 	app.WaitUntil(2*time.Second, func() bool {
-		return api.countMethod("ListSessions") >= 2 && !app.Exists("id:sessions-list-loading")
+		return api.countMethod("ListSessions") >= 2 && !app.Find("id:sessions-refresh").Props.Busy
 	})
 	app.WaitUntil(2*time.Second, func() bool {
 		return app.Find("id:sessions-list").Offset.Y == 0

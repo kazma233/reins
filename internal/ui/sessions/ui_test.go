@@ -73,16 +73,16 @@ func TestSESS01DetectSourcesAndLoadStates(t *testing.T) {
 	if loading.Props.Role != core.RoleStatus || loading.Props.Label != "正在检测会话来源" {
 		t.Fatalf("loading a11y = role %v label %q", loading.Props.Role, loading.Props.Label)
 	}
-	if !containsText(app, "正在扫描历史会话") || !containsText(app, "已用时 0.0s") {
+	if !containsText(app, "正在扫描历史会话") {
 		t.Fatalf("loading texts = %v", app.Texts())
+	}
+	if containsText(app, "已用时") {
+		t.Fatalf("loading elapsed text must be removed: %v", app.Texts())
 	}
 	if app.Exists("id:sessions-list") || app.Exists("id:sessions-list-empty") {
 		t.Fatal("list should not render while detecting sources")
 	}
 	app.Advance(100 * time.Millisecond)
-	if !containsText(app, "已用时 0.1s") {
-		t.Fatalf("elapsed did not tick: %v", app.Texts())
-	}
 	if len(api.Calls()) != 1 || api.countMethod("ListSessions") != 0 {
 		t.Fatalf("calls while detecting = %+v", api.Calls())
 	}
@@ -206,8 +206,11 @@ func TestSESS02SourceSwitchAndSameSourceNoop(t *testing.T) {
 	if st.sessions.Get() != nil && len(st.sessions.Get()) != 0 {
 		t.Fatal("source switch should clear sessions before page arrives")
 	}
-	if !containsText(app, "正在加载会话...") && !app.Exists("id:sessions-list-loading") {
-		t.Fatalf("loading status missing after source switch: %v", app.Texts())
+	if !app.Find("id:sessions-refresh").Props.Busy || !containsText(app, "刷新中") {
+		t.Fatalf("associated refresh busy state missing after source switch: %v", app.Texts())
+	}
+	if app.Exists("id:sessions-list-loading") {
+		t.Fatal("list top loading status bar must be removed")
 	}
 	if app.Enabled("id:sessions-source-select") || app.Enabled("id:sessions-refresh") {
 		t.Fatal("source select and refresh should be disabled while loading")
@@ -463,11 +466,11 @@ func TestSESS04SearchDebounceAndSortToggle(t *testing.T) {
 	if call.Query != "Beta" {
 		t.Fatalf("debounced query = %q", call.Query)
 	}
-	if !app.Exists("id:sessions-list-loading") || !containsText(app, "正在筛选会话...") {
-		t.Fatalf("filtering loading status missing: %v", app.Texts())
+	if !app.Find("id:sessions-refresh").Props.Busy || !containsText(app, "刷新中") {
+		t.Fatalf("filtering loading busy state missing: %v", app.Texts())
 	}
-	if !containsText(app, "已用时 0.0s") {
-		t.Fatalf("filtering elapsed missing: %v", app.Texts())
+	if app.Exists("id:sessions-list-loading") || containsText(app, "已用时") {
+		t.Fatalf("list top status bar and elapsed text must be removed: %v", app.Texts())
 	}
 	// Old rows remain visible while loading.
 	if !app.Exists("id:session-card-codex:alpha") || !app.Exists("id:session-card-codex:beta") {

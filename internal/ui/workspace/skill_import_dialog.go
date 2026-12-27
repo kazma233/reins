@@ -39,7 +39,6 @@ type skillImportDialog struct {
 
 	batchJsonText *core.Signal[string]
 	batchFilePath *core.Signal[string]
-	batchResult   *core.Signal[*domain.BatchGitSkillImportResult]
 	pickGuard     shared.Guard
 }
 
@@ -59,7 +58,6 @@ func newSkillImportDialog(cx *core.Scope, vm *workspaceVM) *skillImportDialog {
 		preview:       newSkillPreview(cx, vm.api),
 		batchJsonText: core.NewSignal(cx, ""),
 		batchFilePath: core.NewSignal(cx, ""),
-		batchResult:   newAnySignal[*domain.BatchGitSkillImportResult](cx, nil),
 	}
 }
 
@@ -87,7 +85,6 @@ func (d *skillImportDialog) resetExceptKind() {
 	}
 	d.batchJsonText.Set("")
 	d.batchFilePath.Set("")
-	d.batchResult.Set(nil)
 }
 
 func (d *skillImportDialog) openDialog() {
@@ -130,7 +127,6 @@ func (d *skillImportDialog) setDescription(value string) {
 
 func (d *skillImportDialog) setBatchJson(value string) {
 	d.batchJsonText.Set(value)
-	d.batchResult.Set(nil)
 }
 
 func (d *skillImportDialog) updatePatterns(nameText, pathText string) {
@@ -220,7 +216,6 @@ func (d *skillImportDialog) pickBatchFile() {
 		d.preview.err.Set("")
 		d.batchFilePath.Set(file.Path)
 		d.batchJsonText.Set(file.Content)
-		d.batchResult.Set(nil)
 	})
 }
 
@@ -249,12 +244,25 @@ func (d *skillImportDialog) submit() {
 			},
 			onError: func(message string) {
 				d.loading.Set(false)
-				d.preview.err.Set(message)
+				d.vm.notifier.Error("skill-import-error", message)
 			},
 			onSuccess: func(result *domain.BatchGitSkillImportResult) {
 				d.loading.Set(false)
 				d.preview.err.Set("")
-				d.batchResult.Set(result)
+				failureLines := make([]string, 0)
+				if result != nil {
+					for _, item := range result.Items {
+						if item.Error == nil || strings.TrimSpace(*item.Error) == "" {
+							continue
+						}
+						failureLines = append(failureLines, item.Repo+"："+strings.TrimSpace(*item.Error))
+					}
+				}
+				if len(failureLines) > 0 {
+					d.vm.notifier.Error("skill-import-error", strings.Join(failureLines, "\n"))
+				}
+				d.resetExceptKind()
+				d.open.Set(false)
 			},
 		})
 		return
@@ -281,7 +289,7 @@ func (d *skillImportDialog) submit() {
 		},
 		onError: func(message string) {
 			d.loading.Set(false)
-			d.preview.err.Set(message)
+			d.vm.notifier.Error("skill-import-error", message)
 		},
 		onSuccess: func(bool) {
 			d.loading.Set(false)
@@ -360,10 +368,12 @@ func (d *skillImportDialog) node() core.Node {
 					}),
 					shared.ToolbarRow(
 						ui.Button{Text: "选择目录", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "skill-import-local-pick",
+							Busy: func() bool { return d.scopedBusy.Get() }, BusyLabel: "读取中...",
+							Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeSmall, "读取中...")},
 							Disabled: d.busy, OnPress: d.pickLocalDirectory},
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							if d.preview.loading.Get() {
-								return shared.Muted("正在读取来源...")
+								return core.Group(nil)
 							}
 							return shared.Muted(discoverySummary(d.preview.discovery.Get()))
 						}),
@@ -398,13 +408,11 @@ func (d *skillImportDialog) node() core.Node {
 			core.Show{When: func() bool { return d.kind.Get() == "git" }, Then: func(*core.Scope) core.Node {
 				return shared.ToolbarRow(
 					ui.Button{
-						TextFunc: func() string {
-							if d.preview.loading.Get() {
-								return "扫描中..."
-							}
-							return "扫描来源"
-						},
-						Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "skill-import-scan",
+						Text:      "扫描来源",
+						Busy:      func() bool { return d.scopedBusy.Get() || d.preview.loading.Get() },
+						BusyLabel: "扫描中...",
+						Variant:   ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "skill-import-scan",
+						Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeSmall, "扫描中...")},
 						Disabled: func() bool { return d.busy() || d.preview.loading.Get() },
 						OnPress:  d.scanGit,
 					},
@@ -415,9 +423,6 @@ func (d *skillImportDialog) node() core.Node {
 						return shared.Muted(discoverySummary(d.preview.discovery.Get()))
 					}),
 				)
-			}},
-			core.Show{When: func() bool { return d.preview.loading.Get() && d.kind.Get() == "local" }, Then: func(*core.Scope) core.Node {
-				return loadingNote("skill-import-preview-loading", "正在读取来源...")
 			}},
 			skillDiscoveryPreviewView(d.preview, func() string {
 				if d.preview.loading.Get() {
@@ -436,13 +441,6 @@ func (d *skillImportDialog) node() core.Node {
 		core.Show{When: func() bool { return d.kind.Get() != "batch-git" }, Then: func(*core.Scope) core.Node {
 			return shared.StackGap(16, sourceGroup, matchGroup)
 		}},
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			result := d.batchResult.Get()
-			if result == nil {
-				return core.Group(nil)
-			}
-			return batchImportResultView(result)
-		}),
 	}
 	return shared.Dialog(shared.DialogProps{
 		Open: func() bool { return d.open.Get() },
@@ -465,69 +463,5 @@ func (d *skillImportDialog) node() core.Node {
 				OnPress:  d.submit,
 			},
 		},
-	})
-}
-
-func batchImportResultView(result *domain.BatchGitSkillImportResult) core.Node {
-	status := "全部完成"
-	tone := shared.ToneSuccess
-	if result.FailedCount > 0 {
-		status = itoa(result.FailedCount) + " 个失败"
-		tone = shared.ToneDanger
-	}
-	summary := "成功 " + itoa(result.SucceededCount) + " 个来源，导入 " + itoa(result.ImportedCount) + " 个 skills。"
-	rows := make([]core.Node, 0, len(result.Items))
-	for _, item := range result.Items {
-		entry := item
-		refLabel := "default"
-		if entry.Ref != nil && strings.TrimSpace(*entry.Ref) != "" {
-			refLabel = strings.TrimSpace(*entry.Ref)
-		}
-		var statusNode core.Node
-		detailText := ""
-		detailDanger := false
-		if entry.Error != nil && strings.TrimSpace(*entry.Error) != "" {
-			statusNode = shared.Badge("失败", shared.ToneDanger)
-			detailText = *entry.Error
-			detailDanger = true
-		} else {
-			statusNode = shared.Badge(itoa(entry.ImportedCount)+" 个", shared.ToneSuccess)
-			detailText = "没有匹配的 skills"
-			if len(entry.SkillNames) > 0 {
-				detailText = strings.Join(entry.SkillNames, ", ")
-			}
-		}
-		repo := entry.Repo
-		rows = append(rows, withTestID("batch-import-result-item", paddedStack(4, 6, 0,
-			shared.ToolbarRow(
-				fillStack(0, core.Func(func(cx *core.Scope) core.Node {
-					c := ui.ColorsOf(cx)
-					return shared.Tooltip{
-						Text: repo, Style: core.Style{MinWidth: core.Pt(0)},
-						Trigger: core.Text{
-							Content: repo, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text),
-						},
-					}
-				})),
-				shared.Badge(refLabel, shared.ToneNeutral),
-				shared.Spacer(),
-				statusNode,
-			),
-			core.Func(func(cx *core.Scope) core.Node {
-				c := ui.ColorsOf(cx)
-				if detailDanger {
-					return core.Text{Content: detailText, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)}
-				}
-				return core.Text{Content: detailText, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}
-			}),
-		)))
-	}
-	return shared.SectionCard(shared.SectionCardProps{
-		Title:    "导入结果",
-		Actions:  []core.Node{shared.Badge(status, tone)},
-		Children: append([]core.Node{shared.Muted(summary)}, rows...),
-		TestID:   "batch-import-results",
-		Flat:     true,
 	})
 }

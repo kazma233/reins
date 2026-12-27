@@ -61,7 +61,7 @@ func syncTestState() *domain.ProvidersState {
 	}
 }
 
-func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T) {
+func TestPROV11SyncModelsDialogPreviewPartialFailureNotification(t *testing.T) {
 	state := syncTestState()
 	api := &fakeAPI{}
 	api.getStateFn = func() (*domain.ProvidersState, error) {
@@ -78,13 +78,21 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T)
 		}
 		return previewFor(input), nil
 	}
-	applyInputs := make(chan domain.ApplyProviderInput, 4)
+	applyInputs := make(chan domain.ApplyProviderInput, 8)
+	var openAttemptsMu sync.Mutex
+	openAttempts := 0
 	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
 		applyInputs <- input
 		if input.App == agents.ProviderOpencode {
-			return domain.ProviderMutationResult{}, errors.New("连接超时")
+			openAttemptsMu.Lock()
+			openAttempts++
+			attempt := openAttempts
+			openAttemptsMu.Unlock()
+			if attempt == 1 {
+				return domain.ProviderMutationResult{}, errors.New("连接超时")
+			}
 		}
-		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入"}, nil
+		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入", Warnings: []string{"同步执行警告。"}}, nil
 	}
 	app := startProvidersApp(t, api, defaultTestEnv())
 	app.WaitFor("id:provider-card-alpha", time.Second)
@@ -115,11 +123,11 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T)
 	}
 	app.WaitFor("id:provider-sync-diff", time.Second)
 	app.WaitFor("id:provider-sync-warnings", time.Second)
-	app.Find("text:Codex：默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。")
-	syncWarningsFrame := app.Find("id:provider-sync-warnings").WindowFrame()
-	syncPreviewFrame := app.Find("id:provider-sync-preview").WindowFrame()
-	if syncWarningsFrame.Origin.Y >= syncPreviewFrame.Origin.Y {
-		t.Fatalf("sync warnings must sit above the change preview: warnings=%+v preview=%+v", syncWarningsFrame, syncPreviewFrame)
+	if !app.Exists("id:provider-sync-warnings >> text:Codex：默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。") {
+		t.Fatal("sync warnings must be rendered in the in-app notification")
+	}
+	if app.Exists("id:provider-sync-dialog >> id:provider-sync-warnings") {
+		t.Fatal("sync warnings must not occupy a slot inside the dialog")
 	}
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-sync-confirm").Props.Disabled })
 
@@ -151,16 +159,28 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T)
 		appliedOpen.DefaultReasoningLevel == nil || *appliedOpen.DefaultReasoningLevel != domain.ReasoningMedium {
 		t.Fatalf("applied opencode = %+v", appliedOpen)
 	}
-	app.WaitForGone("id:provider-sync-dialog", time.Second)
+	// 部分失败：保持弹窗打开，结果句走应用内错误通知（手动关闭）；列表行不渲染结果徽标。
+	app.WaitFor("id:provider-sync-dialog", time.Second)
 	message := "已同步到 Codex；未同步：Claude Code（Claude Code 不支持协议 OpenAI Responses）；失败：OpenCode：连接超时。"
-	app.WaitFor("id:provider-sync-result-alpha", time.Second)
-	badge := app.Find("id:provider-sync-result-alpha")
-	if badge.Props.Label != message {
-		t.Fatalf("result badge label = %q, want %q", badge.Props.Label, message)
+	app.WaitFor("id:provider-sync-error", time.Second)
+	if !app.Exists("id:provider-sync-error >> text:" + message) {
+		t.Fatalf("sync error notification missing %q", message)
 	}
-	if !strings.Contains(strings.Join(app.Texts(), " "), "!") {
-		t.Fatal("danger badge symbol missing")
+	app.WaitFor("id:provider-sync-warnings >> text:Codex：同步执行警告。", time.Second)
+	if app.Exists("id:provider-sync-dialog >> id:provider-sync-error") {
+		t.Fatal("partial failure must not use a dialog error slot")
 	}
+	if app.Exists("id:provider-sync-result-alpha") {
+		t.Fatal("sync result must not be rendered as a list row badge")
+	}
+	// 部分失败后重读整页状态并刷新预览；确认按钮在预览落地后恢复，可直接重试。
+	refreshCodex := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderCodex })
+	refreshOpen := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderOpencode })
+	if !slicesEqual(refreshCodex.ModelIDs, []string{"model-a"}) || !slicesEqual(refreshOpen.ModelIDs, []string{"model-a"}) {
+		t.Fatalf("refreshed preview inputs = codex:%+v opencode:%+v", refreshCodex, refreshOpen)
+	}
+	app.WaitFor("id:provider-sync-diff", time.Second)
+	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-sync-confirm").Props.Disabled })
 	calls := api.Calls()
 	// Apply 串行顺序 Codex -> OpenCode，随后整页重读，不调用单卡刷新。
 	getStateCount := 0
@@ -175,16 +195,37 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureAndResultBadge(t *testing.T)
 	if getStateCount != 2 {
 		t.Fatalf("GetProvidersState calls = %d, calls=%v", getStateCount, calls)
 	}
-	// 关闭重开：重新取最新目标与初始选择，预览再次自动发起。
+	// 重试：第二次全部成功，弹窗关闭且错误句清除，仍不写列表行结果徽标。
+	app.Press("id:provider-sync-confirm")
+	retryCodex := waitInput(t, applyInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderCodex })
+	retryOpen := waitInput(t, applyInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderOpencode })
+	if !slicesEqual(retryCodex.ModelIDs, []string{"model-a"}) || !slicesEqual(retryOpen.ModelIDs, []string{"model-a"}) {
+		t.Fatalf("retried apply inputs = codex:%+v opencode:%+v", retryCodex, retryOpen)
+	}
+	app.WaitForGone("id:provider-sync-dialog", time.Second)
+	if app.Exists("id:provider-sync-result-alpha") {
+		t.Fatal("closing sync dialog must not write a list row result badge")
+	}
+	// 错误通知按规则常驻到手动关闭；关闭重开不会留下旧错误提示。
+	if !app.Exists("id:provider-sync-error") {
+		t.Fatal("error notification must stay until dismissed")
+	}
+	app.Press("id:provider-sync-error-close")
+	app.WaitForGone("id:provider-sync-error", time.Second)
+	app.Press("id:provider-sync-warnings-close")
+	app.WaitForGone("id:provider-sync-warnings", time.Second)
 	app.Press("id:provider-sync-alpha")
 	app.WaitFor("id:provider-sync-dialog", time.Second)
 	app.Find("text:已选 2 / 3")
+	if app.Exists("id:provider-sync-error") {
+		t.Fatal("reopened sync dialog must not keep old error")
+	}
 	_ = waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderCodex })
 	app.Press("id:provider-sync-close")
 	app.WaitForGone("id:provider-sync-dialog", time.Second)
 }
 
-func TestPROV11SyncClearsOldResultWhileRunningAndAllBlockedButton(t *testing.T) {
+func TestPROV11AllBlockedButtonAndSuccessClosesWithoutResultBadge(t *testing.T) {
 	state := syncTestState()
 	// 只在一个被协议阻断的工具里应用：同步按钮显示但禁用。
 	blocked := &domain.ProvidersState{
@@ -213,8 +254,8 @@ func TestPROV11SyncClearsOldResultWhileRunningAndAllBlockedButton(t *testing.T) 
 		return len(app.Query("text:无法同步：Claude Code（Claude Code 不支持协议 OpenAI Responses）。")) > 0
 	})
 
-	// 结果徽标在开始新同步时立即清掉（用阻塞 apply 观察运行中状态）。
-	blockedErr := &domain.ProvidersState{
+	// 成功同步：关闭弹窗，状态由整页重读表达，列表行不出现结果徽标。
+	appliedState := &domain.ProvidersState{
 		ConfigPath: "providers.yaml", Providers: state.Providers,
 		Apps: []domain.ProviderAppState{
 			makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
@@ -227,52 +268,41 @@ func TestPROV11SyncClearsOldResultWhileRunningAndAllBlockedButton(t *testing.T) 
 			}),
 		},
 	}
-	var mu sync.Mutex
-	gate := make(chan struct{})
-	started := make(chan struct{})
 	api2 := &fakeAPI{}
-	api2.getStateFn = func() (*domain.ProvidersState, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return blockedErr, nil
-	}
+	api2.getStateFn = func() (*domain.ProvidersState, error) { return appliedState, nil }
 	api2.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
 		return previewFor(input), nil
 	}
-	applyCount := 0
 	api2.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
-		mu.Lock()
-		applyCount++
-		n := applyCount
-		mu.Unlock()
-		if n == 2 {
-			close(started)
-			<-gate
-		}
-		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入"}, nil
+		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入", Warnings: []string{"同步执行警告。"}}, nil
 	}
 	app2 := startProvidersApp(t, api2, defaultTestEnv())
 	app2.WaitFor("id:provider-card-alpha", time.Second)
-	// 先跑一次同步写入结果徽标。
 	app2.Press("id:provider-sync-alpha")
 	app2.WaitFor("id:provider-sync-dialog", time.Second)
 	app2.WaitUntil(time.Second, func() bool { return !app2.Find("id:provider-sync-confirm").Props.Disabled })
 	app2.Press("id:provider-sync-confirm")
 	app2.WaitForGone("id:provider-sync-dialog", time.Second)
-	app2.WaitFor("id:provider-sync-result-alpha", time.Second)
-	// 第二次同步：运行中旧徽标应该被清理。
-	app2.Press("id:provider-sync-alpha")
-	app2.WaitFor("id:provider-sync-dialog", time.Second)
-	app2.WaitUntil(time.Second, func() bool { return !app2.Find("id:provider-sync-confirm").Props.Disabled })
-	app2.Press("id:provider-sync-confirm")
-	<-started
-	app2.WaitUntil(time.Second, func() bool { return !app2.Exists("id:provider-sync-result-alpha") })
-	close(gate)
-	app2.WaitForGone("id:provider-sync-dialog", time.Second)
-	app2.WaitFor("id:provider-sync-result-alpha", time.Second)
+	app2.WaitFor("id:provider-card-alpha", time.Second)
+	app2.WaitFor("id:provider-sync-warnings >> text:同步执行警告。", time.Second)
+	if app2.Exists("id:provider-sync-result-alpha") {
+		t.Fatal("successful sync must not render a list row result badge")
+	}
+	if app2.Exists("id:provider-sync-error") {
+		t.Fatal("successful sync must not leave a dialog error")
+	}
+	getStateCount := 0
+	for _, call := range api2.Calls() {
+		if call == "GetProvidersState" {
+			getStateCount++
+		}
+	}
+	if getStateCount != 2 {
+		t.Fatalf("GetProvidersState calls = %d, want 2 (initial + reload)", getStateCount)
+	}
 }
 
-func TestPROV12BatchApplyModeResultTextAndTargetRemains(t *testing.T) {
+func TestPROV12BatchApplyModeAndTargetRemains(t *testing.T) {
 	state := syncTestState()
 	api := &fakeAPI{}
 	api.getStateFn = func() (*domain.ProvidersState, error) { return state, nil }
@@ -316,9 +346,11 @@ func TestPROV12BatchApplyModeResultTextAndTargetRemains(t *testing.T) {
 		t.Fatalf("batch pi input = %+v", appliedPi)
 	}
 	app.WaitForGone("id:provider-sync-dialog", time.Second)
-	app.WaitFor("id:provider-sync-result-alpha", time.Second)
-	if got := app.Find("id:provider-sync-result-alpha").Props.Label; got != "已应用到 Codex、Pi。" {
-		t.Fatalf("apply result text = %q", got)
+	if app.Exists("id:provider-sync-result-alpha") {
+		t.Fatal("batch apply success must not render a list row result badge")
+	}
+	if app.Exists("id:provider-sync-error") {
+		t.Fatal("batch apply success must not leave a dialog error")
 	}
 	app.Find("id:provider-apply-target-dialog")
 	app.Press("id:provider-target-close")

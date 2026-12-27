@@ -33,15 +33,15 @@
 **Then** 不关闭，取消/确认/关闭按钮禁用（loading 时），操作不触发。  
 **And** 弹窗打开期间 busy 状态、内容或窗口尺寸变化只更新对应绑定/样式，不重挂弹窗节点、不重播入场动画（弹窗节点 ID 稳定）；busy 解除后 Esc/遮罩/关闭按钮恢复关闭能力。
 
-## UI-04 ConfirmDialog 确认/取消/错误/loading
+## UI-04 ConfirmDialog 确认/取消/loading（操作错误由调用方通知）
 
 **Given** 确认弹窗打开（标题、eyebrow 默认「删除确认」语义、说明、取消/确认按钮；支持 danger 确认样式）。  
 **When** 点击取消、按 Esc、点遮罩（非 loading）。  
-**Then** 触发关闭，不调用确认动作；错误状态清空。  
+**Then** 触发关闭，不调用确认动作。  
 **When** 点击确认且动作在途。  
-**Then** 确认/取消/关闭禁用（loading 语义），重复点击不重复发起动作；成功后关闭弹窗并执行入口回调（成功反馈由调用方按就地规则展示）。  
+**Then** 确认/取消/关闭禁用（loading 语义，确认按钮显示「处理中...」并保持宽度），重复点击不重复发起动作；成功后关闭弹窗并执行入口回调（成功反馈由调用方按页面状态表达）。  
 **When** 确认动作失败并返回错误信息。  
-**Then** 弹窗保持打开，错误文案原地展示（字段错误/弹窗错误组件）；按钮恢复可用，可重试或取消；错误在关闭/重新打开后不残留。
+**Then** 弹窗保持打开、按钮恢复可用可重试或取消；操作结果错误由调用方发应用内错误通知（常驻手动关闭），弹窗内不再预留操作结果错误槽位；字段校验/表单字段错误仍原位保留。
 
 ## UI-05 Tooltip 悬停/聚焦/移入与 Esc 优先级
 
@@ -102,6 +102,17 @@
 **Then** 浮层不被父级裁剪，按 NSGo 定位在可见区域内翻转/贴边/限高滚动；滚动容器关闭时浮层收起不僵留；无 JS/DOM 测量残留在实现代码中（实现检查）。  
 **And** 弹窗内滚动不穿透背景（滚动结束不带动页面滚动；`better-ui` 语义由 NSGo 滚动容器配置验证）。
 
+## UI-12 应用内通知（Notifier）
+
+**Given** 应用根 scope 持有共享 Notifier 并在根视图挂载唯一通知浮层（feature 测试自建时在其页面内挂载同构浮层）。  
+**When** 触发错误通知 `Error(id, message)` 或警告 `Warning(id, message)`。  
+**Then** 右下角通知浮层显示对应 TestID 通知与关闭按钮（Label「关闭通知」）；错误/警告常驻，不随 `Advance` 消失，必须点击关闭按钮（或 Esc/同 ID 替换）才移除，`Dismiss(id)` 可移除；通知文本可被读屏作为 alert 访问（所有类型均为 alert）。  
+**When** 触发普通通知 `Info(id, message)` 或 `Success(id, message)`。  
+**Then** 展示 1 秒后自动消失；同 ID 重复触发替换旧通知并重新计时。  
+**When** 预览/后台重读等数据状态变化导致派生 warnings 变空，或对应弹窗关闭。  
+**Then** 通过 `Dismiss(id)` 关闭同 ID 警告通知；文本未变的后台重读不重复触发；确认阶段后端 mutation warnings 与预览 warnings 合并去重后发通知。  
+**And** 通知浮层不参与页面布局、不预留占位，不挤动按钮/列表几何；根视图只挂载一个 `app-notifications` 浮层；浮层带 `Topmost`，在 Modal/弹窗打开时仍保持可见在最前且可点击关闭。
+
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
 - `TestUI01DialogFocusTrapAndRestore`
@@ -115,6 +126,7 @@
 - `TestUI09CheckboxIndeterminate`
 - `TestUI10ResultBadgeLoadErrorFieldError`
 - `TestUI11PopoversInScrollableContainers`
+- `TestUI12InAppNotifierLifecycleAndAccessibility`
 
 ## 控制器/逻辑测试命名建议（Go 单测）
 

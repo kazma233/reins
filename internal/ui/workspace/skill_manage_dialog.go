@@ -40,9 +40,7 @@ type skillPathManageDialog struct {
 	loadingSourceID *core.Signal[string]
 	sectionGuard    shared.Guard
 
-	applying        *core.Signal[bool]
-	applyErr        *core.Signal[string]
-	sectionFailures *core.Signal[map[string]distributionFailure]
+	applying *core.Signal[bool]
 
 	conflictOpen  *core.Signal[bool]
 	conflictInput *core.Signal[*domain.SkillPathChangeInput]
@@ -53,27 +51,25 @@ type skillPathManageDialog struct {
 	removalName        *core.Signal[string]
 	removalPath        *core.Signal[string]
 	removalReconfirmed *core.Signal[bool]
-	removalErr         *core.Signal[string]
 	removing           *core.Signal[bool]
 }
 
 func newSkillPathManageDialog(cx *core.Scope, vm *workspaceVM) *skillPathManageDialog {
 	return &skillPathManageDialog{
-		cx:                 cx,
-		vm:                 vm,
-		api:                vm.api,
-		open:               core.NewSignal(cx, false),
-		pathName:           core.NewSignal(cx, ""),
-		loading:            core.NewSignal(cx, false),
-		content:            newAnySignal[*domain.SkillPathContent](cx, nil),
-		loadErr:            core.NewSignal(cx, ""),
-		sections:           newAnySignal[[]managedSourceSection](cx, nil),
-		unmatchedOpen:      newAnySignal[map[string]bool](cx, map[string]bool{}),
-		search:             core.NewSignal(cx, ""),
-		loadingSourceID:    core.NewSignal(cx, ""),
-		applying:           core.NewSignal(cx, false),
-		applyErr:           core.NewSignal(cx, ""),
-		sectionFailures:    newAnySignal[map[string]distributionFailure](cx, map[string]distributionFailure{}),
+		cx:              cx,
+		vm:              vm,
+		api:             vm.api,
+		open:            core.NewSignal(cx, false),
+		pathName:        core.NewSignal(cx, ""),
+		loading:         core.NewSignal(cx, false),
+		content:         newAnySignal[*domain.SkillPathContent](cx, nil),
+		loadErr:         core.NewSignal(cx, ""),
+		sections:        newAnySignal[[]managedSourceSection](cx, nil),
+		unmatchedOpen:   newAnySignal[map[string]bool](cx, map[string]bool{}),
+		search:          core.NewSignal(cx, ""),
+		loadingSourceID: core.NewSignal(cx, ""),
+		applying:        core.NewSignal(cx, false),
+
 		conflictOpen:       core.NewSignal(cx, false),
 		conflictInput:      newAnySignal[*domain.SkillPathChangeInput](cx, nil),
 		conflicts:          newAnySignal[[]conflictEntry](cx, nil),
@@ -82,7 +78,6 @@ func newSkillPathManageDialog(cx *core.Scope, vm *workspaceVM) *skillPathManageD
 		removalName:        core.NewSignal(cx, ""),
 		removalPath:        core.NewSignal(cx, ""),
 		removalReconfirmed: core.NewSignal(cx, false),
-		removalErr:         core.NewSignal(cx, ""),
 		removing:           core.NewSignal(cx, false),
 	}
 }
@@ -148,8 +143,6 @@ func (d *skillPathManageDialog) openDialog(pathName string) {
 	d.sections.Set(nil)
 	d.loadErr.Set("")
 	d.applying.Set(false)
-	d.applyErr.Set("")
-	d.sectionFailures.Set(map[string]distributionFailure{})
 	d.search.Set("")
 	d.loadingSourceID.Set("")
 	d.unmatchedOpen.Set(map[string]bool{})
@@ -172,8 +165,6 @@ func (d *skillPathManageDialog) close() {
 	d.content.Set(nil)
 	d.sections.Set(nil)
 	d.loadErr.Set("")
-	d.applyErr.Set("")
-	d.sectionFailures.Set(map[string]distributionFailure{})
 	d.search.Set("")
 	d.loadingSourceID.Set("")
 	d.unmatchedOpen.Set(map[string]bool{})
@@ -297,7 +288,6 @@ func (d *skillPathManageDialog) loadSource(sourceID string) {
 		return
 	}
 	d.loadingSourceID.Set(sourceID)
-	d.sectionFailuresClear(sourceID)
 	d.updateSection(sourceID, func(s *managedSourceSection) {
 		s.Expanded = true
 		s.Loading = true
@@ -352,20 +342,6 @@ func (d *skillPathManageDialog) cancelFetch() {
 	}, func(bool, error) {})
 }
 
-func (d *skillPathManageDialog) sectionFailuresClear(sourceID string) {
-	failures := d.sectionFailures.GetUntracked()
-	if _, exists := failures[sourceID]; !exists {
-		return
-	}
-	next := map[string]distributionFailure{}
-	for key, value := range failures {
-		if key != sourceID {
-			next[key] = value
-		}
-	}
-	d.sectionFailures.Set(next)
-}
-
 func (d *skillPathManageDialog) setSearch(value string) {
 	d.search.Set(value)
 	trimmed := strings.TrimSpace(value)
@@ -396,8 +372,6 @@ func (d *skillPathManageDialog) setSearch(value string) {
 }
 
 func (d *skillPathManageDialog) toggleSkillChecked(sourceID, relativePath string) {
-	d.sectionFailuresClear(sourceID)
-	d.applyErr.Set("")
 	d.updateSection(sourceID, func(s *managedSourceSection) {
 		s.Checked = toggleChecked(s.Checked, relativePath)
 	})
@@ -415,8 +389,6 @@ func (d *skillPathManageDialog) toggleGroup(sourceID string, matched bool) {
 			visible = append(visible, skill)
 		}
 	}
-	d.sectionFailuresClear(sourceID)
-	d.applyErr.Set("")
 	d.updateSection(sourceID, func(s *managedSourceSection) {
 		s.Checked = toggleGroupChecked(s.Checked, visible)
 	})
@@ -456,8 +428,6 @@ func (d *skillPathManageDialog) apply() {
 		return
 	}
 	input := buildSkillPathChangeInput(pathName, d.dirtySections())
-	d.applyErr.Set("")
-	d.sectionFailures.Set(map[string]distributionFailure{})
 	d.applying.Set(true)
 	api := d.api
 	scopedAction(d.cx, func() (*domain.SkillPathChangePreview, error) {
@@ -465,7 +435,7 @@ func (d *skillPathManageDialog) apply() {
 	}, func(preview *domain.SkillPathChangePreview, err error) {
 		if err != nil {
 			d.applying.Set(false)
-			d.applyErr.Set(shared.ExtractErrorMessage(err, "同步预演失败。"))
+			d.vm.notifier.Error("skill-manage-apply-error", shared.ExtractErrorMessage(err, "同步预演失败。"))
 			return
 		}
 		conflicts := []conflictEntry{}
@@ -527,29 +497,33 @@ func (d *skillPathManageDialog) confirmConflicts() {
 
 func (d *skillPathManageDialog) executeApply(input domain.SkillPathChangeInput, overwriteSourceIDs []string) {
 	d.applying.Set(true)
-	d.applyErr.Set("")
-	d.sectionFailures.Set(map[string]distributionFailure{})
 	api := d.api
 	scopedAction(d.cx, func() ([]domain.SkillDistributionReceipt, error) {
 		return api.ApplySkillPathChanges(input, overwriteSourceIDs)
 	}, func(receipts []domain.SkillDistributionReceipt, err error) {
 		if err != nil {
 			d.applying.Set(false)
-			d.applyErr.Set(shared.ExtractErrorMessage(err, "应用更改失败。"))
+			d.vm.notifier.Error("skill-manage-apply-error", shared.ExtractErrorMessage(err, "应用更改失败。"))
 			return
 		}
 		applied := map[string]bool{}
-		failures := map[string]distributionFailure{}
+		failureLines := make([]string, 0)
 		for _, receipt := range receipts {
 			if receipt.Status == domain.SkillDistributionApplied {
 				applied[receipt.SourceID] = true
 				continue
 			}
 			if failure := distributionFailureOf(receipt, "已跳过", "应用失败"); failure != nil {
-				failures[receipt.SourceID] = *failure
+				label := receipt.SourceID
+				if section := d.findSection(receipt.SourceID); section != nil {
+					label = skillPathDisplayTitle(section.Source)
+				}
+				failureLines = append(failureLines, label+"："+failure.Label+"："+failure.Text)
 			}
 		}
-		d.sectionFailures.Set(failures)
+		if len(failureLines) > 0 {
+			d.vm.notifier.Error("skill-manage-apply-error", strings.Join(failureLines, "\n"))
+		}
 		for sourceID := range applied {
 			d.updateSection(sourceID, func(s *managedSourceSection) {
 				s.InitialChecked = cloneStringSet(s.Checked)
@@ -570,7 +544,6 @@ func (d *skillPathManageDialog) askRemoveLink(link domain.SkillLinkAssociation) 
 	d.removalName.Set(link.SkillName)
 	d.removalPath.Set("")
 	d.removalReconfirmed.Set(false)
-	d.removalErr.Set("")
 	d.removalOpen.Set(true)
 }
 
@@ -579,7 +552,6 @@ func (d *skillPathManageDialog) askRemoveExternal(skill domain.ExternalSkillView
 	d.removalName.Set(skill.Name)
 	d.removalPath.Set(skill.Path)
 	d.removalReconfirmed.Set(false)
-	d.removalErr.Set("")
 	d.removalOpen.Set(true)
 }
 
@@ -589,7 +561,6 @@ func (d *skillPathManageDialog) closeRemoval() {
 	}
 	d.removalOpen.Set(false)
 	d.removalReconfirmed.Set(false)
-	d.removalErr.Set("")
 }
 
 func (d *skillPathManageDialog) confirmRemoval() {
@@ -604,7 +575,6 @@ func (d *skillPathManageDialog) confirmRemoval() {
 		return
 	}
 	d.removing.Set(true)
-	d.removalErr.Set("")
 	api := d.api
 	kindSnap := kind
 	scopedAction(d.cx, func() (*domain.SkillSyncItem, error) {
@@ -612,13 +582,11 @@ func (d *skillPathManageDialog) confirmRemoval() {
 	}, func(_ *domain.SkillSyncItem, err error) {
 		if err != nil {
 			d.removing.Set(false)
-			d.removalErr.Set(shared.ExtractErrorMessage(err, "移除失败。"))
+			d.vm.notifier.Error("skill-manage-remove-error", shared.ExtractErrorMessage(err, "移除失败。"))
 			return
 		}
-		d.sectionFailures.Set(map[string]distributionFailure{})
 		d.removalOpen.Set(false)
 		d.removalReconfirmed.Set(false)
-		d.removalErr.Set("")
 		d.loadContent(func() {
 			d.vm.reload(d.vm.cx, true, func() {
 				if !d.cx.Disposed() {
@@ -729,11 +697,8 @@ func (d *skillPathManageDialog) node() core.Node {
 			}),
 		},
 		Footer: confirmFooter(func() bool { return d.applying.Get() }, true, func() string {
-			if d.applying.Get() {
-				return "应用中..."
-			}
 			return "覆盖并应用"
-		}, d.closeConflict, d.confirmConflicts),
+		}, "应用中...", d.closeConflict, d.confirmConflicts),
 	})
 	removalDialog := shared.Dialog(shared.DialogProps{
 		Open: func() bool { return d.removalOpen.Get() },
@@ -758,16 +723,10 @@ func (d *skillPathManageDialog) node() core.Node {
 			return desc
 		},
 		Busy: func() bool { return d.removing.Get() },
-		Body: []core.Node{
-			shared.FieldErrorFunc(func() string { return d.removalErr.Get() }, "skill-manage-remove-dialog-error"),
-		},
 		Footer: confirmFooter(func() bool { return d.removing.Get() }, true, func() string {
-			if d.removing.Get() {
-				return "移除中..."
-			}
 			_, _, _, confirm := d.removalPrompt()
 			return confirm
-		}, d.closeRemoval, d.confirmRemoval),
+		}, "移除中...", d.closeRemoval, d.confirmRemoval),
 	})
 	return core.Group{dialog, conflictDialog, removalDialog}
 }
@@ -776,10 +735,6 @@ func (d *skillPathManageDialog) footerNodes() []core.Node {
 	busy := d.busy
 	return []core.Node{
 		core.Dynamic(func(cx *core.Scope) core.Node {
-			c := ui.ColorsOf(cx)
-			if err := d.applyErr.Get(); err != "" {
-				return core.Text{TestID: "skill-manage-apply-error", Role: core.RoleStatus, Content: err, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)}
-			}
 			dirty := len(d.dirtySections())
 			if dirty > 0 {
 				return shared.Muted(itoa(dirty) + " 个来源有未应用改动")
@@ -788,15 +743,11 @@ func (d *skillPathManageDialog) footerNodes() []core.Node {
 		}),
 		shared.Spacer(),
 		ui.Button{
-			TextFunc: func() string {
-				if d.applying.Get() {
-					return "应用中..."
-				}
-				return "应用更改"
-			},
+			Text: "应用更改", BusyLabel: "应用中...",
 			Variant: ui.ButtonPrimary, TestID: "skill-manage-apply",
 			Busy:     func() bool { return d.applying.Get() },
 			Disabled: func() bool { return !d.canApply() },
+			Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "应用中...")},
 			OnPress:  d.apply,
 		},
 		ui.Button{Text: "关闭", Variant: ui.ButtonSecondary, TestID: "skill-manage-footer-close", Disabled: busy, OnPress: d.close},
@@ -833,7 +784,6 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 	search := d.search.Get()
 	sectionsOrder := d.sourceOrder()
 	links := content.Links
-	failures := d.sectionFailures.Get()
 	readOnly := content.DirLinkTarget != nil
 	unmatchedOpen := d.unmatchedOpen.Get()
 	busy := d.busy()
@@ -857,13 +807,8 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		} else if linkCount > 0 {
 			statusTooltip = linkLabel + "；展开后可管理该来源在这个路径里的技能。"
 		}
-		failure, hasFailure := failures[section.SourceID]
 		statusAreaChildren := []core.Node{}
 		switch {
-		case hasFailure:
-			statusAreaChildren = append(statusAreaChildren, core.View{TestID: "skill-manage-section-failure", Label: failure.Label + "：" + failure.Text, Children: []core.Node{
-				shared.Badge(failure.Label, shared.ToneDanger),
-			}})
 		case section.Error != "":
 			statusAreaChildren = append(statusAreaChildren, shared.Tooltip{Text: statusTooltip, Trigger: shared.Badge(linkLabel, shared.ToneDanger)})
 		case needsApply:
@@ -921,11 +866,6 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			Children:  headerMainChildren,
 		}
 		bodyChildren := []core.Node{}
-		if hasFailure {
-			bodyChildren = append(bodyChildren, core.View{TestID: "skill-manage-section-failure-text", Children: []core.Node{
-				core.Text{Content: failure.Text, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)},
-			}})
-		}
 		if section.Error != "" {
 			errorChildren := []core.Node{core.Text{
 				Content: section.Error, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,

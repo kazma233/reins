@@ -7,9 +7,11 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 
 	"reins/internal/agents"
 	domain "reins/internal/providers"
+	"reins/internal/ui/shared"
 )
 
 func TestMain(m *testing.M) {
@@ -21,8 +23,13 @@ var desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Lo
 func startProvidersApp(t *testing.T, api API, env core.Environment) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return NewViewWithAPI(cx, api)
+		notifier := shared.NewNotifier(cx)
+		return withTestNotifier(notifier, NewViewWithAPI(cx, api, notifier))
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(env))
+}
+
+func withTestNotifier(notifier *shared.Notifier, content core.Node) core.Node {
+	return core.View{Style: ui.FillRest, Children: []core.Node{content, notifier.Node()}}
 }
 
 func defaultTestEnv() core.Environment {

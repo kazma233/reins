@@ -14,6 +14,7 @@ func newAnySignal[T any](cx *core.Scope, initial T) *core.Signal[T] {
 type workspaceVM struct {
 	cx       *core.Scope
 	api      API
+	notifier *shared.Notifier
 	resetKey *core.Signal[int]
 	state    *core.Signal[*domain.WorkspaceState]
 	loading  *core.Signal[bool]
@@ -28,10 +29,11 @@ type workspaceVM struct {
 	stateGuard shared.Guard
 }
 
-func newWorkspaceVM(cx *core.Scope, api API) *workspaceVM {
+func newWorkspaceVM(cx *core.Scope, api API, notifier *shared.Notifier) *workspaceVM {
 	vm := &workspaceVM{
 		cx:       cx,
 		api:      api,
+		notifier: notifier,
 		resetKey: core.NewSignal(cx, 0),
 		state:    newAnySignal[*domain.WorkspaceState](cx, &domain.WorkspaceState{}),
 		loading:  core.NewSignal(cx, false),

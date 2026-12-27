@@ -53,6 +53,7 @@ func TestSESS05RefreshTakeoverAndSourceFallback(t *testing.T) {
 		app.Press("id:sessions-back")
 		app.WaitFor("id:session-card-codex:alpha", 2*time.Second)
 
+		idleRefreshWidth := app.Find("id:sessions-refresh").WindowFrame().Size.Width
 		app.Press("id:sessions-refresh")
 		app.WaitFor("id:sessions-refresh", 2*time.Second)
 		if app.Enabled("id:sessions-refresh") {
@@ -61,7 +62,12 @@ func TestSESS05RefreshTakeoverAndSourceFallback(t *testing.T) {
 		if !containsText(app, "刷新") {
 			t.Fatalf("refresh button text changed: %v", app.Texts())
 		}
-		waitForText(t, app, "正在加载会话...")
+		app.WaitUntil(2*time.Second, func() bool {
+			return app.Find("id:sessions-refresh").Props.Busy && containsText(app, "刷新中")
+		})
+		if got := app.Find("id:sessions-refresh").WindowFrame().Size.Width; got != idleRefreshWidth {
+			t.Fatalf("busy refresh width = %v, want %v kept", got, idleRefreshWidth)
+		}
 		app.WaitUntil(2*time.Second, func() bool {
 			return api.countMethod("GetSessionOverview") >= 2
 		})
@@ -73,7 +79,7 @@ func TestSESS05RefreshTakeoverAndSourceFallback(t *testing.T) {
 		waitForText(t, app, "Refreshed Alpha")
 		app.WaitForGone("id:session-card-codex:beta", 2*time.Second)
 		app.WaitUntil(2*time.Second, func() bool {
-			return app.Enabled("id:sessions-refresh") && !app.Exists("id:sessions-list-loading")
+			return app.Enabled("id:sessions-refresh") && !app.Find("id:sessions-refresh").Props.Busy
 		})
 		if initialCalls != 1 || api.countMethod("ListSessions") != 1 {
 			t.Fatalf("refresh should commit without extra list call: initial=%d list=%d", initialCalls, api.countMethod("ListSessions"))
@@ -138,7 +144,9 @@ func TestSESS05RefreshTakeoverAndSourceFallback(t *testing.T) {
 			t.Fatalf("updated source option missing: %v", app.Texts())
 		}
 		// The new source replace has its own loading state; wait for it to finish.
-		app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:sessions-list-loading") })
+		app.WaitUntil(2*time.Second, func() bool {
+			return app.Enabled("id:sessions-refresh") && !app.Find("id:sessions-refresh").Props.Busy
+		})
 	})
 
 	t.Run("refresh failure shows list error and keeps rows", func(t *testing.T) {
@@ -172,7 +180,9 @@ func TestSESS05RefreshTakeoverAndSourceFallback(t *testing.T) {
 		app, st := startSessionsApp(t, api)
 		app.WaitFor("id:session-card-codex:alpha", 2*time.Second)
 		app.Press("id:sessions-refresh")
-		waitForText(t, app, "正在加载会话...")
+		app.WaitUntil(2*time.Second, func() bool {
+			return app.Find("id:sessions-refresh").Props.Busy && containsText(app, "刷新中")
+		})
 		// A sort reload takes over the list while the refresh is in flight.
 		app.Press("id:sessions-sort")
 		app.WaitUntil(2*time.Second, func() bool {
@@ -279,7 +289,9 @@ func TestSESS06SessionCardMeta(t *testing.T) {
 		t.Fatal("merged view should show source on card")
 	}
 	chooseSource(t, app, 1)
-	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:sessions-list-loading") })
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Enabled("id:sessions-refresh") && !app.Find("id:sessions-refresh").Props.Busy
+	})
 	if app.Exists("id:session-card-codex:full >> text:Codex") {
 		t.Fatal("single-source card should not repeat source name")
 	}

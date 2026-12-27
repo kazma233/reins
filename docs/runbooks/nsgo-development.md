@@ -74,7 +74,7 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 **文案与无障碍**
 
 - 不做 i18n：无 `locales/` 目录与生成函数；应用文案集中在该功能域 `copy.go`/常量区（中文），业务域中文错误文案原样显示；NSGo 内置组件文案随 NSGo 自带语言包。
-- 表单错误、加载/空/禁用/部分成功状态按 `docs/features/shared-ui.md` 与旧 `inline-feedback` 约束实现；关键图标按钮/弹窗/输入有可访问名称；键盘可完成关键流程（Tab 顺序、Esc、Enter/Return、列表方向键/激活、图表 Left/Right/Home/End）。
+- 表单错误、加载/空/禁用/部分成功状态按 `docs/features/shared-ui.md`（页面状态优先、应用内通知兜底，见 2026-12-27 决策）与旧 `inline-feedback` 中仍保留的字段/加载错误口径实现；关键图标按钮/弹窗/输入有可访问名称；键盘可完成关键流程（Tab 顺序、Esc、Enter/Return、列表方向键/激活、图表 Left/Right/Home/End）。
 
 ## 4. 测试写法（NSGo）
 

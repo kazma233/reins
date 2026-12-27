@@ -2,6 +2,7 @@ package providers
 
 import (
 	domain "reins/internal/providers"
+	"reins/internal/ui/shared"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -65,13 +66,13 @@ func (s *serviceAPI) RemoveExternalEntry(app string, entryKey string) (domain.Pr
 }
 
 // View 在进入模型配置模式时创建一次；页面状态与子弹窗随该 scope 生命周期。
-func View(cx *core.Scope, svc *domain.ProvidersService) core.Node {
-	return NewViewWithAPI(cx, &serviceAPI{svc: svc})
+func View(cx *core.Scope, svc *domain.ProvidersService, notifier *shared.Notifier) core.Node {
+	return NewViewWithAPI(cx, &serviceAPI{svc: svc}, notifier)
 }
 
 // NewViewWithAPI 构造带注入 API 的页面，供 nsgotest/控制器测试使用。
-func NewViewWithAPI(cx *core.Scope, api API) core.Node {
-	ws := newWorkspace(cx, api)
+func NewViewWithAPI(cx *core.Scope, api API, notifier *shared.Notifier) core.Node {
+	ws := newWorkspace(cx, api, notifier)
 	// 初始加载等首帧提交后再发起，让「读取中…」先挂载。
 	cx.Post(func() {
 		ws.reloadProvidersState()

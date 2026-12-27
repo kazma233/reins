@@ -2,19 +2,13 @@ package workspace
 
 import (
 	"sort"
+	"strings"
 
 	domain "reins/internal/workspace"
 )
 
 type mcpCellStateIndex map[string]map[string]domain.McpPathStateInspection
 type mcpCheckedCells map[string]map[string]bool
-
-type mcpCellOutcome struct {
-	Label  string
-	Detail string
-}
-
-type mcpCellOutcomeMap map[string]mcpCellOutcome
 
 func buildMcpCellStates(inspection *domain.WorkspaceInspection) mcpCellStateIndex {
 	index := mcpCellStateIndex{}
@@ -167,27 +161,23 @@ func countCheckedCells(checked mcpCheckedCells) int {
 	return count
 }
 
-func mcpCellKey(serverName, pathID string) string {
-	return serverName + "\x00" + pathID
-}
-
-func buildMcpFailureOutcomes(failed []domain.McpSyncItem, failedCreates []domain.McpSyncPreviewItem) mcpCellOutcomeMap {
-	outcomes := mcpCellOutcomeMap{}
+func mcpSyncFailureText(failed []domain.McpSyncItem, failedCreates []domain.McpSyncPreviewItem) string {
+	lines := make([]string, 0, len(failedCreates)+len(failed))
 	for _, item := range failedCreates {
 		detail := item.Detail
 		if detail == "" {
 			detail = "条目构造失败，未执行。"
 		}
-		outcomes[mcpCellKey(item.ServerName, item.PathID)] = mcpCellOutcome{Label: "无法写入", Detail: detail}
+		lines = append(lines, item.ServerName+" → "+item.PathID+"："+detail)
 	}
 	for _, item := range failed {
 		detail := item.Detail
 		if detail == "" {
 			detail = "同步失败。"
 		}
-		outcomes[mcpCellKey(item.ServerName, item.PathID)] = mcpCellOutcome{Label: "同步失败", Detail: detail}
+		lines = append(lines, item.ServerName+" → "+item.PathID+"："+detail)
 	}
-	return outcomes
+	return strings.Join(lines, "\n")
 }
 
 type mcpMatrix struct {

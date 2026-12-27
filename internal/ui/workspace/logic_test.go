@@ -372,21 +372,12 @@ func TestMcpMatrixRules(t *testing.T) {
 		{ServerName: "pi-remote", PathID: "claude", Action: domain.McpSyncActionCreate, Detail: "无法序列化 HTTP 头"},
 		{ServerName: "alpha", PathID: "claude", Action: domain.McpSyncActionCreate},
 	}
-	out := buildMcpFailureOutcomes(failed, failedCreates)
-	if out[mcpCellKey("pi-remote", "claude")].Label != "无法写入" || out[mcpCellKey("pi-remote", "claude")].Detail != "无法序列化 HTTP 头" {
-		t.Fatalf("failed create outcome = %+v", out)
+	failureText := mcpSyncFailureText(failed, failedCreates)
+	if !containsAll(failureText, "pi-remote → claude：无法序列化 HTTP 头", "alpha → claude：磁盘已满", "alpha → zcode：同步失败。") {
+		t.Fatalf("failure text = %q", failureText)
 	}
-	if out[mcpCellKey("alpha", "claude")].Label != "同步失败" || out[mcpCellKey("alpha", "claude")].Detail != "磁盘已满" {
-		t.Fatalf("failed should override failedCreates: %+v", out)
-	}
-	if out[mcpCellKey("alpha", "zcode")].Detail != "同步失败。" {
-		t.Fatal("empty detail fallback mismatch")
-	}
-	if len(buildMcpFailureOutcomes(nil, nil)) != 0 {
-		t.Fatal("empty outcomes should be empty")
-	}
-	if mcpCellKey("a", "b") != "a\x00b" {
-		t.Fatal("cell key separator mismatch")
+	if mcpSyncFailureText(nil, nil) != "" {
+		t.Fatal("empty failure report should be empty")
 	}
 	// Row/column toggles only cover selectable cells.
 	rowCells := []domain.McpSyncCell{{ServerName: "alpha", PathID: "claude"}, {ServerName: "alpha", PathID: "pi"}}
@@ -405,22 +396,12 @@ func TestMcpMatrixRules(t *testing.T) {
 }
 
 func TestAssociationHelpers(t *testing.T) {
-	item := domain.SkillSyncItem{SkillName: "a"}
 	unit := func(status domain.SkillDistributionStatus, removed, applied []domain.SkillSyncItem) domain.SkillDistributionReceipt {
 		return domain.SkillDistributionReceipt{PathID: "codex", SourceID: "src", Status: status, Removed: removed, Applied: applied}
 	}
 	receipt := distributionReceipt(unit(domain.SkillDistributionApplied, nil, nil))
 	if receipt.Text != "移除 0 个旧链接，写入/刷新 0 个链接。" || receipt.Failed {
 		t.Fatalf("receipt = %+v", receipt)
-	}
-	if applied := appliedDistributionOf(unit(domain.SkillDistributionApplied, []domain.SkillSyncItem{item, item}, []domain.SkillSyncItem{item})); applied == nil || applied.Summary != "移除 2 个旧链接 · 写入/刷新 1 个链接" {
-		t.Fatalf("applied = %+v", applied)
-	}
-	if applied := appliedDistributionOf(unit(domain.SkillDistributionApplied, nil, nil)); applied == nil || applied.Summary != "没有链接变化" {
-		t.Fatalf("empty applied = %+v", applied)
-	}
-	if appliedDistributionOf(unit(domain.SkillDistributionSkipped, nil, nil)) != nil {
-		t.Fatal("skipped is not success")
 	}
 	conflict := domain.SourceSyncConflict{SkillName: "gamma", Detail: "当前是同名目录"}
 	failure := distributionFailureOf(domain.SkillDistributionReceipt{

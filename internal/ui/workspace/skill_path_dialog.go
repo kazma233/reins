@@ -32,7 +32,6 @@ type skillPathDialog struct {
 
 	deleteOpen   *core.Signal[bool]
 	deleteTarget *core.Signal[string]
-	deleteErr    *core.Signal[string]
 }
 
 func newSkillPathDialog(cx *core.Scope, vm *workspaceVM) *skillPathDialog {
@@ -53,7 +52,6 @@ func newSkillPathDialog(cx *core.Scope, vm *workspaceVM) *skillPathDialog {
 		composer:       newProjectComposer(cx, vm.api, "skill"),
 		deleteOpen:     core.NewSignal(cx, false),
 		deleteTarget:   core.NewSignal(cx, ""),
-		deleteErr:      core.NewSignal(cx, ""),
 	}
 }
 
@@ -253,7 +251,6 @@ func (d *skillPathDialog) openDelete(name string) {
 	if strings.TrimSpace(name) == "" {
 		return
 	}
-	d.deleteErr.Set("")
 	d.deleteTarget.Set(name)
 	d.deleteOpen.Set(true)
 }
@@ -263,7 +260,6 @@ func (d *skillPathDialog) closeDelete() {
 		return
 	}
 	d.deleteOpen.Set(false)
-	d.deleteErr.Set("")
 	d.deleteTarget.Set("")
 }
 
@@ -288,7 +284,6 @@ func (d *skillPathDialog) confirmDelete() {
 	if target == "" {
 		return
 	}
-	d.deleteErr.Set("")
 	api := d.api
 	runAction(d.vm, d.cx, actionOptions[bool]{
 		pageLock:      true,
@@ -298,10 +293,9 @@ func (d *skillPathDialog) confirmDelete() {
 			_, err := api.DeleteSkillPath(target)
 			return true, err
 		},
-		onError: func(message string) { d.deleteErr.Set(message) },
+		onError: func(message string) { d.vm.notifier.Error("skill-path-delete-error", message) },
 		onSuccess: func(bool) {
 			d.deleteOpen.Set(false)
-			d.deleteErr.Set("")
 			d.deleteTarget.Set("")
 		},
 	})
@@ -397,15 +391,9 @@ func (d *skillPathDialog) node() core.Node {
 		TitleFunc:   func() string { return "删除技能路径: " + d.deleteTarget.Get() },
 		Description: "删除只移除这条技能路径，不会移除任何 skills：已写入的目录链接与目录里的内容都原样保留。想清掉某条链接，先在「管理技能」里单独移除。",
 		Busy:        func() bool { return d.vm.running.Get() },
-		Body: []core.Node{
-			shared.FieldErrorFunc(func() string { return d.deleteErr.Get() }, "skill-path-delete-dialog-error"),
-		},
 		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
-			if d.vm.running.Get() {
-				return "删除中..."
-			}
 			return "确认删除"
-		}, d.closeDelete, d.confirmDelete),
+		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})
 	return core.Group{formDialog, deleteDialog}
 }

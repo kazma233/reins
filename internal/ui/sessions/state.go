@@ -81,10 +81,6 @@ type State struct {
 	detailGuard   shared.Guard
 	subagentGuard shared.Guard
 
-	sourceElapsed *shared.LoadElapsed
-	listElapsed   *shared.LoadElapsed
-	detailElapsed *shared.LoadElapsed
-
 	queryDebounce  *shared.Debouncer
 	filterDebounce *shared.Debouncer
 
@@ -163,9 +159,6 @@ func (st *State) init() {
 
 	st.listResetToken = core.NewSignal(cx, 0)
 
-	st.sourceElapsed = shared.NewLoadElapsed(cx)
-	st.listElapsed = shared.NewLoadElapsed(cx)
-	st.detailElapsed = shared.NewLoadElapsed(cx)
 	st.queryDebounce = shared.NewDebouncer(cx, sessionQueryDebounce)
 	st.filterDebounce = shared.NewDebouncer(cx, timelineFilterDebounce)
 
@@ -324,12 +317,10 @@ func (st *State) detectSources(reloadListAfter bool) {
 	}
 	st.loadingSources.Set(true)
 	st.sourceError.Set("")
-	st.sourceElapsed.SetActive(true)
 	shared.RunWorkerValue(st.cx,
 		func() ([]session.SourceStatus, error) { return st.api.DetectSources() },
 		func(sources []session.SourceStatus, err error) {
 			st.loadingSources.Set(false)
-			st.sourceElapsed.SetActive(false)
 			if err != nil {
 				st.sourceError.Set(shared.ExtractErrorMessage(err, "加载来源失败。"))
 			} else {
@@ -350,7 +341,6 @@ func (st *State) detectSources(reloadListAfter bool) {
 
 func (st *State) syncListSignals() {
 	st.loadingSessions.Set(st.list.Loading())
-	st.listElapsed.SetActive(st.list.Loading())
 	st.loadingMore.Set(st.list.LoadingMore())
 	st.hasMore.Set(st.list.HasMore())
 }
@@ -467,7 +457,6 @@ func (st *State) switchSource(next string) {
 	st.detailGuard.Invalidate()
 	st.loadingDetail.Set(false)
 	st.detailError.Set("")
-	st.detailElapsed.SetActive(false)
 	if st.overview.GetUntracked() != nil {
 		st.overview.Set(nil)
 	}
@@ -617,7 +606,6 @@ func (st *State) loadDetail() {
 	st.detailGuard.Invalidate()
 	st.loadingDetail.Set(false)
 	st.detailError.Set("")
-	st.detailElapsed.SetActive(false)
 
 	summary := resolveSelectedSummary(st.sessions.GetUntracked(), st.overview.GetUntracked(), st.selectedKey.GetUntracked())
 	selectedKey := st.selectedKey.GetUntracked()
@@ -633,7 +621,6 @@ func (st *State) loadDetail() {
 	// 占位 overview 渲染时立刻清过滤/弹窗/时间线状态，但真正时间线取数等正式 overview 到达后再发。
 	st.applyOverview(&placeholder, false)
 	st.loadingDetail.Set(true)
-	st.detailElapsed.SetActive(true)
 	seq := st.detailGuard.Next()
 	sourceApp := string(summary.SourceApp)
 	sessionID := summary.SourceSessionID
@@ -646,7 +633,6 @@ func (st *State) loadDetail() {
 				return
 			}
 			st.loadingDetail.Set(false)
-			st.detailElapsed.SetActive(false)
 			if err != nil {
 				st.detailError.Set(shared.ExtractErrorMessage(err, "加载会话详情失败。"))
 				return

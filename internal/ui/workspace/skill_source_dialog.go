@@ -17,7 +17,6 @@ type skillSourceDeleteState struct {
 	label      *core.Signal[string]
 	duplicate  *core.Signal[bool]
 	resolvable *core.Signal[bool]
-	err        *core.Signal[string]
 }
 
 func newSkillSourceDeleteState(cx *core.Scope) *skillSourceDeleteState {
@@ -27,7 +26,6 @@ func newSkillSourceDeleteState(cx *core.Scope) *skillSourceDeleteState {
 		label:      core.NewSignal(cx, ""),
 		duplicate:  core.NewSignal(cx, false),
 		resolvable: core.NewSignal(cx, true),
-		err:        core.NewSignal(cx, ""),
 	}
 }
 
@@ -184,7 +182,7 @@ func (d *skillSourceEditDialog) submit() {
 		},
 		onError: func(message string) {
 			d.loading.Set(false)
-			d.preview.err.Set(message)
+			d.vm.notifier.Error("source-edit-error", message)
 		},
 		onSuccess: func(bool) {
 			d.loading.Set(false)
@@ -227,7 +225,6 @@ func (d *skillSourceEditDialog) hasDuplicateRegistration(sourceID string) bool {
 }
 
 func (d *skillSourceDeleteState) openDelete(id, label string, duplicate, resolvable bool) {
-	d.err.Set("")
 	d.targetID.Set(id)
 	d.label.Set(label)
 	d.duplicate.Set(duplicate)
@@ -237,7 +234,6 @@ func (d *skillSourceDeleteState) openDelete(id, label string, duplicate, resolva
 
 func (d *skillSourceDeleteState) close() {
 	d.open.Set(false)
-	d.err.Set("")
 	d.targetID.Set("")
 	d.label.Set("")
 	d.duplicate.Set(false)
@@ -264,7 +260,6 @@ func (d *skillSourceEditDialog) confirmDelete() {
 	if id == "" {
 		return
 	}
-	d.deleteState.err.Set("")
 	api := d.api
 	runAction(d.vm, d.cx, actionOptions[bool]{
 		pageLock: true, reload: true, errorFallback: "删除来源 " + label + " 失败。",
@@ -272,7 +267,7 @@ func (d *skillSourceEditDialog) confirmDelete() {
 			_, err := api.DeleteSkillSource(id)
 			return true, err
 		},
-		onError: func(message string) { d.deleteState.err.Set(message) },
+		onError: func(message string) { d.vm.notifier.Error("source-delete-error", message) },
 		onSuccess: func(bool) {
 			d.deleteState.close()
 		},
@@ -293,13 +288,11 @@ func (d *skillSourceEditDialog) node() core.Node {
 	discoveryFields := []core.Node{
 		shared.ToolbarRow(
 			ui.Button{
-				TextFunc: func() string {
-					if d.preview.loading.Get() {
-						return "刷新中..."
-					}
-					return "刷新预览"
-				},
-				Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "source-edit-refresh-preview",
+				Text:      "刷新预览",
+				Busy:      func() bool { return d.preview.loading.Get() },
+				BusyLabel: "刷新中...",
+				Variant:   ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "source-edit-refresh-preview",
+				Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeSmall, "刷新中...")},
 				Disabled: func() bool { return d.busy() || d.preview.loading.Get() },
 				OnPress:  d.refreshPreview,
 			},
@@ -310,10 +303,12 @@ func (d *skillSourceEditDialog) node() core.Node {
 				return shared.Muted(discoverySummary(d.preview.discovery.Get()))
 			}),
 		),
-		core.Show{When: func() bool { return d.preview.loading.Get() }, Then: func(*core.Scope) core.Node {
-			return loadingNote("source-edit-preview-loading", "正在读取来源...")
-		}},
-		skillDiscoveryPreviewView(d.preview, func() string { return "先刷新预览。" }),
+		skillDiscoveryPreviewView(d.preview, func() string {
+			if d.preview.loading.Get() {
+				return "正在读取来源..."
+			}
+			return "先刷新预览。"
+		}),
 	}
 	sourceFields := []core.Node{
 		shared.Field(shared.FieldProps{
@@ -388,14 +383,11 @@ func (d *skillSourceEditDialog) node() core.Node {
 			ui.Button{Text: "删除来源", Variant: ui.ButtonDanger, TestID: "source-edit-delete", Disabled: d.formBusy, OnPress: d.deleteFromEdit},
 			shared.Spacer(),
 			ui.Button{
-				TextFunc: func() string {
-					if d.loading.Get() {
-						return "保存中..."
-					}
-					return "保存并同步"
-				},
+				Text: "保存并同步", BusyLabel: "保存中...",
 				Variant: ui.ButtonPrimary, TestID: "source-edit-submit",
-				Disabled: d.formBusy, Busy: func() bool { return d.loading.Get() }, OnPress: d.submit,
+				Disabled: d.formBusy, Busy: func() bool { return d.loading.Get() },
+				Style:   core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "保存中...")},
+				OnPress: d.submit,
 			},
 		},
 	})
@@ -413,15 +405,9 @@ func (d *skillSourceEditDialog) node() core.Node {
 		TitleFunc:       func() string { return "删除来源: " + d.deleteState.label.Get() },
 		DescriptionFunc: d.deleteDescription,
 		Busy:            func() bool { return d.vm.running.Get() },
-		Body: []core.Node{
-			shared.FieldErrorFunc(func() string { return d.deleteState.err.Get() }, "source-delete-dialog-error"),
-		},
 		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
-			if d.vm.running.Get() {
-				return "删除中..."
-			}
 			return "确认删除"
-		}, d.closeDelete, d.confirmDelete),
+		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})
 	return core.Group{form, deleteDialog}
 }

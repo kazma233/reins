@@ -1,6 +1,8 @@
 package shared
 
 import (
+	"math"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -43,7 +45,28 @@ func BadgeTestID(text string, tone Tone, testID string) core.Node {
 	return ui.Badge{Text: text, Variant: badgeVariant(tone), TestID: testID}
 }
 
-// ResultBadge 是绑定到对象结果的内联状态标识（成功/失败），不是全局提示。
+// BusyButtonMinWidth 估算 Busy 态（spinner + gap + label）所需宽度；
+// 作为 Style.MinWidth 传给带 BusyLabel 的按钮，避免忙碌标签更宽时按钮跳宽。
+func BusyButtonMinWidth(size ui.Size, busyLabel string) core.Length {
+	font, inset, glyph := 13.0, 14.0, 14.0
+	switch size {
+	case ui.SizeSmall:
+		font, inset, glyph = 12, 10, 12
+	case ui.SizeLarge:
+		font, inset, glyph = 14, 18, 16
+	}
+	width := 2*inset + glyph + 6
+	for _, r := range busyLabel {
+		if r <= 0x7f {
+			width += 0.62 * font
+		} else {
+			width += font
+		}
+	}
+	return core.Pt(core.Points(math.Ceil(width)) + 1)
+}
+
+// ResultBadge 保留为共享组件供兼容/测试，生产界面不再使用（操作结果走应用内通知）。
 func ResultBadge(text string, tone Tone, testID string) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
@@ -127,6 +150,7 @@ func LoadErrorBox(message func() string, retrying func() bool, retryLabel string
 						Disabled:  retryingFn,
 						Busy:      retryingFn,
 						BusyLabel: "重试中…",
+						Style:     core.Style{MinWidth: BusyButtonMinWidth(ui.SizeSmall, "重试中…")},
 						OnPress:   onRetry,
 						TestID:    testID + "-retry",
 					})

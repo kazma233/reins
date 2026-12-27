@@ -18,18 +18,14 @@ type mcpSyncDialog struct {
 	open    *core.Signal[bool]
 	loading *core.Signal[bool]
 
-	checked      *core.Signal[mcpCheckedCells]
-	resultText   *core.Signal[string]
-	resultFailed *core.Signal[bool]
-	cellOutcomes *core.Signal[mcpCellOutcomeMap]
+	checked *core.Signal[mcpCheckedCells]
 
 	confirmOpen          *core.Signal[bool]
-	confirmErr           *core.Signal[string]
 	confirmItems         *core.Signal[[]domain.McpSyncPreviewItem]
 	confirmFailedCreates *core.Signal[[]domain.McpSyncPreviewItem]
 	confirmPending       *core.Signal[[]domain.McpSyncCell]
-	confirmWarnings      *core.Signal[[]string]
 	previewWarnings      []string
+	resultWarnings       []string
 }
 
 func newMcpSyncDialog(cx *core.Scope, vm *workspaceVM) *mcpSyncDialog {
@@ -40,15 +36,10 @@ func newMcpSyncDialog(cx *core.Scope, vm *workspaceVM) *mcpSyncDialog {
 		open:                 core.NewSignal(cx, false),
 		loading:              core.NewSignal(cx, false),
 		checked:              newAnySignal[mcpCheckedCells](cx, mcpCheckedCells{}),
-		resultText:           core.NewSignal(cx, ""),
-		resultFailed:         core.NewSignal(cx, false),
-		cellOutcomes:         newAnySignal[mcpCellOutcomeMap](cx, mcpCellOutcomeMap{}),
 		confirmOpen:          core.NewSignal(cx, false),
-		confirmErr:           core.NewSignal(cx, ""),
 		confirmItems:         newAnySignal[[]domain.McpSyncPreviewItem](cx, nil),
 		confirmFailedCreates: newAnySignal[[]domain.McpSyncPreviewItem](cx, nil),
 		confirmPending:       newAnySignal[[]domain.McpSyncCell](cx, nil),
-		confirmWarnings:      newAnySignal[[]string](cx, nil),
 	}
 }
 
@@ -81,10 +72,8 @@ func (d *mcpSyncDialog) openDialog() {
 	}
 	mat := d.matrix()
 	d.loading.Set(false)
-	d.resultText.Set("")
-	d.resultFailed.Set(false)
-	d.cellOutcomes.Set(mcpCellOutcomeMap{})
 	d.previewWarnings = nil
+	d.resultWarnings = nil
 	d.closeConfirm()
 	d.checked.Set(defaultCheckedCells(mat.Servers, mat.Paths, mat.States))
 	d.open.Set(true)
@@ -94,9 +83,38 @@ func (d *mcpSyncDialog) close() {
 	if d.dialogBusy() {
 		return
 	}
+	if len(d.resultWarnings) == 0 {
+		d.vm.notifier.Dismiss("mcp-sync-warning")
+	}
 	d.loading.Set(false)
+	d.previewWarnings = nil
+	d.resultWarnings = nil
 	d.closeConfirm()
 	d.open.Set(false)
+}
+
+func (d *mcpSyncDialog) showWarningNotice() {
+	merged := mergeMcpWarnings(d.previewWarnings, d.resultWarnings)
+	if len(merged) == 0 {
+		d.vm.notifier.Dismiss("mcp-sync-warning")
+		return
+	}
+	d.vm.notifier.Warning("mcp-sync-warning", strings.Join(merged, "\n"))
+}
+
+func mergeMcpWarnings(groups ...[]string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0)
+	for _, group := range groups {
+		for _, line := range group {
+			if line == "" || seen[line] {
+				continue
+			}
+			seen[line] = true
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 func (d *mcpSyncDialog) closeConfirm() {
@@ -104,11 +122,9 @@ func (d *mcpSyncDialog) closeConfirm() {
 		return
 	}
 	d.confirmOpen.Set(false)
-	d.confirmErr.Set("")
 	d.confirmItems.Set(nil)
 	d.confirmFailedCreates.Set(nil)
 	d.confirmPending.Set(nil)
-	d.confirmWarnings.Set(nil)
 }
 
 func (d *mcpSyncDialog) toggleCell(serverName, pathID string) {
@@ -146,19 +162,16 @@ func (d *mcpSyncDialog) startSync() {
 	}
 	cells := d.collectedExecutableCells()
 	d.loading.Set(true)
-	d.resultText.Set("")
-	d.resultFailed.Set(false)
-	d.cellOutcomes.Set(mcpCellOutcomeMap{})
 	d.previewWarnings = nil
+	d.resultWarnings = nil
 	api := d.api
 	scopedAction(d.cx, func() (*domain.McpSyncPreview, error) {
 		return api.PreviewMcpSync(domain.McpSyncInput{Cells: cells})
 	}, func(preview *domain.McpSyncPreview, err error) {
 		if err != nil {
 			d.loading.Set(false)
-			d.resultText.Set(shared.ExtractErrorMessage(err, "预演同步失败。"))
-			d.resultFailed.Set(true)
-			d.cellOutcomes.Set(mcpCellOutcomeMap{})
+			d.showWarningNotice()
+			d.vm.notifier.Error("mcp-sync-error", shared.ExtractErrorMessage(err, "预演同步失败。"))
 			return
 		}
 		items := []domain.McpSyncPreviewItem{}
@@ -176,85 +189,53 @@ func (d *mcpSyncDialog) startSync() {
 			}
 		}
 		d.previewWarnings = append([]string(nil), warnings...)
-		if len(warnings) > 0 {
-			d.resultText.Set(strings.Join(warnings, "\n"))
-			d.resultFailed.Set(true)
-		}
+		d.showWarningNotice()
 		excluded := make([]domain.McpSyncCell, 0, len(failedCreates))
 		for _, item := range failedCreates {
 			excluded = append(excluded, domain.McpSyncCell{ServerName: item.ServerName, PathID: item.PathID})
 		}
 		executable := excludeCells(cells, excluded)
 		if len(items) == 0 {
-			d.execute(executable, failedCreates, false)
+			d.execute(executable, failedCreates)
 			return
 		}
 		d.loading.Set(false)
-		d.confirmErr.Set("")
 		d.confirmItems.Set(items)
 		d.confirmFailedCreates.Set(failedCreates)
 		d.confirmPending.Set(executable)
-		d.confirmWarnings.Set(warnings)
 		d.confirmOpen.Set(true)
 	})
 }
 
-func (d *mcpSyncDialog) execute(pending []domain.McpSyncCell, failedCreates []domain.McpSyncPreviewItem, fromConfirm bool) {
+func (d *mcpSyncDialog) execute(pending []domain.McpSyncCell, failedCreates []domain.McpSyncPreviewItem) {
 	d.loading.Set(true)
-	if fromConfirm {
-		d.confirmErr.Set("")
-	}
 	api := d.api
 	scopedAction(d.cx, func() (*domain.McpSyncResult, error) {
 		return api.SyncMcpsToPaths(domain.McpSyncInput{Cells: pending})
 	}, func(result *domain.McpSyncResult, err error) {
 		if err != nil {
 			d.loading.Set(false)
-			if fromConfirm {
-				d.confirmErr.Set(shared.ExtractErrorMessage(err, "同步失败。"))
-			} else {
-				d.resultText.Set(shared.ExtractErrorMessage(err, "同步失败。"))
-				d.resultFailed.Set(true)
-				d.cellOutcomes.Set(mcpCellOutcomeMap{})
-			}
+			d.vm.notifier.Error("mcp-sync-error", shared.ExtractErrorMessage(err, "同步失败。"))
 			return
 		}
 		warnings := []string{}
 		if result != nil {
 			warnings = append(warnings, result.Warnings...)
 		}
-		merged := append([]string(nil), d.previewWarnings...)
-		for _, warning := range warnings {
-			found := false
-			for _, existing := range merged {
-				if existing == warning {
-					found = true
-					break
-				}
-			}
-			if !found {
-				merged = append(merged, warning)
-			}
-		}
-		if len(merged) > 0 {
-			d.resultText.Set(strings.Join(merged, "\n"))
-			d.resultFailed.Set(true)
-		} else {
-			d.resultText.Set("")
-			d.resultFailed.Set(false)
-		}
+		d.resultWarnings = append([]string(nil), warnings...)
+		d.showWarningNotice()
 		var failed []domain.McpSyncItem
 		if result != nil {
 			failed = result.Failed
 		}
-		d.cellOutcomes.Set(buildMcpFailureOutcomes(failed, failedCreates))
+		if failureText := mcpSyncFailureText(failed, failedCreates); failureText != "" {
+			d.vm.notifier.Error("mcp-sync-error", failureText)
+		}
 		// 同步完成后确认弹窗收起，同步弹窗本身保持打开，勾选不重置。
 		d.confirmOpen.Set(false)
-		d.confirmErr.Set("")
 		d.confirmItems.Set(nil)
 		d.confirmFailedCreates.Set(nil)
 		d.confirmPending.Set(nil)
-		d.confirmWarnings.Set(nil)
 		d.vm.reload(d.vm.cx, true, func() {
 			d.loading.Set(false)
 		})
@@ -270,7 +251,7 @@ func (d *mcpSyncDialog) confirmSync() {
 		pending = []domain.McpSyncCell{}
 	}
 	failedCreates := d.confirmFailedCreates.GetUntracked()
-	d.execute(pending, failedCreates, true)
+	d.execute(pending, failedCreates)
 }
 
 func (d *mcpSyncDialog) node() core.Node {
@@ -284,17 +265,13 @@ func (d *mcpSyncDialog) node() core.Node {
 		if len(mat.Paths) == 0 {
 			return shared.Muted("还没有登记 MCP 路径。先「新增 MCP 路径」再回来同步。")
 		}
-		outcomes := d.cellOutcomes.Get()
 		hint := "勾选就是期望状态：每条路径收敛到该列勾选——勾选写入/刷新，取消勾选已装条目会在同步时移除。默认已装全勾（纯刷新）；读取失败的路径整列禁用。"
 		const pathColWidth core.Points = 120
 		const rowHeaderWidth core.Points = 150
-		cellStyle := func(state string, hasOutcome bool) func() core.Style {
+		cellStyle := func(state string) func() core.Style {
 			return func() core.Style {
 				style := core.Style{Width: core.Pt(pathColWidth), MinHeight: core.Pt(38), Padding: core.Symmetric(4, 6), BorderWidth: 1, BorderColor: c.Border(), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}
-				if hasOutcome {
-					style.BorderColor = c.Danger()
-					style.Background = ui.TintsOf(cx).Danger()
-				} else if state == "present" {
+				if state == "present" {
 					style.Background = ui.TintsOf(cx).Up()
 				} else if state == "error" {
 					style.Background = ui.TintsOf(cx).Danger()
@@ -308,7 +285,6 @@ func (d *mcpSyncDialog) node() core.Node {
 			if stateEntry != nil {
 				state = string(stateEntry.State)
 			}
-			outcome, hasOutcome := outcomes[mcpCellKey(server.Name, path.Name)]
 			selectable := mat.selectable(server.Name, path.Name)
 			children := []core.Node{}
 			if selectable {
@@ -335,16 +311,7 @@ func (d *mcpSyncDialog) node() core.Node {
 					Children: []core.Node{paddedStack(0, 0, 6, core.Text{Content: "—", Style: ui.TypeBody, StyleFunc: ui.Colored(c.Faint)})},
 				}})
 			}
-			if hasOutcome {
-				children = append(children, shared.Tooltip{Text: outcome.Detail, Trigger: core.View{
-					TestID: "mcp-sync-cell-outcome-" + server.Name + "-" + path.Name,
-					Role:   core.RoleStatus, Label: outcome.Label + "：" + outcome.Detail,
-					Style: fillStackStyle(0), Children: []core.Node{
-						core.Text{Content: outcome.Label, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)},
-					},
-				}})
-			}
-			return core.View{TestID: "mcp-sync-cell-" + server.Name + "-" + path.Name, StyleFunc: cellStyle(state, hasOutcome), Children: children}
+			return core.View{TestID: "mcp-sync-cell-" + server.Name + "-" + path.Name, StyleFunc: cellStyle(state), Children: children}
 		}
 		cornerCheck := ui.Checkbox{
 			Checked:       func() bool { return mat.isGroupChecked(mat.allSelectableCells(), d.checked.Get()) },
@@ -487,27 +454,12 @@ func (d *mcpSyncDialog) node() core.Node {
 		)
 	})
 	footer := []core.Node{
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			text := d.resultText.Get()
-			if text == "" {
-				return core.Group(nil)
-			}
-			c := ui.ColorsOf(cx)
-			if d.resultFailed.Get() {
-				return core.Text{TestID: "mcp-sync-result", Role: core.RoleStatus, Content: text, Style: truncatingCaptionStyle, StyleFunc: ui.Colored(c.Danger)}
-			}
-			return core.Text{TestID: "mcp-sync-result", Role: core.RoleStatus, Content: text, Style: truncatingCaptionStyle, StyleFunc: ui.Colored(c.Muted)}
-		}),
 		shared.Spacer(),
 		ui.Button{
-			TextFunc: func() string {
-				if d.loading.Get() {
-					return "同步中..."
-				}
-				return "开始同步"
-			},
+			Text: "开始同步", BusyLabel: "同步中...",
 			Variant: ui.ButtonPrimary, TestID: "mcp-sync-start",
-			Busy: func() bool { return d.loading.Get() },
+			Busy:  func() bool { return d.loading.Get() },
+			Style: core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "同步中...")},
 			Disabled: func() bool {
 				if d.busy() {
 					return true
@@ -553,7 +505,6 @@ func (d *mcpSyncDialog) node() core.Node {
 				c := ui.ColorsOf(cx)
 				items := d.confirmItems.Get()
 				failedCreates := d.confirmFailedCreates.Get()
-				warnings := d.confirmWarnings.Get()
 				creates := make([]domain.McpSyncPreviewItem, 0)
 				removes := make([]domain.McpSyncPreviewItem, 0)
 				for _, item := range items {
@@ -622,25 +573,12 @@ func (d *mcpSyncDialog) node() core.Node {
 						))
 					}
 				}
-				if len(warnings) > 0 {
-					nodes = append(nodes, core.Text{Content: "预演提示", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)})
-					for _, warning := range warnings {
-						text := warning
-						nodes = append(nodes, core.Func(func(cx *core.Scope) core.Node {
-							return core.Text{Content: text, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
-						}))
-					}
-				}
 				return shared.Stack(nodes...)
 			}),
-			shared.FieldErrorFunc(func() string { return d.confirmErr.Get() }, "mcp-sync-confirm-dialog-error"),
 		},
 		Footer: confirmFooter(d.confirmBusy, false, func() string {
-			if d.loading.Get() {
-				return "同步中..."
-			}
 			return "确认同步"
-		}, d.closeConfirm, d.confirmSync),
+		}, "同步中...", d.closeConfirm, d.confirmSync),
 	})
 	return core.Group{formDialog, confirmDialog}
 }

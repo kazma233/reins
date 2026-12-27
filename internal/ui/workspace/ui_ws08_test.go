@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"reins/internal/ui/shared"
 	domain "reins/internal/workspace"
 )
 
@@ -35,12 +36,13 @@ func TestWS08WorkspaceLeaveDiscardsInFlight(t *testing.T) {
 	}
 	var mode *core.Signal[string]
 	root := func(cx *core.Scope) core.Node {
+		notifier := shared.NewNotifier(cx)
 		return core.Func(func(cx *core.Scope) core.Node {
 			mode = core.NewSignal(cx, "skills")
-			return core.Dynamic(func(cx *core.Scope) core.Node {
+			return workspaceTestRoot(notifier, core.Dynamic(func(cx *core.Scope) core.Node {
 				switch mode.Get() {
 				case "mcp":
-					return NewMcpViewWithAPI(cx, api)
+					return NewMcpViewWithAPI(cx, api, notifier)
 				case "other":
 					return core.View{
 						TestID: "other-page",
@@ -50,9 +52,9 @@ func TestWS08WorkspaceLeaveDiscardsInFlight(t *testing.T) {
 						},
 					}
 				default:
-					return NewSkillsViewWithAPI(cx, api)
+					return NewSkillsViewWithAPI(cx, api, notifier)
 				}
-			})
+			}))
 		})
 	}
 	app := nsgotest.Start(t, root, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))

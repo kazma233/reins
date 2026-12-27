@@ -104,10 +104,7 @@ func (w *workspace) buildEditDialog(cx *core.Scope) core.Node {
 	}, Then: func(cx *core.Scope) core.Node {
 		return w.buildEditModelsSection(cx)
 	}}
-	confirmLabel := func() string {
-		if loading() {
-			return "保存中…"
-		}
+	restingLabel := func() string {
 		if w.editCreating.Get() && w.editStep.Get() == 1 {
 			return "下一步"
 		}
@@ -127,7 +124,8 @@ func (w *workspace) buildEditDialog(cx *core.Scope) core.Node {
 		)
 	}
 	footerChildren = append(footerChildren, ui.Button{
-		TextFunc: confirmLabel, Variant: ui.ButtonPrimary, Disabled: loading, Busy: loading, BusyLabelFunc: confirmLabel,
+		TextFunc: restingLabel, BusyLabel: "保存中…", Variant: ui.ButtonPrimary, Disabled: loading, Busy: loading,
+		Style:   core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "保存中…")},
 		OnPress: w.confirmEditProvider, TestID: "provider-edit-confirm",
 	})
 	return shared.Dialog(shared.DialogProps{

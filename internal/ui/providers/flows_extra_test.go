@@ -12,16 +12,18 @@ import (
 
 	"reins/internal/agents"
 	domain "reins/internal/providers"
+	"reins/internal/ui/shared"
 )
 
 func startCapturedProvidersApp(t *testing.T, api API) (*nsgotest.App, *workspace) {
 	t.Helper()
 	ready := make(chan *workspace, 1)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		ws := newWorkspace(cx, api)
+		notifier := shared.NewNotifier(cx)
+		ws := newWorkspace(cx, api, notifier)
 		ready <- ws
 		cx.Post(func() { ws.reloadProvidersState() })
-		return ws.render(cx)
+		return withTestNotifier(notifier, ws.render(cx))
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(defaultTestEnv()))
 	return app, <-ready
 }
@@ -93,10 +95,15 @@ func TestPROV02CardEditDeleteConfirmAndBackendError(t *testing.T) {
 	app.Press("id:provider-delete-open")
 	app.WaitFor("id:provider-delete-dialog", time.Second)
 	app.Press("id:dialog-confirm")
-	app.WaitFor("id:provider-delete-dialog-error", time.Second)
-	app.Find("id:provider-delete-dialog >> text:Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。")
+	app.WaitFor("id:provider-delete-error", time.Second)
+	if !app.Exists("id:provider-delete-error >> text:Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。") {
+		t.Fatal("delete failure notification missing backend message")
+	}
 	app.Find("id:provider-delete-dialog")
 	app.Find("id:provider-card-alpha")
+	if app.Exists("id:provider-delete-dialog >> id:provider-delete-error") {
+		t.Fatal("delete failure must not use a confirm-dialog error slot")
+	}
 
 	// 后端成功后：先整页重读再关闭确认；只调用 DeleteProvider 后 GetProvidersState。
 	mu.Lock()

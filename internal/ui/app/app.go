@@ -76,6 +76,7 @@ func Root(cx *core.Scope, deps *Deps) core.Node {
 		sessions:   sessions.NewState(cx, deps.Sessions),
 		usagePrefs: usage.NewPrefs(),
 	}
+	notifications := shared.NewNotifier(cx)
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: "app-root",
@@ -93,9 +94,10 @@ func Root(cx *core.Scope, deps *Deps) core.Node {
 				Style:  ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch, MinWidth: core.Pt(0)}),
 				Children: []core.Node{
 					rail(cx, st),
-					mainPane(cx, st),
+					mainPane(cx, st, notifications),
 				},
 			},
+			notifications.Node(),
 		},
 	}
 }
@@ -231,7 +233,7 @@ func (st *appState) setMode(next Mode) {
 	st.mode.Set(next)
 }
 
-func mainPane(cx *core.Scope, st *appState) core.Node {
+func mainPane(cx *core.Scope, st *appState, notifications *shared.Notifier) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID:    "main-pane",
@@ -241,9 +243,9 @@ func mainPane(cx *core.Scope, st *appState) core.Node {
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				switch st.mode.Get() {
 				case ModeMCP:
-					return workspace.McpView(cx, st.deps.Workspace)
+					return workspace.McpView(cx, st.deps.Workspace, notifications)
 				case ModeProviders:
-					return providersui.View(cx, st.deps.Providers)
+					return providersui.View(cx, st.deps.Providers, notifications)
 				case ModeSessions:
 					return sessions.View(cx, st.sessions)
 				case ModeUsage:
@@ -253,24 +255,22 @@ func mainPane(cx *core.Scope, st *appState) core.Node {
 					if clearCaches == nil && st.deps.Sessions != nil {
 						clearCaches = st.deps.Sessions.ClearSessionCaches
 					}
-					return aboutView(cx, clearCaches)
+					return aboutView(cx, clearCaches, notifications)
 				default:
-					return workspace.SkillsView(cx, st.deps.Workspace)
+					return workspace.SkillsView(cx, st.deps.Workspace, notifications)
 				}
 			}),
 		},
 	}
 }
 
-func aboutView(cx *core.Scope, clearCaches func() error) core.Node {
+func aboutView(cx *core.Scope, clearCaches func() error, notifier *shared.Notifier) core.Node {
 	version := core.App().Version
 	if version == "" {
 		version = "未知"
 	}
 	open := core.NewSignal(cx, false)
 	clearing := core.NewSignal(cx, false)
-	clearErr := core.NewSignal(cx, "")
-	cleared := core.NewSignal(cx, false)
 	names := ""
 	for i, spec := range agents.AgentSpecs {
 		if i > 0 {
@@ -320,16 +320,9 @@ func aboutView(cx *core.Scope, clearCaches func() error) core.Node {
 				Style:     ui.TypeBody,
 				StyleFunc: ui.Colored(colors.Muted),
 			},
-			core.Show{When: func() bool { return cleared.Get() }, Then: func(*core.Scope) core.Node {
-				return core.Text{
-					TestID: "about-clear-success", Role: core.RoleStatus, Label: clearSuccessMessage,
-					Content: "✓ " + clearSuccessMessage, Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Up),
-				}
-			}},
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
 				Children: []core.Node{ui.Button{Text: "强制清空缓存", Variant: ui.ButtonOutline, TestID: "about-clear-caches", OnPress: func() {
-					clearErr.Set("")
 					open.Set(true)
 				}}},
 			},
@@ -343,53 +336,49 @@ func aboutView(cx *core.Scope, clearCaches func() error) core.Node {
 		},
 		Children: []core.Node{cacheSection, infoSection},
 	}
+	children := []core.Node{
+		shared.PageHeader("关于 Reins", "版本与本地缓存维护"),
+		shared.PageBody(content),
+		shared.ConfirmDialog(shared.ConfirmProps{
+			Open: func() bool { return open.Get() },
+			OnOpenChange: func(v bool) {
+				open.Set(v)
+			},
+			Eyebrow:      "缓存清空",
+			Title:        "强制清空会话缓存？",
+			Description:  "会清空各来源的目录、摘要与用量缓存，原始会话文件不受影响；下次加载将全量重建，耗时随会话总量增长。",
+			ConfirmLabel: "确认清空",
+			Loading:      clearing.Get,
+			Danger:       true,
+			TestID:       "about-clear-cache-dialog",
+			OnConfirm: func() {
+				if clearing.GetUntracked() {
+					return
+				}
+				clearing.Set(true)
+				shared.RunWorker(cx, func() error {
+					if clearCaches == nil {
+						return nil
+					}
+					return clearCaches()
+				}, func(err error) {
+					clearing.Set(false)
+					if err != nil {
+						notifier.Error("about-clear-error", shared.ExtractErrorMessage(err, "清空缓存失败"))
+						return
+					}
+					open.Set(false)
+					notifier.Success("about-clear-notice", clearSuccessMessage)
+				})
+			},
+		}),
+	}
 	return core.View{
 		TestID: "about-page",
 		Style:  ui.FillRest.Merge(core.Style{Direction: core.Column}),
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Background(), Color: colors.Text()}
 		},
-		Children: []core.Node{
-			shared.PageHeader("关于 Reins", "版本与本地缓存维护"),
-			shared.PageBody(content),
-			shared.ConfirmDialog(shared.ConfirmProps{
-				Open: func() bool { return open.Get() },
-				OnOpenChange: func(v bool) {
-					if !v {
-						clearErr.Set("")
-					}
-					open.Set(v)
-				},
-				Eyebrow:      "缓存清空",
-				Title:        "强制清空会话缓存？",
-				Description:  "会清空各来源的目录、摘要与用量缓存，原始会话文件不受影响；下次加载将全量重建，耗时随会话总量增长。",
-				ConfirmLabel: "确认清空",
-				Loading:      clearing.Get,
-				Error:        func() string { return clearErr.Get() },
-				Danger:       true,
-				TestID:       "about-clear-cache-dialog",
-				OnConfirm: func() {
-					if clearing.GetUntracked() {
-						return
-					}
-					clearing.Set(true)
-					clearErr.Set("")
-					shared.RunWorker(cx, func() error {
-						if clearCaches == nil {
-							return nil
-						}
-						return clearCaches()
-					}, func(err error) {
-						clearing.Set(false)
-						if err != nil {
-							clearErr.Set(shared.ExtractErrorMessage(err, "清空缓存失败"))
-							return
-						}
-						open.Set(false)
-						cleared.Set(true)
-					})
-				},
-			}),
-		},
+		Children: children,
 	}
 }

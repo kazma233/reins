@@ -228,16 +228,6 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 	for _, model := range providerCopy.Models {
 		items = append(items, selectionItem{ID: model.ID, Name: model.Label})
 	}
-	warningsArea := core.Dynamic(func(cx *core.Scope) core.Node {
-		preview := w.applyPreview.Get()
-		if preview == nil {
-			return core.Group(nil)
-		}
-		return previewWarnings{
-			Previews: []domain.ProviderApplyPreview{*preview},
-			TestID:   "provider-apply-warnings",
-		}
-	})
 	previewArea := core.Dynamic(func(cx *core.Scope) core.Node {
 		if w.applyPreviewError.Get() != "" {
 			return shared.LoadErrorBox(
@@ -271,17 +261,13 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 	})
 	fixedNote := "本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。"
 	footer := []core.Node{
-		shared.FieldErrorFunc(func() string { return w.applyError.Get() }, "provider-apply-error"),
 		shared.Spacer(),
 		ui.Button{
-			TextFunc: func() string {
-				if w.runningAction.Get() {
-					return "应用中…"
-				}
-				return "应用"
-			},
+			Text: "应用", BusyLabel: "应用中…",
+			Busy:     func() bool { return w.runningAction.Get() },
 			Variant:  ui.ButtonPrimary,
 			Disabled: func() bool { return !w.applyConfirmable() },
+			Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "应用中…")},
 			OnPress:  w.confirmApply,
 			TestID:   "provider-apply-confirm",
 		},
@@ -310,7 +296,6 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 				TestID:    "provider-apply-model-list",
 			},
 			shared.Muted(fixedNote),
-			warningsArea,
 			previewArea,
 		},
 		Footer:      footer,
@@ -392,15 +377,6 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 	for _, model := range providerCopy.Models {
 		items = append(items, selectionItem{ID: model.ID, Name: model.Label})
 	}
-	warningsArea := core.Dynamic(func(cx *core.Scope) core.Node {
-		previews := w.syncPreviews.Get()
-		if len(previews) == 0 {
-			return core.Group(nil)
-		}
-		list := make([]domain.ProviderApplyPreview, len(previews))
-		copy(list, previews)
-		return previewWarnings{Previews: list, TestID: "provider-sync-warnings"}
-	})
 	previewArea := core.Dynamic(func(cx *core.Scope) core.Node {
 		if w.syncPreviewError.Get() != "" {
 			return shared.LoadErrorBox(
@@ -435,17 +411,13 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 		})
 	})
 	footer := []core.Node{
-		shared.FieldErrorFunc(func() string { return w.syncError.Get() }, "provider-sync-error"),
 		shared.Spacer(),
 		ui.Button{
-			TextFunc: func() string {
-				if w.runningAction.Get() {
-					return busyLabel
-				}
-				return confirmLabel
-			},
+			Text: confirmLabel, BusyLabel: busyLabel,
+			Busy:     func() bool { return w.runningAction.Get() },
 			Variant:  ui.ButtonPrimary,
 			Disabled: func() bool { return !w.syncConfirmable() },
+			Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, busyLabel)},
 			OnPress:  w.confirmSync,
 			TestID:   "provider-sync-confirm",
 		},
@@ -473,7 +445,6 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 				EmptyText: "该提供商还没有模型。",
 				TestID:    "provider-sync-model-list",
 			},
-			warningsArea,
 			previewArea,
 		},
 		Footer:      footer,
