@@ -382,28 +382,36 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 	if err != nil {
 		return nil, err
 	}
-	root, err := readTOML(path)
+	doc, err := readTOMLDocument(path)
+	if err != nil {
+		return nil, err
+	}
+	rootTable, err := decodeTOMLDocument(doc, path)
 	if err != nil {
 		return nil, err
 	}
 
 	// 替换语义：写入前记录旧的活动 Provider，换到另一个平台时把属于
 	// 旧 Reins 应用的思考等级一并清掉。
-	previousProvider, _ := nodeAsTOMLStr(tomlGet(root, "model_provider"))
+	previousProvider, _ := nodeAsTOMLStr(tomlGet(rootTable, "model_provider"))
 	replacingReins := strings.HasPrefix(previousProvider, ReinsPrefix)
 
 	registration := RegistrationKey(provider.ID)
 
 	// Codex 是单活动 Provider：应用新平台时移除旧的、仍可识别的
 	// reins- 条目；用户手工改过的漂移配置不自动删。
-	if providersTable, ok := tomlTable(tomlGet(root, "model_providers")); ok {
+	if providersAny, exists := rootTable["model_providers"]; exists {
+		providersTable, ok := tomlTable(providersAny)
+		if !ok {
+			return nil, fmt.Errorf("model_providers 段不是表：%s", path)
+		}
 		for _, key := range sortedStringKeys(providersTable) {
 			value, _ := tomlTable(providersTable[key])
 			_, hasBaseURL := nodeAsTOMLStr(tomlGet(value, "base_url"))
 			wire, _ := nodeAsTOMLStr(tomlGet(value, "wire_api"))
 			if strings.HasPrefix(key, ReinsPrefix) && key != registration &&
 				codexEntryRecognizable(hasBaseURL, wire) {
-				delete(providersTable, key)
+				doc.Delete([]string{"model_providers", key})
 			}
 		}
 	}
@@ -413,47 +421,45 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 		"wire_api":                  wireAPI(),
 		"experimental_bearer_token": apiKey,
 	}
-
-	// readTOML 的顶层恒为表（TOML 文档根），Rust 的 is_table 防御在 Go
-	// 形态下不可达，不再保留。
-	rootTable := root
-	providersAny, exists := rootTable["model_providers"]
-	if !exists {
-		providersTable := map[string]any{}
-		rootTable["model_providers"] = providersTable
-		providersAny = providersTable
+	if err := doc.SetTable([]string{"model_providers", registration}, providerTable); err != nil {
+		return nil, tomlEditFailed()
 	}
-	providersTable, ok := providersAny.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("model_providers 段不是表：%s", path)
-	}
-	providersTable[registration] = providerTable
 
-	rootTable["model_provider"] = registration
-	rootTable["model"] = plan.DefaultModelID
+	if err := doc.SetValue([]string{"model_provider"}, registration); err != nil {
+		return nil, tomlEditFailed()
+	}
+	if err := doc.SetValue([]string{"model"}, plan.DefaultModelID); err != nil {
+		return nil, tomlEditFailed()
+	}
 	// 目录文件先于 config.toml 生成：model_catalog_json 一旦指向缺失或
 	// 非法文件，Codex 配置加载整体失败，两个文件由 commands 层按序原子写。
 	catalogPath, err := codexCatalogPath(env)
 	if err != nil {
 		return nil, err
 	}
-	rootTable["model_catalog_json"] = catalogPath
+	if err := doc.SetValue([]string{"model_catalog_json"}, catalogPath); err != nil {
+		return nil, tomlEditFailed()
+	}
 	if contextWindow := defaultModelContextWindow(provider, plan.DefaultModelID); contextWindow != nil {
-		rootTable["model_context_window"] = *contextWindow
+		if err := doc.SetValue([]string{"model_context_window"}, *contextWindow); err != nil {
+			return nil, tomlEditFailed()
+		}
 	} else {
 		// 元数据被清空后不再写；只有本次是替换 Reins 自己的配置时才
 		// 清掉旧值，避免动用户自设的窗口。
 		if replacingReins {
-			delete(rootTable, "model_context_window")
+			doc.Delete([]string{"model_context_window"})
 		}
 	}
 	if defaultLevel := modelReasoningLevel(plan, plan.DefaultModelID, plan.DefaultReasoningLevel); defaultLevel != nil {
-		rootTable["model_reasoning_effort"] = identityReasoning.Spell(*defaultLevel)
+		if err := doc.SetValue([]string{"model_reasoning_effort"}, identityReasoning.Spell(*defaultLevel)); err != nil {
+			return nil, tomlEditFailed()
+		}
 	} else {
 		// 同一个平台重新应用时保留旧值：本次没选等级不代表要撤销
 		// 上次的选择；换到另一个平台才清掉。
 		if replacingReins && previousProvider != registration {
-			delete(rootTable, "model_reasoning_effort")
+			doc.Delete([]string{"model_reasoning_effort"})
 		}
 	}
 
@@ -461,13 +467,9 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 	if err != nil {
 		return nil, err
 	}
-	configContent, err := serializeTOML(rootTable)
-	if err != nil {
-		return nil, err
-	}
 	return []FileOutput{
 		{Path: catalogPath, Content: catalogContent},
-		{Path: path, Content: configContent},
+		{Path: path, Content: doc.String()},
 	}, nil
 }
 
@@ -487,11 +489,14 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 	if !fileExists(path) {
 		return nil, fmt.Errorf("Codex 配置文件不存在：%s", support.DisplayPath(path))
 	}
-	root, err := readTOML(path)
+	doc, err := readTOMLDocument(path)
 	if err != nil {
 		return nil, err
 	}
-	rootTable := root
+	rootTable, err := decodeTOMLDocument(doc, path)
+	if err != nil {
+		return nil, err
+	}
 	registration := RegistrationKey(providerID)
 
 	recognizable := false
@@ -505,7 +510,7 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 				return nil, modifiedEntryError(registration)
 			}
 			recognizable = true
-			delete(providersTable, registration)
+			doc.Delete([]string{"model_providers", registration})
 		}
 	}
 	if !recognizable {
@@ -520,12 +525,12 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 		return nil, err
 	}
 	if codexOwnsCatalog(rootTable, catalogPath) {
-		delete(rootTable, "model_catalog_json")
+		doc.Delete([]string{"model_catalog_json"})
 	}
 
 	if current, _ := nodeAsTOMLStr(tomlGet(rootTable, "model_provider")); current == registration {
-		delete(rootTable, "model_provider")
-		delete(rootTable, "model_reasoning_effort")
+		doc.Delete([]string{"model_provider"})
+		doc.Delete([]string{"model_reasoning_effort"})
 		// model 只有在仍指向该平台的模型目录时才随移除清掉。
 		if provider != nil {
 			model, _ := nodeAsTOMLStr(tomlGet(rootTable, "model"))
@@ -540,20 +545,16 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 			// 窗口值只有仍等于该模型元数据时才清，避免误删用户自设值。
 			if metadataWindow != nil {
 				if current, ok := tomlInt64(tomlGet(rootTable, "model_context_window")); ok && current == *metadataWindow {
-					delete(rootTable, "model_context_window")
+					doc.Delete([]string{"model_context_window"})
 				}
 			}
 			if modelMatches {
-				delete(rootTable, "model")
+				doc.Delete([]string{"model"})
 			}
 		}
 	}
 
-	content, err := serializeTOML(rootTable)
-	if err != nil {
-		return nil, err
-	}
-	return []FileOutput{{Path: path, Content: content}}, nil
+	return []FileOutput{{Path: path, Content: doc.String()}}, nil
 }
 
 func (a *CodexAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
@@ -564,17 +565,20 @@ func (a *CodexAdapter) RemoveExternal(env *support.Environment, entryKey string)
 	if !fileExists(path) {
 		return nil, fmt.Errorf("Codex 配置文件不存在：%s", support.DisplayPath(path))
 	}
-	root, err := readTOML(path)
+	doc, err := readTOMLDocument(path)
 	if err != nil {
 		return nil, err
 	}
-	rootTable := root
+	rootTable, err := decodeTOMLDocument(doc, path)
+	if err != nil {
+		return nil, err
+	}
 
 	// 与 reins- 条目移除一致：活动 Provider 指向被删条目时随删除清空，
 	// 不再要求先切换。model 是裸模型名，不属于特定条目，保持不动。
 	if current, _ := nodeAsTOMLStr(tomlGet(rootTable, "model_provider")); current == entryKey {
-		delete(rootTable, "model_provider")
-		delete(rootTable, "model_reasoning_effort")
+		doc.Delete([]string{"model_provider"})
+		doc.Delete([]string{"model_reasoning_effort"})
 	}
 
 	providersTable, ok := tomlTable(tomlGet(rootTable, "model_providers"))
@@ -584,17 +588,13 @@ func (a *CodexAdapter) RemoveExternal(env *support.Environment, entryKey string)
 	if _, exists := providersTable[entryKey]; !exists {
 		return nil, entryNotFoundError("Codex", entryKey)
 	}
-	delete(providersTable, entryKey)
+	doc.Delete([]string{"model_providers", entryKey})
 
-	content, err := serializeTOML(rootTable)
-	if err != nil {
-		return nil, err
-	}
-	return []FileOutput{{Path: path, Content: content}}, nil
+	return []FileOutput{{Path: path, Content: doc.String()}}, nil
 }
 
 // ---------------------------------------------------------------------------
-// toml.Value 的小工具：BurntSushi 解码到 map[string]any 后的形状访问
+// toml.Value 的小工具：go-toml/v2 解码到 map[string]any 后的形状访问
 // ---------------------------------------------------------------------------
 
 func tomlGet(table map[string]any, key string) any {

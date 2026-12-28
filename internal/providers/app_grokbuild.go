@@ -44,32 +44,52 @@ func modelEntryKey(registration string, modelID string) string {
 	return registration + "--" + modelID
 }
 
-// clearModelsDefault：models.default 与 default_reasoning_effort 是一对:
-// 默认指向被删条目时随删除清掉,单独留思考等级没有意义。Provider 树与
-// 独立模型两条删除路径共用。
-func clearModelsDefault(rootTable map[string]any) {
-	if modelsTable, ok := tomlTable(tomlGet(rootTable, "models")); ok {
-		delete(modelsTable, "default")
-		delete(modelsTable, "default_reasoning_effort")
+// grokTOMLConfig：Grok config.toml 的编辑句柄：root 是读取时的语义快照，
+// 只用于条件判断；所有落盘编辑走 doc。两者绑定在一起避免 helper 传参时
+// 错用可变文档做判断或误改快照。
+type grokTOMLConfig struct {
+	doc  *support.TOMLDocument
+	root map[string]any
+}
+
+func readGrokTOMLConfig(path string) (*grokTOMLConfig, error) {
+	doc, err := readTOMLDocument(path)
+	if err != nil {
+		return nil, err
 	}
+	root, err := decodeTOMLDocument(doc, path)
+	if err != nil {
+		return nil, err
+	}
+	return &grokTOMLConfig{doc: doc, root: root}, nil
+}
+
+// clearModelsDefault：models.default 与 default_reasoning_effort 是一对：
+// 默认指向被删条目时随删除清掉，单独留思考等级没有意义。Provider 树与
+// 独立模型两条删除路径共用。
+func (c *grokTOMLConfig) clearModelsDefault() {
+	c.doc.Delete([]string{"models", "default"})
+	c.doc.Delete([]string{"models", "default_reasoning_effort"})
 }
 
 // removeProviderTree：remove 与 remove_external 的共享删除路径：清掉指向
-// 该键的默认值、删除 model_providers 条目与 `{key}--` 前缀的模型条目。
+// 该键的默认值、删除 model_providers 条目与 `{key}--` 前缀下指向该键的
+// 模型条目。条件判断读 root 快照，落盘编辑走 doc；共享 [model] 表头及其
+// 注释保留。
 // requireRecognizable 区分两条路径的防护：reins- 条目内容被手工改过时
 // 不自动删，外部条目内容任意、直接删。返回是否删除了内容，无条目的
 // 报错文案由调用方决定。
-func removeProviderTree(rootTable map[string]any, key string, requireRecognizable bool) (bool, error) {
+func (c *grokTOMLConfig) removeProviderTree(key string, requireRecognizable bool) (bool, error) {
 	// 默认模型仍指向该条目时随移除清掉；思考等级修饰默认值，一并清。
-	if modelsTable, ok := tomlTable(tomlGet(rootTable, "models")); ok {
+	if modelsTable, ok := tomlTable(tomlGet(c.root, "models")); ok {
 		if defaultModel, ok := nodeAsTOMLStr(tomlGet(modelsTable, "default")); ok &&
 			strings.HasPrefix(defaultModel, key+"--") {
-			clearModelsDefault(rootTable)
+			c.clearModelsDefault()
 		}
 	}
 
 	removed := false
-	if providersTable, ok := tomlTable(tomlGet(rootTable, "model_providers")); ok {
+	if providersTable, ok := tomlTable(tomlGet(c.root, "model_providers")); ok {
 		if entry, exists := providersTable[key]; exists {
 			if requireRecognizable {
 				entryTable, _ := tomlTable(entry)
@@ -79,21 +99,18 @@ func removeProviderTree(rootTable map[string]any, key string, requireRecognizabl
 					return false, modifiedEntryError(key)
 				}
 			}
-			delete(providersTable, key)
+			c.doc.Delete([]string{"model_providers", key})
 			removed = true
 		}
 	}
 
-	if modelTable, ok := tomlTable(tomlGet(rootTable, "model")); ok {
+	if modelTable, ok := tomlTable(tomlGet(c.root, "model")); ok {
 		for _, modelKey := range sortedStringKeys(modelTable) {
 			value, _ := tomlTable(modelTable[modelKey])
 			if provider, _ := nodeAsTOMLStr(tomlGet(value, "model_provider")); provider == key {
-				delete(modelTable, modelKey)
+				c.doc.Delete([]string{"model", modelKey})
 				removed = true
 			}
-		}
-		if len(modelTable) == 0 {
-			delete(rootTable, "model")
 		}
 	}
 
@@ -128,25 +145,23 @@ func grokMenuDefaultLevel(modelValue map[string]any) (ReasoningLevel, bool) {
 
 // removeStandaloneModel：独立模型条目（[model.<键>] 自带 base_url，不挂
 // model_provider）的删除路径：删掉该模型键，并在它被 [models].default 引用
-// 时一并清默认值，避免留下指向缺失模型的引用。返回是否删除了内容。
-func removeStandaloneModel(rootTable map[string]any, key string) bool {
+// 时一并清默认值，避免留下指向缺失模型的引用。共享 [model] 表头及其注释
+// 保留。返回是否删除了内容。
+func (c *grokTOMLConfig) removeStandaloneModel(key string) bool {
 	removed := false
-	if modelTable, ok := tomlTable(tomlGet(rootTable, "model")); ok {
+	if modelTable, ok := tomlTable(tomlGet(c.root, "model")); ok {
 		if _, exists := modelTable[key]; exists {
-			delete(modelTable, key)
+			c.doc.Delete([]string{"model", key})
 			removed = true
-		}
-		if len(modelTable) == 0 {
-			delete(rootTable, "model")
 		}
 	}
 	if !removed {
 		return false
 	}
 
-	if modelsTable, ok := tomlTable(tomlGet(rootTable, "models")); ok {
+	if modelsTable, ok := tomlTable(tomlGet(c.root, "models")); ok {
 		if defaultModel, _ := nodeAsTOMLStr(tomlGet(modelsTable, "default")); defaultModel == key {
-			clearModelsDefault(rootTable)
+			c.clearModelsDefault()
 		}
 	}
 	return true
@@ -326,11 +341,12 @@ func (a *GrokbuildAdapter) Apply(env *support.Environment, provider *ResolvedPro
 	if err != nil {
 		return nil, err
 	}
-	root, err := readTOML(path)
+	config, err := readGrokTOMLConfig(path)
 	if err != nil {
 		return nil, err
 	}
-	rootTable := root
+	doc := config.doc
+	rootTable := config.root
 	registration := RegistrationKey(provider.ID)
 	existingDefault := ""
 	if modelsTable, ok := tomlTable(tomlGet(rootTable, "models")); ok {
@@ -340,37 +356,35 @@ func (a *GrokbuildAdapter) Apply(env *support.Environment, provider *ResolvedPro
 		!strings.HasPrefix(existingDefault, registration+"--")
 
 	// 1. model_providers 段
-	providersAny, exists := rootTable["model_providers"]
-	if !exists {
-		providersTable := map[string]any{}
-		rootTable["model_providers"] = providersTable
-		providersAny = providersTable
-	}
-	providersTable, ok := tomlTable(providersAny)
-	if !ok {
-		return nil, fmt.Errorf("model_providers 段不是表：%s", path)
+	if providersAny, exists := rootTable["model_providers"]; exists {
+		if _, ok := tomlTable(providersAny); !ok {
+			return nil, fmt.Errorf("model_providers 段不是表：%s", path)
+		}
 	}
 	// 实测：provider 表不接受 name 字段（unknown-field 警告）。
-	providersTable[registration] = map[string]any{
+	if err := doc.SetTable([]string{"model_providers", registration}, map[string]any{
 		"base_url":    grokBaseURL(provider.Protocol, provider.BaseURL),
 		"api_backend": grokProtocol.Spell(provider.Protocol),
+	}); err != nil {
+		return nil, tomlEditFailed()
 	}
 
-	// 2. 每个选中模型一个 model 表条目；重新应用时同步移除不在本次
-	// 选择里的旧 reins 模型条目（替换该平台的模型集合）。
-	modelAny, exists := rootTable["model"]
-	if !exists {
-		modelTable := map[string]any{}
-		rootTable["model"] = modelTable
-		modelAny = modelTable
+	// 2. 每个选中模型一个 model 表条目；重新应用时移除不在本次选择里的
+	// 旧 reins 模型条目，仍在选择里的条目按键级更新并保留注释。
+	if modelAny, exists := rootTable["model"]; exists {
+		if _, ok := tomlTable(modelAny); !ok {
+			return nil, fmt.Errorf("model 段不是表：%s", path)
+		}
 	}
-	modelTable, ok := tomlTable(modelAny)
-	if !ok {
-		return nil, fmt.Errorf("model 段不是表：%s", path)
+	desiredModelKeys := map[string]bool{}
+	for _, modelID := range plan.ModelIDs {
+		desiredModelKeys[modelEntryKey(registration, modelID)] = true
 	}
-	for _, key := range sortedStringKeys(modelTable) {
-		if strings.HasPrefix(key, registration+"--") {
-			delete(modelTable, key)
+	if modelTable, ok := tomlTable(tomlGet(rootTable, "model")); ok {
+		for _, key := range sortedStringKeys(modelTable) {
+			if strings.HasPrefix(key, registration+"--") && !desiredModelKeys[key] {
+				doc.Delete([]string{"model", key})
+			}
 		}
 	}
 	for _, modelID := range plan.ModelIDs {
@@ -420,41 +434,38 @@ func (a *GrokbuildAdapter) Apply(env *support.Environment, provider *ResolvedPro
 		} else {
 			entry["api_key"] = apiKey
 		}
-		modelTable[modelEntryKey(registration, modelID)] = entry
+		if err := doc.SetTable([]string{"model", modelEntryKey(registration, modelID)}, entry); err != nil {
+			return nil, tomlEditFailed()
+		}
 	}
 
 	// 3. 默认值：default 与 default_reasoning_effort 都在 [models]
 	// 表内（顶层 default_reasoning_effort 会被 grok 判为未知键）。
-	modelsAny, exists := rootTable["models"]
-	if !exists {
-		modelsSection := map[string]any{}
-		rootTable["models"] = modelsSection
-		modelsAny = modelsSection
-	}
-	modelsSection, ok := tomlTable(modelsAny)
-	if !ok {
-		return nil, fmt.Errorf("models 段不是表：%s", path)
+	if modelsAny, exists := rootTable["models"]; exists {
+		if _, ok := tomlTable(modelsAny); !ok {
+			return nil, fmt.Errorf("models 段不是表：%s", path)
+		}
 	}
 	if !preserveDefault {
-		modelsSection["default"] = modelEntryKey(registration, plan.DefaultModelID)
+		if err := doc.SetValue([]string{"models", "default"}, modelEntryKey(registration, plan.DefaultModelID)); err != nil {
+			return nil, tomlEditFailed()
+		}
 		if defaultLevel := modelReasoningLevel(plan, plan.DefaultModelID, plan.DefaultReasoningLevel); defaultLevel != nil {
-			modelsSection["default_reasoning_effort"] = grokDefaultEffort(
-				findModel(provider, plan.DefaultModelID), *defaultLevel)
+			if err := doc.SetValue([]string{"models", "default_reasoning_effort"},
+				grokDefaultEffort(findModel(provider, plan.DefaultModelID), *defaultLevel)); err != nil {
+				return nil, tomlEditFailed()
+			}
 		} else if plan.ModelReasoningLevels != nil {
 			// 非推理默认模型没有可写档位：跳过写入并保留配置里已有的默认档，
 			// 避免应用模型目录时顺带清掉用户原来的选择。
 			if defaultModel := findModel(provider, plan.DefaultModelID); defaultModel == nil ||
 				defaultModel.Reasoning == nil || *defaultModel.Reasoning {
-				delete(modelsSection, "default_reasoning_effort")
+				doc.Delete([]string{"models", "default_reasoning_effort"})
 			}
 		}
 	}
 
-	content, err := serializeTOML(rootTable)
-	if err != nil {
-		return nil, err
-	}
-	return []FileOutput{{Path: path, Content: content}}, nil
+	return []FileOutput{{Path: path, Content: doc.String()}}, nil
 }
 
 // grokReasoningEfforts：把模型声明的等级写成 Grok 的 reasoning_efforts 数组。
@@ -578,24 +589,19 @@ func (a *GrokbuildAdapter) Remove(env *support.Environment, providerID string, p
 	if !fileExists(path) {
 		return nil, fmt.Errorf("Grok 配置文件不存在：%s", support.DisplayPath(path))
 	}
-	root, err := readTOML(path)
+	config, err := readGrokTOMLConfig(path)
 	if err != nil {
 		return nil, err
 	}
-	rootTable := root
 	registration := RegistrationKey(providerID)
-	removed, err := removeProviderTree(rootTable, registration, true)
+	removed, err := config.removeProviderTree(registration, true)
 	if err != nil {
 		return nil, err
 	}
 	if !removed {
 		return nil, unrecognizedEntryError("Grok", registration)
 	}
-	content, err := serializeTOML(rootTable)
-	if err != nil {
-		return nil, err
-	}
-	return []FileOutput{{Path: path, Content: content}}, nil
+	return []FileOutput{{Path: path, Content: config.doc.String()}}, nil
 }
 
 func (a *GrokbuildAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
@@ -606,30 +612,25 @@ func (a *GrokbuildAdapter) RemoveExternal(env *support.Environment, entryKey str
 	if !fileExists(path) {
 		return nil, fmt.Errorf("Grok 配置文件不存在：%s", support.DisplayPath(path))
 	}
-	root, err := readTOML(path)
+	config, err := readGrokTOMLConfig(path)
 	if err != nil {
 		return nil, err
 	}
-	rootTable := root
 	// 外部条目键来自两处：model_providers 的 Provider 条目，或 model 表的
 	// 独立模型键；前者按 Provider 树删除，后者只删模型键。
-	providersTable, _ := tomlTable(tomlGet(rootTable, "model_providers"))
+	providersTable, _ := tomlTable(tomlGet(config.root, "model_providers"))
 	_, isProviderEntry := providersTable[entryKey]
 	var removed bool
 	if isProviderEntry {
-		removed, err = removeProviderTree(rootTable, entryKey, false)
+		removed, err = config.removeProviderTree(entryKey, false)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		removed = removeStandaloneModel(rootTable, entryKey)
+		removed = config.removeStandaloneModel(entryKey)
 	}
 	if !removed {
 		return nil, entryNotFoundError("Grok", entryKey)
 	}
-	content, err := serializeTOML(rootTable)
-	if err != nil {
-		return nil, err
-	}
-	return []FileOutput{{Path: path, Content: content}}, nil
+	return []FileOutput{{Path: path, Content: config.doc.String()}}, nil
 }

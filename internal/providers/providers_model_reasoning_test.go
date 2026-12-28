@@ -263,7 +263,7 @@ func TestGrokPerModelDefaultLevelDowngradedToMenu(t *testing.T) {
 		t.Fatalf("apply warnings = %+v", result.Warnings)
 	}
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
-	if !strings.Contains(content, `default_reasoning_effort = "high"`) {
+	if !strings.Contains(content, `default_reasoning_effort = 'high'`) {
 		t.Fatalf("降档后的等级应写入默认档：\n%s", content)
 	}
 	entry := entryForProvider(t, home.state(t), agentsGrokbuild, "p1")

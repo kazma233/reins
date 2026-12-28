@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/BurntSushi/toml"
 	"gopkg.in/yaml.v3"
 
 	"reins/internal/support"
@@ -201,7 +200,7 @@ func previewFileEntry(dialect mcpFileDialect, configPath string, server *Resolve
 		if err != nil {
 			return "", "", err
 		}
-		content, err := marshalTOML(entry)
+		content, err := support.EncodeTOML(entry)
 		if err != nil {
 			return "", "", fmt.Errorf("MCP 预览序列化失败：%v", err)
 		}
@@ -254,7 +253,7 @@ func applyFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath st
 	}
 	switch format {
 	case mcpFormatTOML:
-		root, err := readTOMLConfig(configPath)
+		doc, err := readTOMLDocumentConfig(configPath)
 		if err != nil {
 			return err
 		}
@@ -263,16 +262,22 @@ func applyFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath st
 		if err != nil {
 			return err
 		}
-		serverMap, err := ensureTOMLTablePath(root, path.MCPConfigPrefix)
+		prefixKeys, err := splitConfigPath(path.MCPConfigPrefix)
 		if err != nil {
+			return err
+		}
+		if err := ensureTOMLTableIsTable(doc, prefixKeys, path.MCPConfigPrefix); err != nil {
 			return err
 		}
 		entry, err := shaper.desiredTomlEntry(server)
 		if err != nil {
 			return err
 		}
-		serverMap[server.Name] = entry
-		return writeTOMLConfig(configPath, root)
+		targetPath := support.AppendTOMLPath(prefixKeys, server.Name)
+		if err := doc.SetTable(targetPath, entry); err != nil {
+			return fmt.Errorf("TOML 配置序列化失败：%s：%v", configPath, err)
+		}
+		return writeTOMLDocumentConfig(configPath, doc)
 	case mcpFormatYAML:
 		// YAML 载体：根（含前缀逐层）在 yaml.Node 上导航/创建，条目外内容
 		// 与注释原样保留；文件不存在或为空时从零构造。
@@ -354,18 +359,22 @@ func removeFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath s
 			}
 		}
 	case mcpFormatTOML:
-		root, err := readTOMLConfig(configPath)
+		doc, err := readTOMLDocumentConfig(configPath)
 		if err != nil {
 			return McpPathMutationResult{}, err
 		}
-		table := getTOMLTablePath(root, path.MCPConfigPrefix)
-		if table != nil {
-			if _, exists := table[serverName]; exists {
-				delete(table, serverName)
-				if err := writeTOMLConfig(configPath, root); err != nil {
-					return McpPathMutationResult{}, err
+		// 前缀无法拆分或不是表时目标配置里没有可移除条目（旧 get 语义：noop）。
+		if keys, splitErr := splitConfigPath(path.MCPConfigPrefix); splitErr == nil {
+			if value, ok := doc.Get(keys); ok {
+				if table, isMap := value.(map[string]any); isMap {
+					if _, exists := table[serverName]; exists {
+						doc.Delete(support.AppendTOMLPath(keys, serverName))
+						if err := writeTOMLDocumentConfig(configPath, doc); err != nil {
+							return McpPathMutationResult{}, err
+						}
+						removed = true
+					}
 				}
-				removed = true
 			}
 		}
 	default:
@@ -512,37 +521,51 @@ func detectMCPFileFormat(configPath string) (mcpConfigFileFormat, error) {
 
 // readTOMLConfig：读 TOML 根表。文件不存在或空白内容返回空表。
 func readTOMLConfig(configPath string) (map[string]any, error) {
-	if _, err := os.Stat(configPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return map[string]any{}, nil
-		}
-		return nil, err
-	}
-	raw, err := os.ReadFile(configPath)
+	raw, err := support.ReadTOMLSource(configPath)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(string(raw)) == "" {
-		return map[string]any{}, nil
-	}
-
-	var root map[string]any
-	if _, err := toml.Decode(string(raw), &root); err != nil {
+	root, err := support.DecodeTOMLMap(raw)
+	if err != nil {
 		return nil, fmt.Errorf("TOML 配置解析失败：%s：%v", configPath, err)
-	}
-	if root == nil {
-		root = map[string]any{}
 	}
 	return root, nil
 }
 
-func writeTOMLConfig(configPath string, root map[string]any) error {
-	serialized, err := marshalTOML(root)
+// readTOMLDocumentConfig：读可无损编辑的 TOML 文档。文件缺失/空白按空文档
+// 处理；解析失败保持带路径与细节的错误契约。
+func readTOMLDocumentConfig(configPath string) (*support.TOMLDocument, error) {
+	raw, err := support.ReadTOMLSource(configPath)
 	if err != nil {
-		return fmt.Errorf("TOML 配置序列化失败：%s：%v", configPath, err)
+		return nil, err
 	}
-	if err := support.WriteAtomic(configPath, serialized); err != nil {
+	doc, err := support.ParseTOMLDocument(raw)
+	if err != nil {
+		return nil, fmt.Errorf("TOML 配置解析失败：%s：%v", configPath, err)
+	}
+	return doc, nil
+}
+
+func writeTOMLDocumentConfig(configPath string, doc *support.TOMLDocument) error {
+	if err := support.WriteAtomic(configPath, doc.String()); err != nil {
 		return fmt.Errorf("写入 TOML 配置失败：%s", configPath)
+	}
+	return nil
+}
+
+// ensureTOMLTableIsTable：校验前缀逐段都是表（缺失层留给后续写入创建），
+// 非表节点保持旧错误文案。
+func ensureTOMLTableIsTable(doc *support.TOMLDocument, keys []string, path string) error {
+	current := make([]string, 0, len(keys))
+	for _, key := range keys {
+		current = append(current, key)
+		value, exists := doc.Get(current)
+		if !exists {
+			return nil
+		}
+		if _, ok := value.(map[string]any); !ok {
+			return fmt.Errorf("%s 对应的 TOML 节点必须是 table。", path)
+		}
 	}
 	return nil
 }
@@ -632,27 +655,6 @@ func getJSONObjectPath(root map[string]any, path string) map[string]any {
 	}
 	object, _ := support.AsObject(current)
 	return object
-}
-
-func ensureTOMLTablePath(root map[string]any, path string) (map[string]any, error) {
-	keys, err := splitConfigPath(path)
-	if err != nil {
-		return nil, err
-	}
-	current := root
-	for _, key := range keys {
-		entry, exists := current[key]
-		if !exists || entry == nil {
-			entry = map[string]any{}
-			current[key] = entry
-		}
-		next, ok := entry.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("%s 对应的 TOML 节点必须是 table。", path)
-		}
-		current = next
-	}
-	return current, nil
 }
 
 func getTOMLTablePath(root map[string]any, path string) map[string]any {

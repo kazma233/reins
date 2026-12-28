@@ -19,12 +19,12 @@ func TestCodexApplyWritesEntryAndPointer(t *testing.T) {
 
 	content := mustRead(t, mustCodexConfigPath(t, home.env))
 	for _, expected := range []string{
-		`model_provider = "reins-p1"`,
-		`model = "model-a"`,
-		`model_reasoning_effort = "medium"`,
-		`base_url = "https://p1.test/v1"`,
-		`wire_api = "responses"`,
-		`experimental_bearer_token = "sk-test-secret"`,
+		`model_provider = 'reins-p1'`,
+		`model = 'model-a'`,
+		`model_reasoning_effort = 'medium'`,
+		`base_url = 'https://p1.test/v1'`,
+		`wire_api = 'responses'`,
+		`experimental_bearer_token = 'sk-test-secret'`,
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("config.toml 缺少 %s：\n%s", expected, content)
@@ -136,7 +136,7 @@ func TestCodexApplyIsIdempotentAndReplacesPreviousPlatform(t *testing.T) {
 	if strings.Contains(content, "reins-p1") {
 		t.Fatalf("旧平台条目应被替换：\n%s", content)
 	}
-	if !strings.Contains(content, `model_provider = "reins-p2"`) {
+	if !strings.Contains(content, `model_provider = 'reins-p2'`) {
 		t.Fatalf("新平台应成为活动 Provider：\n%s", content)
 	}
 }
@@ -159,7 +159,7 @@ func TestCodexRemoveCleansPointerAndRejectsModifiedEntry(t *testing.T) {
 	// 漂移配置（手工删掉 wire_api）不应被自动删。
 	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
 	path := mustCodexConfigPath(t, home.env)
-	edited := strings.Replace(mustRead(t, path), `wire_api = "responses"`, "# removed", 1)
+	edited := strings.Replace(mustRead(t, path), `wire_api = 'responses'`, "# removed", 1)
 	mustWrite(t, path, edited)
 	if err := home.removeFrom(t, "p1", agentsCodex); err == nil {
 		t.Fatal("手工改过的漂移配置不应被自动删除")
@@ -175,7 +175,7 @@ func TestCodexReapplyKeepsReasoningEffortButSwitchClearsIt(t *testing.T) {
 
 	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
 	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
-	if content := mustRead(t, mustCodexConfigPath(t, home.env)); !strings.Contains(content, `model_reasoning_effort = "high"`) {
+	if content := mustRead(t, mustCodexConfigPath(t, home.env)); !strings.Contains(content, `model_reasoning_effort = 'high'`) {
 		t.Fatalf("重新应用应保留已写等级：\n%s", content)
 	}
 

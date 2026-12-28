@@ -15,13 +15,13 @@ func TestGrokAnthropicApplyUsesExtraHeadersAndRemoveClearsDefault(t *testing.T) 
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
 	for _, expected := range []string{
 		"[model_providers.reins-p1]",
-		`api_backend = "messages"`,
+		`api_backend = 'messages'`,
 		// base_url 已带 /v1 时原样写入，不重复追加。
-		`base_url = "https://p1.test/v1"`,
+		`base_url = 'https://p1.test/v1'`,
 		"reins-p1--model-a",
 		"extra_headers",
-		`x-api-key = "sk-test-secret"`,
-		`default = "reins-p1--model-a"`,
+		`x-api-key = 'sk-test-secret'`,
+		`default = 'reins-p1--model-a'`,
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("config.toml 缺少 %s：\n%s", expected, content)
@@ -55,14 +55,14 @@ func TestGrokReapplySwitchesDefaultAndKeepsOtherProvider(t *testing.T) {
 
 	home.apply(t, "p1", agentsGrokbuild, []string{"m1"}, "m1", nil)
 	home.apply(t, "p2", agentsGrokbuild, []string{"m3"}, "m3", nil)
-	if content := mustRead(t, mustGrokConfigPath(t, home.env)); !strings.Contains(content, `default = "reins-p2--m3"`) {
+	if content := mustRead(t, mustGrokConfigPath(t, home.env)); !strings.Contains(content, `default = 'reins-p2--m3'`) {
 		t.Fatalf("p2 应成为默认：\n%s", content)
 	}
 
 	// 重新应用 p1 并把默认模型换成自己的另一个模型。
 	home.apply(t, "p1", agentsGrokbuild, []string{"m1", "m2"}, "m2", nil)
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
-	if !strings.Contains(content, `default = "reins-p1--m2"`) {
+	if !strings.Contains(content, `default = 'reins-p1--m2'`) {
 		t.Fatalf("默认模型应切到 reins-p1--m2：\n%s", content)
 	}
 	if !strings.Contains(content, "[model_providers.reins-p2]") || !strings.Contains(content, "reins-p2--m3") {
@@ -111,7 +111,7 @@ func TestGrokApplyWritesReasoningMenuFromModelLevels(t *testing.T) {
 	for _, expected := range []string{
 		"context_window = 200000",
 		"reasoning_efforts",
-		`default_reasoning_effort = "high"`,
+		`default_reasoning_effort = 'high'`,
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("config.toml 缺少 %s：\n%s", expected, content)
@@ -150,7 +150,7 @@ func TestGrokDeclaredMaxWritesMax(t *testing.T) {
 
 	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
-	if !strings.Contains(content, `default_reasoning_effort = "max"`) {
+	if !strings.Contains(content, `default_reasoning_effort = 'max'`) {
 		t.Fatalf("声明的 max 应按 max 落盘：\n%s", content)
 	}
 	root := mustTOML(t, content)
@@ -204,7 +204,7 @@ func TestGrokMaxFoldsToXhighWithoutModelLevels(t *testing.T) {
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
 	for _, expected := range []string{
 		"supports_reasoning_effort = true",
-		`default_reasoning_effort = "xhigh"`,
+		`default_reasoning_effort = 'xhigh'`,
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("config.toml 缺少 %s：\n%s", expected, content)
@@ -281,7 +281,7 @@ func TestGrokWarnsDefaultLevelOutsideModelMenu(t *testing.T) {
 		t.Fatalf("apply warnings = %+v", result.Warnings)
 	}
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
-	if !strings.Contains(content, `default_reasoning_effort = "high"`) {
+	if !strings.Contains(content, `default_reasoning_effort = 'high'`) {
 		t.Fatalf("应降档写入 high：\n%s", content)
 	}
 	root := mustTOML(t, content)
@@ -371,7 +371,7 @@ func TestGrokAnthropicBaseURLGetsV1SuffixAndInspectStaysApplied(t *testing.T) {
 	home.seedProvider(t, "p1", ProtocolAnthropicMessages, "https://p1.test/anthropic")
 
 	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", nil)
-	if content := mustRead(t, mustGrokConfigPath(t, home.env)); !strings.Contains(content, `base_url = "https://p1.test/anthropic/v1"`) {
+	if content := mustRead(t, mustGrokConfigPath(t, home.env)); !strings.Contains(content, `base_url = 'https://p1.test/anthropic/v1'`) {
 		t.Fatalf("写入应补 /v1：\n%s", content)
 	}
 

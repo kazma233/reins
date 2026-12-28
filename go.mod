@@ -5,10 +5,10 @@ go 1.27.5
 tool github.com/nsgo-dev/nsgo/cmd/nsgo
 
 require (
-	github.com/BurntSushi/toml v1.6.0
 	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.20.4
 	github.com/nsgo-dev/nsgo v0.7.0
+	github.com/pelletier/go-toml/v2 v2.4.4-0.20260718201843-686c980c4758
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.62.0

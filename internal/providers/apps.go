@@ -3,8 +3,9 @@
 // 互不依赖，这里自带一份极小的 JSON/TOML 读写助手。
 //
 // JSON/TOML 的统一内存形态是 map[string]any：Rust serde_json::Map 与
-// toml::Value::Table 都是排序字典，Go 的 encoding/json 与 BurntSushi/toml
-// 对 map 同样按 key 排序序列化，生成的文件内容形态等价；数组保序两侧一致。
+// toml::Value::Table 都是排序字典，Go 的 encoding/json 对 map 按 key 排序
+// 序列化；TOML 落盘改走 support.TOMLDocument 文档级无损编辑（保留用户原有
+// 键序与注释），从零编码只用于预览/示例。数组保序两侧一致。
 // 数值统一经 json.Number / int64 承载，避免 float64 重组大整数丢精度。
 package providers
 
@@ -15,8 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/BurntSushi/toml"
 
 	"reins/internal/agents"
 	"reins/internal/support"
@@ -456,40 +455,43 @@ func serializeJSON(object map[string]any) (string, error) {
 }
 
 func readTOML(path string) (map[string]any, error) {
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return map[string]any{}, nil
-		}
-		return nil, err
-	}
-	content, err := os.ReadFile(path)
+	content, err := support.ReadTOMLSource(path)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to read %s: %w", path, err)
 	}
-	if strings.TrimSpace(string(content)) == "" {
-		return map[string]any{}, nil
-	}
-	var root map[string]any
-	if err := toml.Unmarshal(content, &root); err != nil {
+	root, err := support.DecodeTOMLMap(content)
+	if err != nil {
 		return nil, fmt.Errorf("TOML 解析失败：%s", path)
-	}
-	if root == nil {
-		root = map[string]any{}
 	}
 	return root, nil
 }
 
-func serializeTOML(value map[string]any) (string, error) {
-	// 错误上下文不能嵌入文档内容：TOML 里可能带明文密钥。
-	var builder strings.Builder
-	encoder := toml.NewEncoder(&builder)
-	// BurntSushi v1.6 默认按表层级缩进（Indent="  "），Rust toml 不缩进；
-	// 置空让表头与键值都在行首，和 workspace 的 marshalTOML 同口径。
-	encoder.Indent = ""
-	if err := encoder.Encode(value); err != nil {
-		return "", errors.New("TOML 序列化失败")
+// readTOMLDocument：读可无损编辑的 TOML 文档。文件不存在或空白内容按空
+// 文档处理（写入时从零创建）；解析失败沿用 providers 的错误口径（不带文档内容）。
+func readTOMLDocument(path string) (*support.TOMLDocument, error) {
+	content, err := support.ReadTOMLSource(path)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to read %s: %w", path, err)
 	}
-	return builder.String(), nil
+	doc, err := support.ParseTOMLDocument(content)
+	if err != nil {
+		return nil, fmt.Errorf("TOML 解析失败：%s", path)
+	}
+	return doc, nil
+}
+
+// decodeTOMLDocument：取文档当前语义树用于条件判断（反读已有条目）。
+func decodeTOMLDocument(doc *support.TOMLDocument, path string) (map[string]any, error) {
+	root, err := doc.DecodeMap()
+	if err != nil {
+		return nil, fmt.Errorf("TOML 解析失败：%s", path)
+	}
+	return root, nil
+}
+
+// tomlEditFailed：编辑失败统一走 TOML 序列化错误口径，不暴露文档内容。
+func tomlEditFailed() error {
+	return errors.New("TOML 序列化失败")
 }
 
 // ---------------------------------------------------------------------------

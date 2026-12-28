@@ -107,7 +107,7 @@
 **Then** 弹窗保持 open，确认恢复可用可重试/取消；错误通过应用内错误通知 `provider-apply-error`（常驻手动关闭）展示，不在弹窗内预留错误位；关闭清预览/字段状态，重开重新初始化。  
 **When** 预览失败但 blockers 为空。  
 **Then** 确认仍禁用，错误在预览区就地展示并可重试。  
-**And** Codex 与 Grok 落盘的 `config.toml` 整文件重写时表头与键都不缩进（所有行从行首开始），嵌套表与 `[[...]]` 数组表同样对齐列 0。  
+**And** Codex 与 Grok 落盘的 `config.toml` 使用文档级无损编辑：只改 Reins 自己的键/表，保留其他行的注释、空行、键序与拼写；已有 Reins 表按键级同步（保留表头与未删键注释，删除不再写入的旧键），移除条目不删除共享表头（如 Grok `[model]`）；旧式 `[[...reasoning_efforts]]` 数组表按元素同步并保留元素注释；新建表（含空表）写独立表头并追加在最近父表子树之后；头部 UTF-8 BOM 解析前剥离、写回保留；非法 TOML 写前解析失败且不写盘、错误保留 `TOML 解析失败：{path}` 且不携带整份配置内容；写盘经既有原子写。`TestProviderTOMLPreservesCommentsAndAppendsAfterParent`、`TestProviderTOMLStaleKeyRemovalAndIdempotence`、`TestGrokTOMLReconcilesLegacyReasoningEffortsArrayTables`、`TestGrokTOMLRemoveKeepsSharedModelTableHeader`、`TestProviderTOMLInvalidConfigReportsContractWithoutWriting`、`TestProviderTOMLPreservesUTF8BOM`、`TestProviderTOMLPreservesLocalDateValue` 覆盖。
 **And** 当前默认思考等级与工具/模型不兼容时，预览仍成功并在收到非空 `warnings` 时发应用内警告通知 `provider-apply-warnings`（常驻手动关闭，不在弹窗内占位），确认按钮保持可用；实际写入按受支持的最近低档降档、无低档则跳过该默认档（已有配置不变）。
 
 ## PROV-11 同步模型：候选/跳过、初始选择、逐工具预览与结果

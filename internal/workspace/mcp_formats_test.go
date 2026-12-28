@@ -124,6 +124,180 @@ func jsonEqual(left any, right any) bool {
 	return string(leftText) == string(rightText)
 }
 
+func writeMcpTOMLFixture(t *testing.T) string {
+	t.Helper()
+	root := testsupport.TestDir(t, "mcp-fmt-common-toml-lossless")
+	configPath := filepath.Join(root, "config.toml")
+	writeFileT(t, configPath, "# top user comment\n"+
+		"model = 'gpt-5' # keep model\n\n"+
+		"# existing mcp comment\n"+
+		"[mcp_servers.other]\n"+
+		"command = 'keep' # keep command\n\n"+
+		"# probe header comment\n"+
+		"[mcp_servers.probe]\n"+
+		"command = 'old' # keep old command comment\n"+
+		"stale = true\n\n"+
+		"# tools comment\n"+
+		"[tools]\n"+
+		"web = true\n")
+	return configPath
+}
+
+// TOML 写入用文档级无损编辑：只改 Reins 条目及其键，保留其余注释/空行/键序，
+// 已有条目按键级同步并保留注释。
+func TestMcpTOMLApplyPreservesCommentsAndSyncsKeys(t *testing.T) {
+	configPath := writeMcpTOMLFixture(t)
+	target := mcpFormatsPath("codex", configPath, "mcp_servers", agents.McpConfigCommon)
+	writer := mcpFormatWriterFor(agents.McpConfigCommon)
+
+	if err := writer.applyEntry(target, configPath, stdioServer("probe")); err != nil {
+		t.Fatalf("apply probe: %v", err)
+	}
+	content := readFileT(t, configPath)
+	for _, kept := range []string{
+		"# top user comment",
+		"model = 'gpt-5' # keep model",
+		"# existing mcp comment",
+		"command = 'keep' # keep command",
+		"# probe header comment",
+		"command = 'node' # keep old command comment",
+		"# tools comment",
+		"[tools]\nweb = true\n",
+	} {
+		if !strings.Contains(content, kept) {
+			t.Fatalf("应保留用户内容 %q：\n%s", kept, content)
+		}
+	}
+	if strings.Contains(content, "stale") {
+		t.Fatalf("不再写入的旧键应移除：\n%s", content)
+	}
+	written := parseTOMLT(t, content)
+	probe := written["mcp_servers"].(map[string]any)["probe"].(map[string]any)
+	if probe["command"] != "node" {
+		t.Fatalf("probe command：%v", probe["command"])
+	}
+}
+
+// 新建条目表应追加在最近父表（mcp_servers）子树之后、后续顶层表之前。
+func TestMcpTOMLApplyAppendsNewTableAfterParentSubtree(t *testing.T) {
+	configPath := writeMcpTOMLFixture(t)
+	target := mcpFormatsPath("codex", configPath, "mcp_servers", agents.McpConfigCommon)
+	writer := mcpFormatWriterFor(agents.McpConfigCommon)
+
+	if err := writer.applyEntry(target, configPath, stdioServer("fresh")); err != nil {
+		t.Fatalf("apply fresh: %v", err)
+	}
+	content := readFileT(t, configPath)
+	newTable := strings.Index(content, "[mcp_servers.fresh]")
+	other := strings.Index(content, "command = 'keep' # keep command")
+	parentTail := strings.Index(content, "# tools comment")
+	if newTable < 0 || other < 0 || parentTail < 0 || !(other < newTable && newTable < parentTail) {
+		t.Fatalf("新条目表应追加在最近父表子树之后、tools 表之前：\n%s", content)
+	}
+	written := parseTOMLT(t, content)
+	fresh := written["mcp_servers"].(map[string]any)["fresh"].(map[string]any)
+	if fresh["command"] != "node" {
+		t.Fatalf("fresh command：%v", fresh["command"])
+	}
+}
+
+func TestMcpTOMLApplyIsByteIdempotent(t *testing.T) {
+	configPath := writeMcpTOMLFixture(t)
+	target := mcpFormatsPath("codex", configPath, "mcp_servers", agents.McpConfigCommon)
+	writer := mcpFormatWriterFor(agents.McpConfigCommon)
+
+	if err := writer.applyEntry(target, configPath, stdioServer("probe")); err != nil {
+		t.Fatalf("apply probe: %v", err)
+	}
+	first := readFileT(t, configPath)
+	if err := writer.applyEntry(target, configPath, stdioServer("probe")); err != nil {
+		t.Fatalf("reapply probe: %v", err)
+	}
+	if second := readFileT(t, configPath); second != first {
+		t.Fatalf("重复应用应字节幂等：\n--- first ---\n%s\n--- second ---\n%s", first, second)
+	}
+}
+
+// 移除后，其他用户注释与表保持不变。
+func TestMcpTOMLRemovePreservesOtherComments(t *testing.T) {
+	configPath := writeMcpTOMLFixture(t)
+	target := mcpFormatsPath("codex", configPath, "mcp_servers", agents.McpConfigCommon)
+	writer := mcpFormatWriterFor(agents.McpConfigCommon)
+
+	if err := writer.applyEntry(target, configPath, stdioServer("probe")); err != nil {
+		t.Fatalf("apply probe: %v", err)
+	}
+	if _, err := writer.removeEntry(target, configPath, "probe"); err != nil {
+		t.Fatalf("remove probe: %v", err)
+	}
+	afterRemove := readFileT(t, configPath)
+	for _, kept := range []string{
+		"# top user comment",
+		"# existing mcp comment",
+		"command = 'keep' # keep command",
+		"# tools comment",
+		"[tools]\nweb = true\n",
+	} {
+		if !strings.Contains(afterRemove, kept) {
+			t.Fatalf("移除后应保留用户内容 %q：\n%s", kept, afterRemove)
+		}
+	}
+	if strings.Contains(afterRemove, "[mcp_servers.probe]") {
+		t.Fatalf("probe 应已移除：\n%s", afterRemove)
+	}
+}
+
+func TestMcpTOMLPreservesUTF8BOM(t *testing.T) {
+	root := testsupport.TestDir(t, "mcp-fmt-common-toml-bom")
+	configPath := filepath.Join(root, "config.toml")
+	writeFileT(t, configPath, "\xef\xbb\xbf# top comment\n[mcp_servers.other]\ncommand = 'keep'\n")
+	target := mcpFormatsPath("codex", configPath, "mcp_servers", agents.McpConfigCommon)
+	writer := mcpFormatWriterFor(agents.McpConfigCommon)
+
+	if err := writer.applyEntry(target, configPath, stdioServer("probe")); err != nil {
+		t.Fatalf("apply probe: %v", err)
+	}
+	content := readFileT(t, configPath)
+	if !strings.HasPrefix(content, "\xef\xbb\xbf") {
+		t.Fatalf("应保留 BOM：%q", content)
+	}
+	if !strings.Contains(content, "# top comment") || !strings.Contains(content, "command = 'keep'") {
+		t.Fatalf("应保留未改动内容：\n%s", content)
+	}
+	written := parseTOMLT(t, strings.TrimPrefix(content, "\xef\xbb\xbf"))
+	if written["mcp_servers"].(map[string]any)["probe"].(map[string]any)["command"] != "node" {
+		t.Fatalf("probe 应写入：%#v", written)
+	}
+}
+
+func TestMcpTOMLMalformedConfigReportsContractWithoutWriting(t *testing.T) {
+	root := testsupport.TestDir(t, "mcp-fmt-common-toml-malformed")
+	configPath := filepath.Join(root, "config.toml")
+	original := "# secret-marker\n[mcp_servers.probe\ncommand = 'node'\n"
+	writeFileT(t, configPath, original)
+	target := mcpFormatsPath("codex", configPath, "mcp_servers", agents.McpConfigCommon)
+	writer := mcpFormatWriterFor(agents.McpConfigCommon)
+	wantPrefix := "TOML 配置解析失败：" + configPath + "："
+
+	requireContract := func(operation string, err error) {
+		t.Helper()
+		if err == nil || !strings.HasPrefix(err.Error(), wantPrefix) || strings.Contains(err.Error(), "secret-marker") {
+			t.Fatalf("%s 应报 TOML 配置解析失败契约且不泄露内容：%v", operation, err)
+		}
+	}
+	_, _, err := writer.previewEntry(configPath, stdioServer("probe"))
+	requireContract("preview", err)
+	err = writer.applyEntry(target, configPath, stdioServer("probe"))
+	requireContract("apply", err)
+	_, err = writer.readExistingEntries(target.MCPConfigPrefix, configPath)
+	requireContract("read", err)
+	_, err = writer.removeEntry(target, configPath, "probe")
+	requireContract("remove", err)
+	if got := readFileT(t, configPath); got != original {
+		t.Fatalf("失败路径不得改写文件：\n got: %q\nwant: %q", got, original)
+	}
+}
+
 func TestCommonTOMLRoundtripUsesSecondFloats(t *testing.T) {
 	root := testsupport.TestDir(t, "mcp-fmt-common-toml")
 	configPath := filepath.Join(root, "config.toml")

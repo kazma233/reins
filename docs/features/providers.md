@@ -254,7 +254,7 @@
 ### 6.2 后端工具适配器与状态边界（保留）
 
 - 配置解析：`providers.yaml` 固定在应用数据目录 `reins/providers.yaml`（`support.ConfigDirInApp`），不得改到 NSGo ConfigDir；不存在/空内容按空；读取失败 `Failed to read <path>`；YAML/枚举解析失败统一 `providers.yaml 解析失败：<path>`（不泄露内容）；`ProviderProtocol`/`ReasoningLevel` 未知值解析失败；写入 `support.WriteAtomic`；文件锁 mutex 覆盖 load/settings/upsert/delete；`WriteAtomic` 失败 `Failed to write <path>`。
-- TOML 落盘（Codex/Grok）：整文件重写，表头与键值都在行首、不按表层级缩进（对齐 Rust `toml::to_string_pretty`；BurntSushi v1.6 默认 `Indent="  "` 必须显式置空），尾部换行；落盘契约是合法 TOML + 语义往返 + 幂等（空父表头等拼版差异不追求逐字节一致）。
+- TOML 落盘（Codex/Grok）：改用 `pelletier/go-toml/v2` 的 `unstable/edit` 文档级无损编辑，只改动 Reins 自己的键/表，保留其余行的注释、空行、键序与拼写；已有 Reins 表按键级同步（保留表头与未删键注释，删除不再写入的旧键，旧值类型冲突才删后重建），移除条目不删除共享表头（如 Grok `[model]`）；旧式数组表（如 `[[...reasoning_efforts]]`）按元素同步并保留元素注释与数组表形态；新建表（含空表）追加在最近父表子树之后；落盘契约是合法 TOML + 语义往返 + 幂等 + 未改动区域逐字节保留，新写入值的引号/排版由 go-toml v2 决定（不追求与旧 BurntSushi/Rust 拼版逐字节一致）。
 - 默认模型写入边界：`preserveDefaultModel=true`（自动应用/同步）时，additive 适配器先反读文件当前默认是否指向其他条目，是则保留默认字段及其默认思考等级；无默认或默认指向本次条目时写入 `plan.DefaultModelID`。OpenCode 按合并后的生效视图判断（`opencode.json`/`opencode.jsonc` 中实际生效的顶层 `model` 键，低优先级文件也算）。显式切换默认（工具抽屉）不带该标记，始终覆盖。
 - 逐模型默认思考等级写入/反读（`perModelReasoning=true` 的 Codex/Claude Code/OpenCode/Pi/Grok Build；`modelReasoningLevels` 非 nil 时缺失或空值表示该模型不写默认档，nil 时沿用旧 `defaultReasoningLevel` 行为）：
   - `ValidatePlan` 对 per-model 工具逐个已选模型校验 `modelReasoningLevels`：档位不在工具 supported 集合时按最近低档降档、无更低档则清空该模型等级并计入 warnings；归一后的 map 写回实际计划，适配器只消费归一结果。Grok 还会在默认模型不支持推理或档位不在模型菜单时降档/跳过并同步回写 map；不支持逐模型设置的工具忽略 `modelReasoningLevels`。

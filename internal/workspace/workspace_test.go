@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BurntSushi/toml"
+	"github.com/pelletier/go-toml/v2"
 
 	"reins/internal/agents"
 	"reins/internal/support"
@@ -1255,16 +1255,16 @@ func TestMcpPathViewCarriesMCPFormatExamplePerConfigType(t *testing.T) {
 		t.Fatalf("opencode remote 示例漂移：\n%s", got)
 	}
 
-	// GrokBuild:TOML 表头，本地与远端各一段（Go 侧 BurntSushi 的拼版与
-	// Rust toml crate 不同：父表头会显式写出；这里钉 Go 的确定性输出）。
+	// GrokBuild:TOML 表头，本地与远端各一段（go-toml/v2 编码器输出；这里钉
+	// 确定性输出）。
 	path.MCPConfigType = agents.McpConfigGrokBuild
 	path.MCPConfigPrefix = "mcp_servers"
 	view = mcpPathToView(path)
-	wantGrokStdio := "[mcp_servers]\n[mcp_servers.my-server]\nargs = [\"server.js\"]\ncommand = \"node\"\n[mcp_servers.my-server.env]\nKEY = \"value\"\n"
+	wantGrokStdio := "[mcp_servers]\n[mcp_servers.my-server]\nargs = ['server.js']\ncommand = 'node'\n\n[mcp_servers.my-server.env]\nKEY = 'value'\n"
 	if got := body(&view, 0); got != wantGrokStdio {
 		t.Fatalf("grokbuild stdio 示例漂移：\n%s", got)
 	}
-	wantGrokRemote := "[mcp_servers]\n[mcp_servers.my-server]\nurl = \"https://example.com/mcp\"\n[mcp_servers.my-server.headers]\nX-Key = \"value\"\n"
+	wantGrokRemote := "[mcp_servers]\n[mcp_servers.my-server]\nurl = 'https://example.com/mcp'\n\n[mcp_servers.my-server.headers]\nX-Key = 'value'\n"
 	if got := body(&view, 1); got != wantGrokRemote {
 		t.Fatalf("grokbuild remote 示例漂移：\n%s", got)
 	}
@@ -1969,12 +1969,12 @@ func testsupportTestDir(t *testing.T, prefix string) string {
 	return testsupport.TestDir(t, prefix)
 }
 
-// parseTOMLT：测试里解析 TOML 文本为 map（BurntSushi 同一枚举器，键为
+// parseTOMLT：测试里解析 TOML 文本为 map（go-toml/v2 枚举器，键为
 // string、值为 int64/float64/bool/string/map/[]any）。
 func parseTOMLT(t *testing.T, content string) map[string]any {
 	t.Helper()
 	var value map[string]any
-	if _, err := toml.Decode(content, &value); err != nil {
+	if err := toml.Unmarshal([]byte(content), &value); err != nil {
 		t.Fatalf("parse toml: %v", err)
 	}
 	if value == nil {
@@ -1983,7 +1983,7 @@ func parseTOMLT(t *testing.T, content string) map[string]any {
 	return value
 }
 
-// tomlEqual：TOML map 的语义相等（BurntSushi 输出的类型在同一枚举器下稳定）。
+// tomlEqual：TOML map 的语义相等（go-toml/v2 输出的类型在同一枚举器下稳定）。
 func tomlEqual(left map[string]any, right map[string]any) bool {
 	return fmt.Sprintf("%#v", left) == fmt.Sprintf("%#v", right)
 }

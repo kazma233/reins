@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/BurntSushi/toml"
 	"gopkg.in/yaml.v3"
 
 	"reins/internal/agents"
@@ -94,7 +93,7 @@ type mcpJSONEntries interface {
 // mcpTomlEntries：TOML 载体。opencode 的实现是可达报错路径（文件后缀 .toml
 // 的 opencode 路径在条目构造处拒绝，文案逐字保留）。
 type mcpTomlEntries interface {
-	desiredTomlEntry(server *ResolvedMcpConfig) (any, error)
+	desiredTomlEntry(server *ResolvedMcpConfig) (map[string]any, error)
 }
 
 // mcpYamlEntries：YAML 载体（common 独有；hermes config.yaml 同方言）。未
@@ -192,7 +191,7 @@ func (w *commonWriter) defaultJSONRoot() any { return map[string]any{} }
 
 func (w *commonWriter) ensureFormatSupported(mcpConfigFileFormat) error { return nil }
 
-func (w *commonWriter) desiredTomlEntry(server *ResolvedMcpConfig) (any, error) {
+func (w *commonWriter) desiredTomlEntry(server *ResolvedMcpConfig) (map[string]any, error) {
 	return desiredOpenAIToMLMCP(server)
 }
 
@@ -247,11 +246,11 @@ func (w *grokBuildWriter) shapeExamples(prefix string, serverName string) ([]sha
 	if err != nil {
 		return nil, err
 	}
-	stdioBody, err := marshalTOML(nestTOMLDocument(prefix, serverName, stdio))
+	stdioBody, err := support.EncodeTOML(nestTOMLDocument(prefix, serverName, stdio))
 	if err != nil {
 		return nil, fmt.Errorf("MCP 示例序列化失败：%v", err)
 	}
-	remoteBody, err := marshalTOML(nestTOMLDocument(prefix, serverName, remote))
+	remoteBody, err := support.EncodeTOML(nestTOMLDocument(prefix, serverName, remote))
 	if err != nil {
 		return nil, fmt.Errorf("MCP 示例序列化失败：%v", err)
 	}
@@ -268,7 +267,7 @@ func (w *grokBuildWriter) ensureFormatSupported(format mcpConfigFileFormat) erro
 	return nil
 }
 
-func (w *grokBuildWriter) desiredTomlEntry(server *ResolvedMcpConfig) (any, error) {
+func (w *grokBuildWriter) desiredTomlEntry(server *ResolvedMcpConfig) (map[string]any, error) {
 	return desiredGrokToMLMCP(server)
 }
 
@@ -337,7 +336,7 @@ func (w *openCodeWriter) ensureFormatSupported(mcpConfigFileFormat) error { retu
 
 // desiredTomlEntry：OpenCode 只写 JSON，但格式门放行全部载体——指到 .toml
 // 文件的路径在这里拒绝（可达报错路径，文案逐字保留）。
-func (w *openCodeWriter) desiredTomlEntry(*ResolvedMcpConfig) (any, error) {
+func (w *openCodeWriter) desiredTomlEntry(*ResolvedMcpConfig) (map[string]any, error) {
 	return nil, errors.New("OpenCode config type 不支持 TOML。")
 }
 
@@ -351,7 +350,7 @@ func (w *openCodeWriter) entryKeyFor(name string) string { return name }
 // 条目构造：Common / GrokBuild 的 TOML 形态，Common / OpenCode 的 JSON 形态
 // ---------------------------------------------------------------------------
 
-func desiredOpenAIToMLMCP(server *ResolvedMcpConfig) (any, error) {
+func desiredOpenAIToMLMCP(server *ResolvedMcpConfig) (map[string]any, error) {
 	var timeout any
 	if server.Timeout != nil {
 		// Common 的 TOML 形态把毫秒 timeout 写成秒（浮点）。
@@ -360,7 +359,7 @@ func desiredOpenAIToMLMCP(server *ResolvedMcpConfig) (any, error) {
 	return desiredToMLMCP(server, "http_headers", timeout)
 }
 
-func desiredGrokToMLMCP(server *ResolvedMcpConfig) (any, error) {
+func desiredGrokToMLMCP(server *ResolvedMcpConfig) (map[string]any, error) {
 	var timeout any
 	if server.Timeout != nil {
 		// Grok 1.0.30 要求 u64 秒，不能静默丢弃毫秒精度。
@@ -374,7 +373,7 @@ func desiredGrokToMLMCP(server *ResolvedMcpConfig) (any, error) {
 
 // desiredToMLMCP：TOML 条目构造。键在 map 里、序列化时按字典序输出（与
 // Rust toml::Value 的 BTreeMap 同口径）。
-func desiredToMLMCP(server *ResolvedMcpConfig, headersKey string, timeout any) (any, error) {
+func desiredToMLMCP(server *ResolvedMcpConfig, headersKey string, timeout any) (map[string]any, error) {
 	table := map[string]any{}
 	if timeout != nil {
 		table["tool_timeout_sec"] = timeout
@@ -951,20 +950,6 @@ func marshalJSONPretty(value any) (string, error) {
 	encoder := json.NewEncoder(&builder)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(value); err != nil {
-		return "", err
-	}
-	return builder.String(), nil
-}
-
-// marshalTOML：toml::to_string_pretty 的对应物。BurntSushi 的键序稳定（map
-// 键排序）但表头/空行拼版与 Rust toml crate 不同——两个 formatter 的确定性
-// 输出本就不同，落盘契约是「合法 TOML + 语义往返 + 幂等」，不是逐字节一致。
-// Indent 置空避免嵌套表内容缩进（Rust 不缩进）。
-func marshalTOML(value any) (string, error) {
-	var builder strings.Builder
-	encoder := toml.NewEncoder(&builder)
-	encoder.Indent = ""
 	if err := encoder.Encode(value); err != nil {
 		return "", err
 	}
