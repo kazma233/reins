@@ -229,14 +229,15 @@ const (
 
 type ProviderAppEntry struct {
 	// Key：注册键。Reins 写入的条目为 reins-<平台ID>；外部条目为原样键名。
-	Key            string                 `json:"key"`
-	Status         ProviderAppEntryStatus `json:"status"`
-	ProviderID     *string                `json:"providerId,omitempty"`
-	Label          *string                `json:"label,omitempty"`
-	BaseURL        *string                `json:"baseUrl,omitempty"`
-	ModelIDs       []string               `json:"modelIds"`
-	DefaultModelID *string                `json:"defaultModelId,omitempty"`
-	Notes          []string               `json:"notes"`
+	Key                  string                    `json:"key"`
+	Status               ProviderAppEntryStatus    `json:"status"`
+	ProviderID           *string                   `json:"providerId,omitempty"`
+	Label                *string                   `json:"label,omitempty"`
+	BaseURL              *string                   `json:"baseUrl,omitempty"`
+	ModelIDs             []string                  `json:"modelIds"`
+	DefaultModelID       *string                   `json:"defaultModelId,omitempty"`
+	ModelReasoningLevels map[string]ReasoningLevel `json:"modelReasoningLevels,omitempty"`
+	Notes                []string                  `json:"notes"`
 	// Protocol：条目实际使用的协议，按工具配置文件里的协议字段反推；
 	// 识别不出（手工改过或未知取值）时为 nil 不展示。
 	Protocol *ProviderProtocol `json:"protocol,omitempty"`
@@ -250,6 +251,7 @@ type ProviderAppState struct {
 	SupportedReasoningLevels []ReasoningLevel       `json:"supportedReasoningLevels"`
 	ReasoningLevelWrites     []ReasoningEffortWrite `json:"reasoningLevelWrites"`
 	Additive                 bool                   `json:"additive"`
+	PerModelReasoning        bool                   `json:"perModelReasoning"`
 	UnwrittenModelFields     []string               `json:"unwrittenModelFields"`
 	DefaultReasoningLevel    *ReasoningLevel        `json:"defaultReasoningLevel,omitempty"`
 	AppReasoningLevel        *ReasoningLevel        `json:"appReasoningLevel,omitempty"`
@@ -312,6 +314,12 @@ type ApplyProviderInput struct {
 	ModelIDs              []string           `json:"modelIds"`
 	DefaultModelID        string             `json:"defaultModelId"`
 	DefaultReasoningLevel *ReasoningLevel    `json:"defaultReasoningLevel"`
+	// ModelReasoningLevels：按模型覆盖默认思考等级；非 nil 时对缺失/空值的
+	// 已选模型不写默认思考等级（不再回退 DefaultReasoningLevel）。
+	ModelReasoningLevels map[string]ReasoningLevel `json:"modelReasoningLevels,omitempty"`
+	// PreserveDefaultModel：自动应用/同步入口为 true，additive 适配器在工具
+	// 现有默认模型属于其他条目时保留它；无默认或本次移除时仍按 DefaultModelID 写入。
+	PreserveDefaultModel bool `json:"preserveDefaultModel,omitempty"`
 }
 
 type ProviderMutationResult struct {

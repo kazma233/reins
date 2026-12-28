@@ -51,36 +51,45 @@ func codexOwnsCatalog(root map[string]any, catalogPath string) bool {
 // readCodexCatalogModelIDs：按目录文件顺序反读 models[].slug（重复只保留
 // 首个）。文件缺失/结构非法时返回错误：该配置会让 Codex 自身加载失败，不能
 // 静默回退默认模型掩盖损坏。
-func readCodexCatalogModelIDs(path string) ([]string, error) {
+func readCodexCatalogModelIDs(path string) ([]string, map[string]ReasoningLevel, error) {
 	if !fileExists(path) {
-		return nil, fmt.Errorf("Codex 模型目录文件不存在：%s", support.DisplayPath(path))
+		return nil, nil, fmt.Errorf("Codex 模型目录文件不存在：%s", support.DisplayPath(path))
 	}
 	root, err := readJSONObject(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	models, ok := asArray(root["models"])
 	if !ok || len(models) == 0 {
-		return nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
+		return nil, nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
 	}
 	modelIDs := make([]string, 0, len(models))
+	modelLevels := map[string]ReasoningLevel{}
 	seen := map[string]bool{}
 	for _, raw := range models {
 		model, ok := asObject(raw)
 		if !ok {
-			return nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
+			return nil, nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
 		}
 		slug, ok := asString(model["slug"])
 		if !ok || slug == "" {
-			return nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
+			return nil, nil, fmt.Errorf("Codex 模型目录格式无效：%s", support.DisplayPath(path))
 		}
 		if seen[slug] {
 			continue
 		}
 		seen[slug] = true
 		modelIDs = append(modelIDs, slug)
+		if effort, ok := asString(model["default_reasoning_level"]); ok {
+			if level, ok := identityReasoning.Parse(effort); ok {
+				modelLevels[slug] = level
+			}
+		}
 	}
-	return modelIDs, nil
+	if len(modelLevels) == 0 {
+		modelLevels = nil
+	}
+	return modelIDs, modelLevels, nil
 }
 
 // codexPrompt：codex 内置兜底提示词（Apache-2.0，取自 openai/codex
@@ -145,9 +154,10 @@ func buildCatalog(provider *ResolvedProvider, plan *ApplyProviderInput, dialect 
 	models := make([]map[string]any, 0, len(plan.ModelIDs))
 	for index, modelID := range plan.ModelIDs {
 		model := findModel(provider, modelID)
+		selectedLevel := modelReasoningLevel(plan, model.ID, plan.DefaultReasoningLevel)
 		efforts := withSelectedEffort(
 			catalogEfforts(model.Reasoning, model.ReasoningLevels),
-			plan.DefaultReasoningLevel,
+			selectedLevel,
 		)
 		levelEntries := make([]map[string]any, 0, len(efforts))
 		for _, level := range efforts {
@@ -181,9 +191,9 @@ func buildCatalog(provider *ResolvedProvider, plan *ApplyProviderInput, dialect 
 		if model.ContextWindow != nil {
 			entry["context_window"] = *model.ContextWindow
 		}
-		if plan.DefaultReasoningLevel != nil {
+		if selectedLevel != nil {
 			// withSelectedEffort 已保证所选档位在列表里。
-			entry["default_reasoning_level"] = dialect.Spell(*plan.DefaultReasoningLevel)
+			entry["default_reasoning_level"] = dialect.Spell(*selectedLevel)
 		}
 		models = append(models, entry)
 	}
@@ -257,6 +267,7 @@ func (a *CodexAdapter) Capability() AppCapability {
 	return AppCapability{
 		SupportedProtocols:  []ProviderProtocol{ProtocolOpenaiResponses},
 		Additive:            false,
+		PerModelReasoning:   true,
 		RequiredModelFields: nil,
 		// 窗口写 model_context_window；目录条目另写 input_modalities
 		// （supports_images）与 supported_reasoning_levels（reasoning/levels）。
@@ -308,6 +319,7 @@ func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*R
 			state.DefaultReasoningLevel = &levelCopy
 		}
 	}
+
 	modelProvider, _ := nodeAsTOMLStr(tomlGet(root, "model_provider"))
 	model, _ := nodeAsTOMLStr(tomlGet(root, "model"))
 
@@ -332,11 +344,12 @@ func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*R
 				// 已选模型在 Reins 自有目录文件里；config.toml 只有默认模型。
 				// 只读指针仍指向自有文件的目录：用户自有目录不属于本条目。
 				if codexOwnsCatalog(root, catalogPath) {
-					modelIDs, err := readCodexCatalogModelIDs(catalogPath)
+					modelIDs, modelLevels, err := readCodexCatalogModelIDs(catalogPath)
 					if err != nil {
 						return nil, err
 					}
 					entry.ModelIDs = modelIDs
+					entry.ModelReasoningLevels = modelLevels
 				} else if model != "" {
 					entry.ModelIDs = []string{model}
 				}
@@ -434,8 +447,8 @@ func (a *CodexAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 			delete(rootTable, "model_context_window")
 		}
 	}
-	if plan.DefaultReasoningLevel != nil {
-		rootTable["model_reasoning_effort"] = identityReasoning.Spell(*plan.DefaultReasoningLevel)
+	if defaultLevel := modelReasoningLevel(plan, plan.DefaultModelID, plan.DefaultReasoningLevel); defaultLevel != nil {
+		rootTable["model_reasoning_effort"] = identityReasoning.Spell(*defaultLevel)
 	} else {
 		// 同一个平台重新应用时保留旧值：本次没选等级不代表要撤销
 		// 上次的选择；换到另一个平台才清掉。

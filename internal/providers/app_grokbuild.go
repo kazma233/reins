@@ -100,6 +100,32 @@ func removeProviderTree(rootTable map[string]any, key string, requireRecognizabl
 	return removed, nil
 }
 
+// grokMenuDefaultLevel：从模型 reasoning_efforts 菜单里取标了 default=true
+// 的档位；非表项跳过，没有默认项或 value 认不出时按无默认档处理。
+func grokMenuDefaultLevel(modelValue map[string]any) (ReasoningLevel, bool) {
+	raw := tomlGet(modelValue, "reasoning_efforts")
+	var tables []map[string]any
+	switch items := raw.(type) {
+	case []map[string]any:
+		tables = items
+	case []any:
+		for _, item := range items {
+			if table, ok := tomlTable(item); ok {
+				tables = append(tables, table)
+			}
+		}
+	}
+	for _, table := range tables {
+		if def, _ := table["default"].(bool); !def {
+			continue
+		}
+		if value, ok := nodeAsTOMLStr(tomlGet(table, "value")); ok {
+			return grokReasoning.Parse(value)
+		}
+	}
+	return "", false
+}
+
 // removeStandaloneModel：独立模型条目（[model.<键>] 自带 base_url，不挂
 // model_provider）的删除路径：删掉该模型键，并在它被 [models].default 引用
 // 时一并清默认值，避免留下指向缺失模型的引用。返回是否删除了内容。
@@ -151,11 +177,12 @@ func (a *GrokbuildAdapter) Capability() AppCapability {
 		// （max_completion_tokens 属采样上限，Reins 不写）与图像输入
 		// （配置无对应字段）无落点。
 		UnwrittenModelFields:     []ModelField{FieldMaxOutputTokens, FieldSupportsImages},
+		PerModelReasoning:        true,
 		SupportedReasoningLevels: AllReasoningLevels(),
 		BehaviorNotes: []string{
 			"Grok 的思考档位是每个模型一份菜单：Reins 按模型声明的思考等级写 reasoning_efforts；模型未声明等级时沿用 Grok 默认菜单（low/medium/high/xhigh，端点自报菜单时以端点为准）。",
-			"每个菜单会标一个默认项：默认模型优先用工具默认档，其余模型取 high（未声明 high 时取最高档）；否则 Grok 会退回菜单第一项，按枚举序可能是「无」。",
-			"默认思考等级只作用于默认模型；不在模型菜单内时降到菜单内最近低档并给黄色警告，没有更低可用档位或模型不支持推理时跳过默认档写入（不阻断模型应用）；Grok 的 /effort 与 --effort 仍只接受菜单内的档位。",
+			"每个菜单会标一个默认项：应用/同步按逐模型默认思考等级设置，否则默认模型优先用工具默认档、其余模型取 high（未声明 high 时取最高档）；否则 Grok 会退回菜单第一项，按枚举序可能是「无」。",
+			"默认思考等级只作用于默认模型；不在模型菜单内时降到菜单内最近低档并给黄色警告，没有更低可用档位或模型不支持推理时跳过默认档写入并保留已有默认档（不阻断模型应用）；Grok 的 /effort 与 --effort 仍只接受菜单内的档位。",
 			"「最高（max）」只在模型菜单声明 max 时按 max 写入；模型未声明等级时折算为 xhigh（Grok 旧式默认菜单没有 max）。",
 			"关闭档写作 none（Grok 不接受 off）；声明为不推理的模型写 supports_reasoning_effort = false，避免继承内置同名模型（grok-4.5/4.6）的菜单。",
 			"Anthropic Messages 协议下 Grok 固定请求 {Base URL}/messages，不自动补 /v1 段。",
@@ -218,6 +245,7 @@ func (a *GrokbuildAdapter) Inspect(env *support.Environment, providers map[strin
 				// 指向注册键的 reins- 键。
 				if modelTable, ok := tomlTable(tomlGet(root, "model")); ok {
 					modelIDs := make([]string, 0, 4)
+					modelLevels := map[string]ReasoningLevel{}
 					for _, modelKey := range sortedStringKeys(modelTable) {
 						if !strings.HasPrefix(modelKey, key+"--") {
 							continue
@@ -225,11 +253,17 @@ func (a *GrokbuildAdapter) Inspect(env *support.Environment, providers map[strin
 						if modelValue, ok := tomlTable(modelTable[modelKey]); ok {
 							if modelID, ok := nodeAsTOMLStr(tomlGet(modelValue, "model")); ok {
 								modelIDs = append(modelIDs, modelID)
+								if level, ok := grokMenuDefaultLevel(modelValue); ok {
+									modelLevels[modelID] = level
+								}
 							}
 						}
 					}
 					sort.Strings(modelIDs)
 					entry.ModelIDs = modelIDs
+					if len(modelLevels) > 0 {
+						entry.ModelReasoningLevels = modelLevels
+					}
 				}
 				if defaultModel != "" {
 					prefix := key + "--"
@@ -298,6 +332,12 @@ func (a *GrokbuildAdapter) Apply(env *support.Environment, provider *ResolvedPro
 	}
 	rootTable := root
 	registration := RegistrationKey(provider.ID)
+	existingDefault := ""
+	if modelsTable, ok := tomlTable(tomlGet(rootTable, "models")); ok {
+		existingDefault, _ = nodeAsTOMLStr(tomlGet(modelsTable, "default"))
+	}
+	preserveDefault := plan.PreserveDefaultModel && existingDefault != "" &&
+		!strings.HasPrefix(existingDefault, registration+"--")
 
 	// 1. model_providers 段
 	providersAny, exists := rootTable["model_providers"]
@@ -359,12 +399,13 @@ func (a *GrokbuildAdapter) Apply(env *support.Environment, provider *ResolvedPro
 		case model.Reasoning != nil && !*model.Reasoning:
 			entry["supports_reasoning_effort"] = false
 		case len(model.ReasoningLevels) > 0:
-			// 菜单默认项只对默认模型跟随工具默认档；其余模型取 high/最高档，
-			// 否则 Grok 会退回菜单第一项（可能是 none）。
-			var preferred *ReasoningLevel
-			if modelID == plan.DefaultModelID {
-				preferred = plan.DefaultReasoningLevel
+			// 菜单默认项：逐模型等级优先；否则默认模型跟随工具默认档，其余取
+			// high/最高档，避免 Grok 退回菜单第一项（可能是 none）。
+			var fallback *ReasoningLevel
+			if modelID == plan.DefaultModelID && !preserveDefault {
+				fallback = plan.DefaultReasoningLevel
 			}
+			preferred := modelReasoningLevel(plan, modelID, fallback)
 			entry["reasoning_efforts"] = grokReasoningEfforts(model.ReasoningLevels, preferred)
 		case model.Reasoning != nil && *model.Reasoning:
 			entry["supports_reasoning_effort"] = true
@@ -394,10 +435,19 @@ func (a *GrokbuildAdapter) Apply(env *support.Environment, provider *ResolvedPro
 	if !ok {
 		return nil, fmt.Errorf("models 段不是表：%s", path)
 	}
-	modelsSection["default"] = modelEntryKey(registration, plan.DefaultModelID)
-	if plan.DefaultReasoningLevel != nil {
-		modelsSection["default_reasoning_effort"] = grokDefaultEffort(
-			findModel(provider, plan.DefaultModelID), *plan.DefaultReasoningLevel)
+	if !preserveDefault {
+		modelsSection["default"] = modelEntryKey(registration, plan.DefaultModelID)
+		if defaultLevel := modelReasoningLevel(plan, plan.DefaultModelID, plan.DefaultReasoningLevel); defaultLevel != nil {
+			modelsSection["default_reasoning_effort"] = grokDefaultEffort(
+				findModel(provider, plan.DefaultModelID), *defaultLevel)
+		} else if plan.ModelReasoningLevels != nil {
+			// 非推理默认模型没有可写档位：跳过写入并保留配置里已有的默认档，
+			// 避免应用模型目录时顺带清掉用户原来的选择。
+			if defaultModel := findModel(provider, plan.DefaultModelID); defaultModel == nil ||
+				defaultModel.Reasoning == nil || *defaultModel.Reasoning {
+				delete(modelsSection, "default_reasoning_effort")
+			}
+		}
 	}
 
 	content, err := serializeTOML(rootTable)
@@ -468,28 +518,42 @@ func grokDefaultEffort(model *ProviderModelRecord, level ReasoningLevel) string 
 
 // CheckDefaultReasoningLevel：默认档写进 [models].default_reasoning_effort，
 // 只作用于默认模型；Grok 的 /effort 与 --effort 只接受当前模型菜单内的档位
-// （1.0.92 实测 error: unknown effort level ... use one of）。应用只更新模型
-// 目录，默认档不属于本次目标：菜单外档位优先降到菜单内最近低档并警告，没有
-// 更低可用档位或模型不支持推理时跳过写入并警告，不阻断模型应用。模型没有
-// 等级元数据时菜单由端点或内置默认决定，Reins 无从判断，保持旧式兜底。
+// （1.0.92 实测 error: unknown effort level ... use one of）。菜单外档位优先
+// 降到菜单内最近低档并警告，没有更低可用档位或模型不支持推理时跳过写入并
+// 警告，不阻断模型应用。模型没有等级元数据时菜单由端点或内置默认决定，
+// Reins 无从判断，保持旧式兜底。
 func (a *GrokbuildAdapter) CheckDefaultReasoningLevel(provider *ResolvedProvider, plan *ApplyProviderInput) (*ReasoningLevel, string) {
-	if plan.DefaultReasoningLevel == nil {
+	model := findModel(provider, plan.DefaultModelID)
+	requestedPtr := plan.DefaultReasoningLevel
+	if plan.ModelReasoningLevels != nil {
+		if level := plan.ModelReasoningLevels[plan.DefaultModelID]; level != "" {
+			levelCopy := level
+			requestedPtr = &levelCopy
+		} else {
+			requestedPtr = nil
+		}
+	}
+	if model != nil && model.Reasoning != nil && !*model.Reasoning {
+		// 逐模型等级为空时 requestedPtr 为 nil；默认模型显式不推理仍需警告
+		// 说明跳过写入。
+		if requestedPtr != nil || plan.ModelReasoningLevels != nil {
+			return nil, fmt.Sprintf("默认模型 %s 声明为不支持思考等级，本次跳过默认思考等级写入。", model.ID)
+		}
 		return nil, ""
 	}
-	model := findModel(provider, plan.DefaultModelID)
-	if model == nil {
-		return plan.DefaultReasoningLevel, ""
+	if requestedPtr == nil {
+		return nil, ""
 	}
-	if model.Reasoning != nil && !*model.Reasoning {
-		return nil, fmt.Sprintf("默认模型 %s 声明为不支持思考等级，本次跳过默认思考等级写入。", model.ID)
+	if model == nil {
+		return requestedPtr, ""
 	}
 	if len(model.ReasoningLevels) == 0 {
-		return plan.DefaultReasoningLevel, ""
+		return requestedPtr, ""
 	}
-	requested := *plan.DefaultReasoningLevel
+	requested := *requestedPtr
 	for _, level := range model.ReasoningLevels {
 		if level == requested {
-			return plan.DefaultReasoningLevel, ""
+			return requestedPtr, ""
 		}
 	}
 	allowed := make([]string, 0, len(model.ReasoningLevels))

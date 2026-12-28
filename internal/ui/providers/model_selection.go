@@ -6,14 +6,24 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	domain "reins/internal/providers"
 	shared "reins/internal/ui/shared"
 )
+
+type reasoningSelectSpec struct {
+	Levels   []domain.ReasoningLevel
+	Value    func() string
+	OnChange func(string)
+	Label    string
+	TestID   string
+}
 
 type selectionItem struct {
 	ID           string
 	Name         string
 	Disabled     bool
 	DisabledText string
+	Reasoning    *reasoningSelectSpec
 }
 
 type modelSelectionList struct {
@@ -191,7 +201,7 @@ func (l modelSelectionList) Render(cx *core.Scope) core.Node {
 		rows := make([]core.Node, 0, len(visible))
 		for _, item := range visible {
 			it := item
-			rows = append(rows, ui.Checkbox{
+			rowChildren := []core.Node{ui.Checkbox{
 				Text: selectionItemLabel(it),
 				Checked: func() bool {
 					if it.Disabled {
@@ -202,6 +212,33 @@ func (l modelSelectionList) Render(cx *core.Scope) core.Node {
 				Disabled: func() bool { return loading() || it.Disabled },
 				OnChange: func(checked bool) { toggle(it, checked) },
 				TestID:   "model-selection-item-" + it.ID,
+				Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			}}
+			if reasoning := it.Reasoning; reasoning != nil && len(reasoning.Levels) > 0 && reasoning.Value != nil {
+				options := make([]ui.Option[string], 0, len(reasoning.Levels))
+				for _, level := range reasoning.Levels {
+					options = append(options, ui.Option[string]{
+						Value: string(level),
+						Label: reasoningLevelOptionLabel(level),
+					})
+				}
+				label := reasoning.Label
+				if label == "" {
+					label = modelReasoningLevelLabel(it.ID)
+				}
+				rowChildren = append(rowChildren, ui.Select[string]{
+					Options:  options,
+					Value:    reasoning.Value,
+					OnChange: reasoning.OnChange,
+					Disabled: func() bool { return loading() || it.Disabled },
+					Label:    label,
+					TestID:   reasoning.TestID,
+					Style:    core.Style{Width: core.Pt(180), FlexShrink: core.NoShrink},
+				})
+			}
+			rows = append(rows, core.View{
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)},
+				Children: rowChildren,
 			})
 		}
 		return shared.StackGap(4, rows...)

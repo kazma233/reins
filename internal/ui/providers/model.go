@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -116,6 +117,10 @@ func haveReasoningLevels(levels []domain.ReasoningLevel) []domain.ReasoningLevel
 
 func reasoningLevelOptionLabel(level domain.ReasoningLevel) string {
 	return fmt.Sprintf("%s（%s）", reasoningLevelLabel(level), string(level))
+}
+
+func modelReasoningLevelLabel(modelID string) string {
+	return modelID + " 默认思考等级"
 }
 
 func reasoningLevelsRowChip(levels []domain.ReasoningLevel) string {
@@ -328,6 +333,9 @@ type providerApplyTarget struct {
 func providerApplyTargets(state domain.ProvidersState, provider domain.ProviderView) []providerApplyTarget {
 	targets := make([]providerApplyTarget, 0, len(state.Apps))
 	for _, appState := range state.Apps {
+		if !protocolCompatible(appState, provider) {
+			continue
+		}
 		entries := entriesForProvider(appState, provider.ID)
 		var entry *domain.ProviderAppEntry
 		if len(entries) > 0 {
@@ -443,12 +451,44 @@ func containsReasoningLevel(levels []domain.ReasoningLevel, level domain.Reasoni
 }
 
 type levelOption struct {
-	Value string
-	Label string
+	Value    string
+	Label    string
+	Disabled bool
 }
 
-func toolLevelOptions(appState domain.ProviderAppState) []levelOption {
-	options := make([]levelOption, 0, len(appState.SupportedReasoningLevels)+1)
+func currentDefaultModel(appState domain.ProviderAppState, providers []domain.ProviderView) (domain.ProviderModelView, bool) {
+	entry := currentDefaultEntry(appState)
+	if entry == nil || entry.ProviderID == nil || entry.DefaultModelID == nil {
+		return domain.ProviderModelView{}, false
+	}
+	for _, provider := range providers {
+		if provider.ID != *entry.ProviderID {
+			continue
+		}
+		for _, model := range provider.Models {
+			if model.ID == *entry.DefaultModelID {
+				return model, true
+			}
+		}
+		return domain.ProviderModelView{}, false
+	}
+	return domain.ProviderModelView{}, false
+}
+
+func toolLevelOptions(appState domain.ProviderAppState, providers []domain.ProviderView) []levelOption {
+	allowed := appState.SupportedReasoningLevels
+	if model, ok := currentDefaultModel(appState, providers); ok {
+		if model.Reasoning != nil && !*model.Reasoning {
+			allowed = nil
+		} else {
+			allowed = reasoningLevelOptions(appState, model.ReasoningLevels)
+		}
+	}
+	allowedSet := map[domain.ReasoningLevel]bool{}
+	for _, level := range allowed {
+		allowedSet[level] = true
+	}
+	options := make([]levelOption, 0, len(appState.SupportedReasoningLevels)+2)
 	options = append(options, levelOption{Value: "", Label: "不设置（应用不改档位）"})
 	for _, level := range appState.SupportedReasoningLevels {
 		writes := reasoningEffortWrite(appState, level)
@@ -457,9 +497,146 @@ func toolLevelOptions(appState domain.ProviderAppState) []levelOption {
 		if writes != string(level) {
 			label = fmt.Sprintf("%s（%s，写入 %s）", reasoningLevelLabel(level), level, writes)
 		}
-		options = append(options, levelOption{Value: string(level), Label: label})
+		options = append(options, levelOption{Value: string(level), Label: label, Disabled: !allowedSet[level]})
+	}
+	// 配置文件反读出的当前档位可能超出工具支持集（如 Codex 的 none→off）：
+	// 追加为禁用项，让下拉框如实显示当前值且不可重新选择。
+	if appState.DefaultReasoningLevel != nil {
+		current := *appState.DefaultReasoningLevel
+		if current != "" && !containsReasoningLevel(appState.SupportedReasoningLevels, current) {
+			label := reasoningLevelOptionLabel(current)
+			if reasoningLevelLabel(current) == "" {
+				label = string(current)
+			}
+			options = append(options, levelOption{Value: string(current), Label: label, Disabled: true})
+		}
 	}
 	return options
+}
+
+func appStatesForTargets(state *domain.ProvidersState, apps []domain.ProviderApp) []domain.ProviderAppState {
+	out := make([]domain.ProviderAppState, 0, len(apps))
+	for _, app := range apps {
+		if appState := findAppState(state, app); appState != nil {
+			out = append(out, *appState)
+		}
+	}
+	return out
+}
+
+func perModelReasoningAppLabels(states []domain.ProviderAppState) (supported []string, unsupported []string) {
+	for _, appState := range states {
+		if appState.PerModelReasoning {
+			supported = append(supported, appLabel(appState.App))
+		} else {
+			unsupported = append(unsupported, appLabel(appState.App))
+		}
+	}
+	return supported, unsupported
+}
+
+func modelReasoningOptionsForTargets(model domain.ProviderModelView, states []domain.ProviderAppState) []domain.ReasoningLevel {
+	if model.Reasoning != nil && !*model.Reasoning {
+		return nil
+	}
+	supportedSet := map[domain.ReasoningLevel]bool{}
+	anySupported := false
+	for _, appState := range states {
+		if !appState.PerModelReasoning {
+			continue
+		}
+		current := map[domain.ReasoningLevel]bool{}
+		for _, level := range appState.SupportedReasoningLevels {
+			current[level] = true
+		}
+		if !anySupported {
+			supportedSet = current
+			anySupported = true
+			continue
+		}
+		for level := range supportedSet {
+			if !current[level] {
+				delete(supportedSet, level)
+			}
+		}
+	}
+	if !anySupported {
+		return nil
+	}
+	var base []domain.ReasoningLevel
+	if model.ReasoningLevels != nil {
+		for _, level := range model.ReasoningLevels {
+			if supportedSet[level] {
+				base = append(base, level)
+			}
+		}
+	} else {
+		for _, level := range domain.AllReasoningLevels() {
+			if supportedSet[level] {
+				base = append(base, level)
+			}
+		}
+	}
+	return haveReasoningLevels(base)
+}
+
+func initialModelReasoningLevels(provider domain.ProviderView, states []domain.ProviderAppState) map[string]domain.ReasoningLevel {
+	if supported, _ := perModelReasoningAppLabels(states); len(supported) == 0 {
+		return nil
+	}
+	levels := map[string]domain.ReasoningLevel{}
+	for _, model := range provider.Models {
+		options := modelReasoningOptionsForTargets(model, states)
+		if len(options) > 0 {
+			levels[model.ID] = options[len(options)-1]
+		} else {
+			levels[model.ID] = ""
+		}
+	}
+	return levels
+}
+
+func modelReasoningLevelsForIDs(levels map[string]domain.ReasoningLevel, ids []string) map[string]domain.ReasoningLevel {
+	if levels == nil {
+		return nil
+	}
+	out := make(map[string]domain.ReasoningLevel, len(ids))
+	for _, id := range ids {
+		out[id] = levels[id]
+	}
+	return out
+}
+
+func toolEntryModelsText(entry domain.ProviderAppEntry) string {
+	ordered := append([]string{}, entry.ModelIDs...)
+	seen := map[string]bool{}
+	for _, modelID := range ordered {
+		seen[modelID] = true
+	}
+	extras := make([]string, 0)
+	for modelID := range entry.ModelReasoningLevels {
+		if !seen[modelID] {
+			extras = append(extras, modelID)
+		}
+	}
+	sort.Strings(extras)
+	ordered = append(ordered, extras...)
+	if len(ordered) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(ordered))
+	for _, modelID := range ordered {
+		text := modelID
+		if level, ok := entry.ModelReasoningLevels[modelID]; ok && level != "" {
+			label := reasoningLevelLabel(level)
+			if label == "" {
+				label = string(level)
+			}
+			text += "（" + label + "）"
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, "、")
 }
 
 func defaultModelInSelection(defaultModelID string, modelIDs []string) string {
@@ -478,6 +655,7 @@ type applySelection struct {
 	ModelIDs              []string
 	DefaultModelID        string
 	DefaultReasoningLevel *domain.ReasoningLevel
+	ModelReasoningLevels  map[string]domain.ReasoningLevel
 }
 
 func initialApplySelection(appState *domain.ProviderAppState, provider domain.ProviderView) applySelection {
@@ -540,6 +718,8 @@ func providerApplyInput(appState *domain.ProviderAppState, provider domain.Provi
 	return domain.ApplyProviderInput{
 		ProviderID: provider.ID, App: app, ModelIDs: modelIDs,
 		DefaultModelID: selection.DefaultModelID, DefaultReasoningLevel: defaultReasoningLevel,
+		ModelReasoningLevels: modelReasoningLevelsForIDs(selection.ModelReasoningLevels, modelIDs),
+		PreserveDefaultModel: true,
 	}
 }
 
@@ -591,7 +771,7 @@ func initialSyncSelection(state domain.ProvidersState, provider domain.ProviderV
 	return out
 }
 
-func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView, app domain.ProviderApp, modelIDs []string) domain.ApplyProviderInput {
+func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView, app domain.ProviderApp, modelIDs []string, modelLevels map[string]domain.ReasoningLevel) domain.ApplyProviderInput {
 	appState := findAppState(&state, app)
 	current := initialApplySelection(appState, provider)
 	copyIDs := make([]string, len(modelIDs))
@@ -605,6 +785,8 @@ func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView
 		ProviderID: provider.ID, App: app, ModelIDs: copyIDs,
 		DefaultModelID:        defaultModelInSelection(current.DefaultModelID, modelIDs),
 		DefaultReasoningLevel: level,
+		ModelReasoningLevels:  modelReasoningLevelsForIDs(modelLevels, copyIDs),
+		PreserveDefaultModel:  true,
 	}
 }
 

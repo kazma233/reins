@@ -477,6 +477,15 @@ func (a *DshAdapter) Apply(env *support.Environment, provider *ResolvedProvider,
 	if err != nil {
 		return nil, err
 	}
+	preserveDefault := false
+	if plan.PreserveDefaultModel {
+		if defaultRow := findRow(profileOps, "agent-default-model"); defaultRow != nil {
+			config := rowConfig(defaultRow)
+			providerKey, _ := support.NodeAsStr(support.NodeGet(config, "provider"))
+			modelID, _ := support.NodeAsStr(support.NodeGet(config, "model"))
+			preserveDefault = providerKey != "" && modelID != "" && providerKey != registration
+		}
+	}
 
 	// 迁移清理：早前实验/旧版本写在全局层的 llm-pi-ai 行（仅含 reins-*
 	// 路由或为空）由本层覆盖后已失效，这里顺手删掉；含外部路由的行保留。
@@ -512,8 +521,10 @@ func (a *DshAdapter) Apply(env *support.Environment, provider *ResolvedProvider,
 	support.NodeSet(providersTable, registration, routeEntry(provider, plan))
 	config := support.YMap([2]*yaml.Node{support.YStr("providers"), providersTable})
 	profileOps = rowIntoOps(profileOps, "llm-pi-ai", "@deepseek-ai/dsh-llm-pi-ai", config)
-	profileOps = rowIntoOps(profileOps, "agent-default-model",
-		"@deepseek-ai/dsh-agent-default-model", defaultModelRow(plan, registration))
+	if !preserveDefault {
+		profileOps = rowIntoOps(profileOps, "agent-default-model",
+			"@deepseek-ai/dsh-agent-default-model", defaultModelRow(plan, registration))
+	}
 	profileContent, err := support.SerializeOps(profileOps)
 	if err != nil {
 		return nil, err

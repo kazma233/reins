@@ -17,10 +17,27 @@ type PiAdapter struct{}
 // settings 真正被修改时才写回,避免凭空创建 settings.json。reins- 条目与
 // 外部条目两条删除路径共用。
 func clearDefaultRefs(settings map[string]any, settingsPath string, entryKey string, files *[]FileOutput) error {
+	changed := false
 	if current, _ := asString(settings["defaultProvider"]); current == entryKey {
 		delete(settings, "defaultProvider")
 		delete(settings, "defaultModel")
 		delete(settings, "defaultThinkingLevel")
+		changed = true
+	}
+	if thinkingLevels, ok := asObject(settings["modelThinkingLevels"]); ok {
+		for key := range thinkingLevels {
+			if strings.HasPrefix(key, entryKey+"/") {
+				delete(thinkingLevels, key)
+				changed = true
+			}
+		}
+		if len(thinkingLevels) == 0 {
+			delete(settings, "modelThinkingLevels")
+		} else {
+			settings["modelThinkingLevels"] = thinkingLevels
+		}
+	}
+	if changed {
 		content, err := serializeJSON(settings)
 		if err != nil {
 			return err
@@ -80,6 +97,7 @@ func (a *PiAdapter) Capability() AppCapability {
 		RequiredModelFields: nil,
 		// Pi 的 models.json 逐模型写 reasoning/contextWindow/maxTokens/input。
 		UnwrittenModelFields:     nil,
+		PerModelReasoning:        true,
 		SupportedReasoningLevels: AllReasoningLevels(),
 		BehaviorNotes: []string{
 			"默认 Provider、模型与思考档写在 settings.json；移除平台时这三项随删清空。",
@@ -124,6 +142,7 @@ func (a *PiAdapter) Inspect(env *support.Environment, providers map[string]*Reso
 	}
 	defaultProvider, _ := asString(settings["defaultProvider"])
 	defaultModel, _ := asString(settings["defaultModel"])
+	thinkingLevels, _ := asObject(settings["modelThinkingLevels"])
 
 	root, err := readJSONObject(modelsPath)
 	if err != nil {
@@ -159,8 +178,25 @@ func (a *PiAdapter) Inspect(env *support.Environment, providers map[string]*Reso
 				}
 				entry.ModelIDs = modelIDs
 			}
+			levels := map[string]ReasoningLevel{}
+			for _, modelID := range entry.ModelIDs {
+				raw, ok := thinkingLevels[key+"/"+modelID]
+				if !ok {
+					continue
+				}
+				value, ok := asString(raw)
+				if !ok {
+					continue
+				}
+				if level, ok := piAIReasoning.Parse(value); ok {
+					levels[modelID] = level
+				}
+			}
 			if defaultProvider == key {
 				entry.DefaultModelID = stringPtrOrNil(defaultModel)
+			}
+			if len(levels) > 0 {
+				entry.ModelReasoningLevels = levels
 			}
 		} else {
 			entry = externalEntry(key, baseURL, hasBaseURL, []string{"外部 Provider。"}, protocol)
@@ -251,10 +287,39 @@ func (a *PiAdapter) Apply(env *support.Environment, provider *ResolvedProvider, 
 	if err != nil {
 		return nil, err
 	}
-	settings["defaultProvider"] = registration
-	settings["defaultModel"] = plan.DefaultModelID
-	if plan.DefaultReasoningLevel != nil {
-		settings["defaultThinkingLevel"] = piAIReasoning.Spell(*plan.DefaultReasoningLevel)
+	existingProvider, _ := asString(settings["defaultProvider"])
+	existingModel, _ := asString(settings["defaultModel"])
+	preserveDefault := plan.PreserveDefaultModel && existingProvider != "" && existingModel != "" &&
+		existingProvider != registration
+	if !preserveDefault {
+		settings["defaultProvider"] = registration
+		settings["defaultModel"] = plan.DefaultModelID
+		if plan.DefaultReasoningLevel != nil {
+			settings["defaultThinkingLevel"] = piAIReasoning.Spell(*plan.DefaultReasoningLevel)
+		}
+	}
+	if plan.ModelReasoningLevels != nil {
+		next := map[string]any{}
+		if existing, ok := asObject(settings["modelThinkingLevels"]); ok {
+			for key, value := range existing {
+				if strings.HasPrefix(key, registration+"/") {
+					continue
+				}
+				next[key] = value
+			}
+		}
+		for _, modelID := range plan.ModelIDs {
+			level := plan.ModelReasoningLevels[modelID]
+			if level == "" {
+				continue
+			}
+			next[registration+"/"+modelID] = piAIReasoning.Spell(level)
+		}
+		if len(next) > 0 {
+			settings["modelThinkingLevels"] = next
+		} else {
+			delete(settings, "modelThinkingLevels")
+		}
 	}
 
 	modelsContent, err := serializeJSON(root)

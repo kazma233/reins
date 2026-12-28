@@ -85,6 +85,7 @@ type workspace struct {
 	applySelected       *core.Signal[[]string]
 	applyDefaultModel   *core.Signal[string]
 	applyDefaultLevel   *core.Signal[string]
+	applyModelLevels    *core.Signal[map[string]domain.ReasoningLevel]
 	applyPreview        *core.Signal[*domain.ProviderApplyPreview]
 	applyPreviewLoading *core.Signal[bool]
 	applyPreviewError   *core.Signal[string]
@@ -95,6 +96,7 @@ type workspace struct {
 	syncTargetApps      *core.Signal[[]domain.ProviderApp]
 	syncSkipLines       *core.Signal[[]string]
 	syncSelected        *core.Signal[[]string]
+	syncModelLevels     *core.Signal[map[string]domain.ReasoningLevel]
 	syncPreviews        *core.Signal[[]domain.ProviderApplyPreview]
 	syncPreviewLoading  *core.Signal[bool]
 	syncPreviewError    *core.Signal[string]
@@ -173,6 +175,7 @@ func newWorkspace(cx *core.Scope, api API, notifier *shared.Notifier) *workspace
 	w.applySelected = newSliceSignal(cx, []string{})
 	w.applyDefaultModel = core.NewSignal(cx, "")
 	w.applyDefaultLevel = core.NewSignal(cx, "")
+	w.applyModelLevels = newMapSignal(cx, map[string]domain.ReasoningLevel{})
 	w.applyPreview = core.NewSignal(cx, (*domain.ProviderApplyPreview)(nil))
 	w.applyPreviewLoading = core.NewSignal(cx, false)
 	w.applyPreviewError = core.NewSignal(cx, "")
@@ -182,6 +185,7 @@ func newWorkspace(cx *core.Scope, api API, notifier *shared.Notifier) *workspace
 	w.syncTargetApps = newSliceSignal(cx, []domain.ProviderApp{})
 	w.syncSkipLines = newSliceSignal(cx, []string{})
 	w.syncSelected = newSliceSignal(cx, []string{})
+	w.syncModelLevels = newMapSignal(cx, map[string]domain.ReasoningLevel{})
 	w.syncPreviews = newSliceSignal(cx, []domain.ProviderApplyPreview{})
 	w.syncPreviewLoading = core.NewSignal(cx, false)
 	w.syncPreviewError = core.NewSignal(cx, "")
@@ -1160,6 +1164,11 @@ func (w *workspace) openApplyDialog(app domain.ProviderApp, providerID string) {
 	copy(modelIDs, selection.ModelIDs)
 	w.applySelected.Set(modelIDs)
 	w.applyDefaultModel.Set(selection.DefaultModelID)
+	targetStates := []domain.ProviderAppState{}
+	if appState != nil {
+		targetStates = append(targetStates, *appState)
+	}
+	w.applyModelLevels.Set(initialModelReasoningLevels(*provider, targetStates))
 	level := ""
 	if selection.DefaultReasoningLevel != nil {
 		level = string(*selection.DefaultReasoningLevel)
@@ -1178,6 +1187,7 @@ func (w *workspace) closeApplyDialog() {
 	w.applySelected.Set([]string{})
 	w.applyDefaultModel.Set("")
 	w.applyDefaultLevel.Set("")
+	w.applyModelLevels.Set(map[string]domain.ReasoningLevel{})
 	w.showWarningNotice("provider-apply-warnings", nil)
 }
 
@@ -1201,6 +1211,7 @@ func (w *workspace) currentApplyInputSnapshot() (domain.ApplyProviderInput, bool
 		ModelIDs:              w.applySelected.GetUntracked(),
 		DefaultModelID:        w.applyDefaultModel.GetUntracked(),
 		DefaultReasoningLevel: levelFromString(w.applyDefaultLevel.GetUntracked()),
+		ModelReasoningLevels:  w.applyModelLevels.GetUntracked(),
 	}
 	return providerApplyInput(appState, *provider, app, selection), true
 }
@@ -1254,6 +1265,23 @@ func (w *workspace) setApplySelection(ids []string) {
 	copy(copyIDs, ids)
 	w.applySelected.Set(copyIDs)
 	w.applyDefaultModel.Set(defaultModelInSelection(w.applyDefaultModel.GetUntracked(), copyIDs))
+	w.runApplyPreview()
+}
+
+func setModelReasoningLevelValue(levels *core.Signal[map[string]domain.ReasoningLevel], modelID, value string) {
+	next := map[string]domain.ReasoningLevel{}
+	for key, level := range levels.GetUntracked() {
+		next[key] = level
+	}
+	next[modelID] = domain.ReasoningLevel(value)
+	levels.Set(next)
+}
+
+func (w *workspace) setApplyModelLevel(modelID string, value string) {
+	if !w.applyOpen.GetUntracked() {
+		return
+	}
+	setModelReasoningLevelValue(w.applyModelLevels, modelID, value)
 	w.runApplyPreview()
 }
 
@@ -1359,6 +1387,12 @@ func (w *workspace) openSyncDialog(providerID, mode string, targetApps []domain.
 	selectedCopy := make([]string, len(initial))
 	copy(selectedCopy, initial)
 	w.syncSelected.Set(selectedCopy)
+	state := w.state.GetUntracked()
+	if provider := providerById(state, providerID); provider != nil {
+		w.syncModelLevels.Set(initialModelReasoningLevels(*provider, appStatesForTargets(state, targetApps)))
+	} else {
+		w.syncModelLevels.Set(map[string]domain.ReasoningLevel{})
+	}
 	w.syncPreviews.Set([]domain.ProviderApplyPreview{})
 	w.syncPreviewError.Set("")
 	w.syncPreviewLoading.Set(false)
@@ -1377,6 +1411,7 @@ func (w *workspace) closeSyncDialog() {
 	w.syncPreviewError.Set("")
 	w.syncPreviews.Set([]domain.ProviderApplyPreview{})
 	w.syncSelected.Set([]string{})
+	w.syncModelLevels.Set(map[string]domain.ReasoningLevel{})
 	w.syncResultWarnings = nil
 }
 
@@ -1396,9 +1431,10 @@ func (w *workspace) runSyncPreview() {
 		w.showWarningNotice("provider-sync-warnings", w.syncResultWarnings)
 		return
 	}
+	modelLevels := w.syncModelLevels.GetUntracked()
 	inputs := make([]domain.ApplyProviderInput, 0, len(targets))
 	for _, app := range targets {
-		inputs = append(inputs, providerSyncInput(*state, *provider, app, selected))
+		inputs = append(inputs, providerSyncInput(*state, *provider, app, selected, modelLevels))
 	}
 	resultWarnings := append([]string(nil), w.syncResultWarnings...)
 	seq := w.syncSeq.Next()
@@ -1487,6 +1523,15 @@ func (w *workspace) setSyncSelection(ids []string) {
 	w.runSyncPreview()
 }
 
+func (w *workspace) setSyncModelLevel(modelID string, value string) {
+	if !w.syncOpen.GetUntracked() {
+		return
+	}
+	setModelReasoningLevelValue(w.syncModelLevels, modelID, value)
+	w.syncResultWarnings = nil
+	w.runSyncPreview()
+}
+
 func (w *workspace) syncConfirmable() bool {
 	return !w.runningAction.Get() && len(w.syncSelected.Get()) > 0 &&
 		len(w.syncPreviews.Get()) > 0 && !w.syncPreviewLoading.Get()
@@ -1515,6 +1560,7 @@ func (w *workspace) confirmSync() {
 	copy(skipLines, w.syncSkipLines.GetUntracked())
 	selected := make([]string, len(w.syncSelected.GetUntracked()))
 	copy(selected, w.syncSelected.GetUntracked())
+	modelLevels := w.syncModelLevels.GetUntracked()
 	mode := w.syncMode.GetUntracked()
 	verb := "同步"
 	if mode == "apply" {
@@ -1522,7 +1568,7 @@ func (w *workspace) confirmSync() {
 	}
 	inputs := make([]domain.ApplyProviderInput, 0, len(targets))
 	for _, app := range targets {
-		inputs = append(inputs, providerSyncInput(*state, providerCopy, app, selected))
+		inputs = append(inputs, providerSyncInput(*state, providerCopy, app, selected, modelLevels))
 	}
 	previewLines := previewWarningLines(w.syncPreviews.GetUntracked())
 	multiTarget := len(targets) > 1

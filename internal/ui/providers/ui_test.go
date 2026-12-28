@@ -181,7 +181,9 @@ func makeAppState(app agents.ProviderApp, mut ...func(*domain.ProviderAppState))
 		SupportedProtocols:       []domain.ProviderProtocol{domain.ProtocolOpenaiResponses, domain.ProtocolOpenaiChatCompletions, domain.ProtocolAnthropicMessages},
 		SupportedReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh},
 		ReasoningLevelWrites:     []domain.ReasoningEffortWrite{{Level: domain.ReasoningLow, Writes: "low"}, {Level: domain.ReasoningHigh, Writes: "high"}},
-		Additive:                 true, Entries: []domain.ProviderAppEntry{}, BehaviorNotes: []string{},
+		Additive:                 true,
+		PerModelReasoning:        app != agents.ProviderDsh && app != agents.ProviderZcode,
+		Entries:                  []domain.ProviderAppEntry{}, BehaviorNotes: []string{},
 	}
 	if app == agents.ProviderCodex {
 		s.ApplyNotes = []string{domain.CodexRestartHint}

@@ -472,7 +472,7 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 	app.Press("role:option Alpha · Model B")
 	input := waitInput(t, applyInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderCodex })
 	if input.ProviderID != "alpha" || !slicesEqual(input.ModelIDs, []string{"model-a", "model-b"}) || input.DefaultModelID != "model-b" ||
-		input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningLow {
+		input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningLow || input.PreserveDefaultModel {
 		t.Fatalf("default model input = %+v", input)
 	}
 	// 刷新返回更新后的默认模型 b；卡片刷新，不整页重读。
@@ -527,6 +527,99 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 	<-appStateCalls
 	app.Press("id:tools-close")
 	app.WaitForGone("id:provider-tools-drawer", time.Second)
+}
+
+func TestPROV16ToolDefaultReasoningOptionsFollowDefaultModel(t *testing.T) {
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml",
+		Providers: []domain.ProviderView{{
+			ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
+			BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+			Models: []domain.ProviderModelView{
+				{ID: "model-a", Label: "Model A", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+				{ID: "model-b", Label: "Model B", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningMedium}},
+			},
+		}},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
+				s.Additive = false
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
+				s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}
+				s.DefaultReasoningLevel = levelPointer(domain.ReasoningLow)
+				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+					e.ModelIDs = []string{"model-a", "model-b"}
+					e.DefaultModelID = stringPointer("model-a")
+					e.ModelReasoningLevels = map[string]domain.ReasoningLevel{
+						"model-a": domain.ReasoningHigh,
+						"model-b": domain.ReasoningMedium,
+					}
+				})}
+			}),
+		},
+	}
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:providers-open-tools")
+	app.WaitFor("id:provider-tools-drawer", time.Second)
+	app.WaitFor("id:tool-card-codex", time.Second)
+	if !app.Exists("id:tool-entry-models-codex-reins-alpha >> text:model-a（高）、model-b（中）") {
+		t.Fatal("工具配置模型列应显示每个模型的思考等级")
+	}
+
+	app.Press("id:tool-default-level-codex")
+	if low := app.Find("role:option 低（low）"); low == nil || low.Props.Disabled {
+		t.Fatalf("Model A 应支持 low：%+v", low)
+	}
+	if high := app.Find("role:option 高（high）"); high == nil || high.Props.Disabled {
+		t.Fatalf("Model A 应支持 high：%+v", high)
+	}
+	if medium := app.Find("role:option 中（medium）"); medium == nil || !medium.Props.Disabled {
+		t.Fatalf("Model A 不支持 medium，应禁用：%+v", medium)
+	}
+	if none := app.Find("role:option 不设置（应用不改档位）"); none == nil || none.Props.Disabled {
+		t.Fatalf("不设置应始终可选：%+v", none)
+	}
+	app.Key("Escape")
+}
+
+func TestPROV16ToolDefaultReasoningKeepsUnsupportedCurrentOption(t *testing.T) {
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml",
+		Providers: []domain.ProviderView{{
+			ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
+			BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+			Models: []domain.ProviderModelView{
+				{ID: "model-a", Label: "Model A", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+			},
+		}},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
+				s.Additive = false
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
+				s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}
+				s.DefaultReasoningLevel = levelPointer(domain.ReasoningOff)
+				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+					e.ModelIDs = []string{"model-a"}
+					e.DefaultModelID = stringPointer("model-a")
+				})}
+			}),
+		},
+	}
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:providers-open-tools")
+	app.WaitFor("id:provider-tools-drawer", time.Second)
+	app.WaitFor("id:tool-card-codex", time.Second)
+	if !app.Exists("id:tool-default-level-codex >> text:无（off）") {
+		t.Fatal("超出工具支持集的当前档位应显示为下拉框当前值")
+	}
+	app.Press("id:tool-default-level-codex")
+	if off := app.Find("role:option 无（off）"); off == nil || !off.Props.Disabled {
+		t.Fatalf("超出支持集的当前档位选项应禁用：%+v", off)
+	}
+	app.Key("Escape")
 }
 
 func TestPROV16ToolDefaultReasoningWarningNotification(t *testing.T) {

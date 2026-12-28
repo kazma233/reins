@@ -224,9 +224,14 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 		}
 		return core.View{TestID: "provider-apply-blockers", Children: []core.Node{shared.StackGap(2, items...)}}
 	})
+	targetStates := []domain.ProviderAppState{}
+	if appState != nil {
+		targetStates = append(targetStates, *appState)
+	}
 	items := make([]selectionItem, 0, len(providerCopy.Models))
 	for _, model := range providerCopy.Models {
-		items = append(items, selectionItem{ID: model.ID, Name: model.Label})
+		items = append(items, modelReasoningSelectionItem(
+			model, targetStates, w.applyModelLevels, w.setApplyModelLevel, "provider-apply-model-reasoning-"))
 	}
 	previewArea := core.Dynamic(func(cx *core.Scope) core.Node {
 		if w.applyPreviewError.Get() != "" {
@@ -260,6 +265,9 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 		})
 	})
 	fixedNote := "本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。"
+	if supported, _ := perModelReasoningAppLabels(targetStates); len(supported) > 0 {
+		fixedNote = "本次更新模型选择与各模型的默认思考等级，不改默认模型；需要切换默认模型请到「工具配置」。"
+	}
 	footer := []core.Node{
 		shared.Spacer(),
 		ui.Button{
@@ -295,6 +303,7 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 				EmptyText: "该提供商还没有模型。",
 				TestID:    "provider-apply-model-list",
 			},
+			perModelReasoningHint("provider-apply-model-reasoning", targetStates),
 			shared.Muted(fixedNote),
 			previewArea,
 		},
@@ -347,11 +356,17 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 	for _, app := range targetApps {
 		targetsText = append(targetsText, appLabel(app))
 	}
+	targetStates := appStatesForTargets(state, targetApps)
+	perModelSupported, _ := perModelReasoningAppLabels(targetStates)
 	scope := "各工具"
 	if isApply {
 		scope = "所选工具"
 	}
-	hintText := "参与" + modeLabel + "：" + strings.Join(targetsText, "、") + "。勾选的模型会写入并保留在" + scope + "的本提供商条目里，未勾选的会被移除；" + scope + "的默认模型与思考等级保持当前值。"
+	tail := scope + "的默认模型与思考等级保持当前值。"
+	if len(perModelSupported) > 0 {
+		tail = scope + "的默认模型保持当前值，默认思考等级按下方模型设置写入。"
+	}
+	hintText := "参与" + modeLabel + "：" + strings.Join(targetsText, "、") + "。勾选的模型会写入并保留在" + scope + "的本提供商条目里，未勾选的会被移除；" + tail
 	hints := []core.Node{shared.Muted(hintText)}
 	if len(skipLines) > 0 {
 		skipText := "未" + modeLabel + "：" + strings.Join(skipLines, "；") + "。"
@@ -375,7 +390,8 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 	}
 	items := make([]selectionItem, 0, len(providerCopy.Models))
 	for _, model := range providerCopy.Models {
-		items = append(items, selectionItem{ID: model.ID, Name: model.Label})
+		items = append(items, modelReasoningSelectionItem(
+			model, targetStates, w.syncModelLevels, w.setSyncModelLevel, "provider-sync-model-reasoning-"))
 	}
 	previewArea := core.Dynamic(func(cx *core.Scope) core.Node {
 		if w.syncPreviewError.Get() != "" {
@@ -445,11 +461,50 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 				EmptyText: "该提供商还没有模型。",
 				TestID:    "provider-sync-model-list",
 			},
+			perModelReasoningHint("provider-sync-model-reasoning", targetStates),
 			previewArea,
 		},
 		Footer:      footer,
 		CloseTestID: "provider-sync-close",
 	})
+}
+
+func modelReasoningSelectionItem(
+	model domain.ProviderModelView,
+	targetStates []domain.ProviderAppState,
+	levels *core.Signal[map[string]domain.ReasoningLevel],
+	onChange func(modelID, value string),
+	testIDPrefix string,
+) selectionItem {
+	modelID := model.ID
+	item := selectionItem{ID: modelID, Name: model.Label}
+	options := modelReasoningOptionsForTargets(model, targetStates)
+	if len(options) == 0 {
+		return item
+	}
+	item.Reasoning = &reasoningSelectSpec{
+		Levels: options,
+		Value:  func() string { return string(levels.Get()[modelID]) },
+		OnChange: func(value string) {
+			onChange(modelID, value)
+		},
+		Label:  modelReasoningLevelLabel(modelID),
+		TestID: testIDPrefix + modelID,
+	}
+	return item
+}
+
+func perModelReasoningHint(testID string, targetStates []domain.ProviderAppState) core.Node {
+	supported, unsupported := perModelReasoningAppLabels(targetStates)
+	if len(supported) == 0 {
+		return core.Group(nil)
+	}
+	hint := "每个模型的默认思考等级会写入 " + strings.Join(supported, "、") + "；默认取模型支持的最高档。"
+	if len(unsupported) > 0 {
+		hint = "每个模型的默认思考等级只对 " + strings.Join(supported, "、") + " 生效；" +
+			strings.Join(unsupported, "、") + " 不支持按模型设置默认思考等级，设置对它们无效。"
+	}
+	return core.View{TestID: testID, Children: []core.Node{shared.Muted(hint)}}
 }
 
 func targetModeLabel(additive bool) string {

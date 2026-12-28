@@ -62,6 +62,7 @@ func (a *ClaudeAdapter) Capability() AppCapability {
 	return AppCapability{
 		SupportedProtocols:   []ProviderProtocol{ProtocolAnthropicMessages},
 		Additive:             false,
+		PerModelReasoning:    true,
 		RequiredModelFields:  nil,
 		UnwrittenModelFields: []ModelField{FieldSupportsImages, FieldReasoning},
 		// 窗口与最大输出已写 env；图像输入与 per-model 推理能力在
@@ -132,6 +133,22 @@ func (a *ClaudeAdapter) Inspect(env *support.Environment, providers map[string]*
 		entry = appliedEntry("env", matched, baseURL, true, modelListOrEmpty(model), stringPtrOrNil(model),
 			// Claude 的 env 写法语义固定为 Anthropic Messages，无字段可反推。
 			protocolPtr(ProtocolAnthropicMessages))
+		modelSettings, _ := asObject(root["modelSettings"])
+		levels := map[string]ReasoningLevel{}
+		for modelID, raw := range modelSettings {
+			settings, ok := asObject(raw)
+			if !ok {
+				continue
+			}
+			if effort, ok := asString(settings["effortLevel"]); ok {
+				if level, ok := identityReasoning.Parse(effort); ok {
+					levels[modelID] = level
+				}
+			}
+		}
+		if len(levels) > 0 {
+			entry.ModelReasoningLevels = levels
+		}
 		if _, has := envTable[claudeAuthTokenKey]; !has {
 			entry.Notes = append(entry.Notes, fmt.Sprintf("缺少 %s，应用后才能生效。", claudeAuthTokenKey))
 		}
@@ -196,6 +213,35 @@ func (a *ClaudeAdapter) Apply(env *support.Environment, provider *ResolvedProvid
 	root["model"] = plan.DefaultModelID
 	if plan.DefaultReasoningLevel != nil {
 		root["effortLevel"] = identityReasoning.Spell(*plan.DefaultReasoningLevel)
+	}
+	if plan.ModelReasoningLevels != nil {
+		modelSettings, _ := asObject(root["modelSettings"])
+		if modelSettings == nil {
+			modelSettings = map[string]any{}
+		}
+		for _, modelID := range plan.ModelIDs {
+			entry, _ := asObject(modelSettings[modelID])
+			if entry == nil {
+				entry = map[string]any{}
+			}
+			level := plan.ModelReasoningLevels[modelID]
+			if level != "" {
+				entry["effortLevel"] = identityReasoning.Spell(level)
+				modelSettings[modelID] = entry
+				continue
+			}
+			delete(entry, "effortLevel")
+			if len(entry) == 0 {
+				delete(modelSettings, modelID)
+			} else {
+				modelSettings[modelID] = entry
+			}
+		}
+		if len(modelSettings) > 0 {
+			root["modelSettings"] = modelSettings
+		} else {
+			delete(root, "modelSettings")
+		}
 	}
 
 	content, err := serializeJSON(root)

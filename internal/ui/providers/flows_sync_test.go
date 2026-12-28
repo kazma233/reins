@@ -100,7 +100,7 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureNotification(t *testing.T) {
 	app.WaitFor("id:provider-sync-dialog", time.Second)
 	app.Find("text:同步 Alpha 的模型目录")
 	app.Find("id:provider-sync-dialog >> text:同步到工具")
-	if !app.Exists("id:provider-sync-dialog >> text:参与同步：Codex、OpenCode。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。") {
+	if !app.Exists("id:provider-sync-dialog >> text:参与同步：Codex、OpenCode。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型保持当前值，默认思考等级按下方模型设置写入。") {
 		t.Fatal("sync hint missing")
 	}
 	if !app.Exists("id:provider-sync-dialog >> text:未同步：Claude Code（Claude Code 不支持协议 OpenAI Responses）。") {
@@ -113,7 +113,7 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureNotification(t *testing.T) {
 	// 预览按目标顺序请求：Codex -> OpenCode；input 使用 providerSyncInput。
 	first := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderCodex })
 	if !slicesEqual(first.ModelIDs, []string{"model-b", "model-a"}) || first.DefaultModelID != "model-b" ||
-		first.DefaultReasoningLevel == nil || *first.DefaultReasoningLevel != domain.ReasoningHigh {
+		first.DefaultReasoningLevel == nil || *first.DefaultReasoningLevel != domain.ReasoningHigh || !first.PreserveDefaultModel {
 		t.Fatalf("codex preview input = %+v", first)
 	}
 	second := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderOpencode })
@@ -330,7 +330,7 @@ func TestPROV12BatchApplyModeAndTargetRemains(t *testing.T) {
 	if !app.Exists(`id:provider-sync-dialog >> text:"应用到工具"`) {
 		t.Fatal("apply eyebrow missing")
 	}
-	if !app.Exists("id:provider-sync-dialog >> text:参与应用：Codex、Pi。勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型与思考等级保持当前值。") {
+	if !app.Exists("id:provider-sync-dialog >> text:参与应用：Codex、Pi。勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型保持当前值，默认思考等级按下方模型设置写入。") {
 		t.Fatal("apply hint missing")
 	}
 	app.Find("text:确认应用")
@@ -369,14 +369,15 @@ func TestPROV13ApplyBlockersAndEmptyCatalog(t *testing.T) {
 	app.WaitFor("id:provider-card-alpha", time.Second)
 	app.Press("id:provider-apply-targets-alpha")
 	app.WaitFor("id:provider-apply-target-dialog", time.Second)
-	row := app.Find("id:apply-target-row-codex")
-	_ = row
-	// Codex 协议不兼容 + 无 Key + 空目录；按钮禁用且无障碍名列出阻断。
-	action := app.Find("id:apply-target-action-codex")
-	if !action.Props.Disabled || !strings.Contains(action.Props.Label, "不支持协议") || !strings.Contains(action.Props.Label, "API Key") || !strings.Contains(action.Props.Label, "还没有模型") {
+	// Codex 协议不兼容，直接不展示；Claude 协议兼容但无 Key + 空目录，保持禁用并列出阻断。
+	if app.Exists("id:apply-target-row-codex") {
+		t.Fatal("协议不兼容的 Codex 不应展示")
+	}
+	action := app.Find("id:apply-target-action-claude")
+	if !action.Props.Disabled || strings.Contains(action.Props.Label, "不支持协议") || !strings.Contains(action.Props.Label, "API Key") || !strings.Contains(action.Props.Label, "还没有模型") {
 		t.Fatalf("blocked label = %q disabled=%v", action.Props.Label, action.Props.Disabled)
 	}
-	if !app.Find("id:apply-target-check-codex").Props.Disabled {
+	if !app.Find("id:apply-target-check-claude").Props.Disabled {
 		t.Fatal("checkbox should be disabled for blockers")
 	}
 	if !app.Find("id:provider-target-batch").Props.Disabled {

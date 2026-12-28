@@ -92,6 +92,8 @@ type AppCapability struct {
 	// Additive：true = 多 Provider 并存（新增条目）；false = 单活动
 	// Provider（应用即替换）。
 	Additive bool
+	// PerModelReasoning：支持为每个模型单独写入默认思考等级。
+	PerModelReasoning bool
 	// RequiredModelFields：目标工具必填的模型元数据；缺失时应用按钮禁用
 	// 并列出缺失项。v1 五个工具暂无硬必填项，机制保留待 unverified 项
 	// 验证后填充。
@@ -218,9 +220,25 @@ func ProtocolLabel(protocol ProviderProtocol) string {
 	return ""
 }
 
+// modelReasoningLevel：取某模型应写入的默认思考等级。ModelReasoningLevels
+// 为 nil 时沿用旧的单一 DefaultReasoningLevel 行为；非 nil 时以逐模型映射为
+// 准，缺失或空值表示该模型不写默认思考等级。
+func modelReasoningLevel(plan *ApplyProviderInput, modelID string, fallback *ReasoningLevel) *ReasoningLevel {
+	if plan.ModelReasoningLevels != nil {
+		level, ok := plan.ModelReasoningLevels[modelID]
+		if !ok || level == "" {
+			return nil
+		}
+		copyLevel := level
+		return &copyLevel
+	}
+	return fallback
+}
+
 // DefaultReasoningLevelChecker：需要按默认模型能力调整默认档的适配器实现。
-// ValidatePlan 在工具能力校验后调用；返回实际写入档位（nil 表示跳过默认档
-// 写入）与不阻断警告，空 warning 表示按传入档位写入。
+// ValidatePlan 在工具能力校验后调用（逐模型计划下也会调用以产生默认模型
+// 非推理告警）；返回实际写入档位（nil 表示跳过默认档写入）与不阻断警告，
+// 空 warning 表示按传入档位写入。
 type DefaultReasoningLevelChecker interface {
 	CheckDefaultReasoningLevel(provider *ResolvedProvider, plan *ApplyProviderInput) (*ReasoningLevel, string)
 }
@@ -228,6 +246,9 @@ type DefaultReasoningLevelChecker interface {
 // ValidatePlan：应用前置校验——模型选择合法 + 必填元数据齐全；返回实际写入
 // 计划与不阻断警告。默认思考等级不可用时优先降为受支持的最近低档，没有更低
 // 可用档位才从计划中移除，不阻断模型目录应用。
+//
+// 逐模型默认思考等级按工具 supported 集合同口径校验/降档/跳过；不支持逐模型
+// 设置的工具（DSH/ZCode）忽略该字段，只走旧 DefaultReasoningLevel 校验。
 func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyProviderInput) (*ApplyProviderInput, []string, error) {
 	if len(plan.ModelIDs) == 0 {
 		return nil, nil, errors.New("至少选择一个模型。")
@@ -255,16 +276,33 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 	effective := *plan
 	var warnings []string
 	capability := adapter.Capability()
-	if plan.DefaultReasoningLevel != nil {
-		requested := *plan.DefaultReasoningLevel
-		supported := false
-		for _, level := range capability.SupportedReasoningLevels {
-			if level == requested {
-				supported = true
-				break
+	perModelPlan := capability.PerModelReasoning && plan.ModelReasoningLevels != nil
+	if perModelPlan {
+		normalized := make(map[string]ReasoningLevel, len(plan.ModelIDs))
+		for _, modelID := range plan.ModelIDs {
+			requested := plan.ModelReasoningLevels[modelID]
+			if requested == "" || reasoningLevelSupported(capability.SupportedReasoningLevels, requested) {
+				normalized[modelID] = requested
+				continue
+			}
+			if fallback, ok := lowerSupportedReasoningLevel(capability.SupportedReasoningLevels, requested); ok {
+				normalized[modelID] = fallback
+				warnings = append(warnings, fmt.Sprintf("%s 不支持思考等级 %s，模型 %s 的默认思考等级降为 %s。",
+					ProviderAppLabel(adapter.ID()), requested.WriteForm(), modelID, adapter.ReasoningDialect().Spell(fallback)))
+			} else {
+				normalized[modelID] = ""
+				warnings = append(warnings, fmt.Sprintf("%s 不支持思考等级 %s，本次跳过模型 %s 的默认思考等级写入。",
+					ProviderAppLabel(adapter.ID()), requested.WriteForm(), modelID))
 			}
 		}
-		if !supported {
+		effective.ModelReasoningLevels = normalized
+	}
+	// 旧 DefaultReasoningLevel 字段仍被 Claude Code（顶层 effortLevel）与 Pi
+	// （defaultThinkingLevel）消费，逐模型模式下也要校验；Codex/OpenCode/Grok
+	// 在 map 非 nil 时以 map 为准。
+	if plan.DefaultReasoningLevel != nil {
+		requested := *plan.DefaultReasoningLevel
+		if !reasoningLevelSupported(capability.SupportedReasoningLevels, requested) {
 			if fallback, ok := lowerSupportedReasoningLevel(capability.SupportedReasoningLevels, requested); ok {
 				fallbackCopy := fallback
 				effective.DefaultReasoningLevel = &fallbackCopy
@@ -277,9 +315,17 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 			}
 		}
 	}
-	if checker, ok := adapter.(DefaultReasoningLevelChecker); ok && effective.DefaultReasoningLevel != nil {
+	if checker, ok := adapter.(DefaultReasoningLevelChecker); ok &&
+		(perModelPlan || effective.DefaultReasoningLevel != nil) {
 		adjusted, warning := checker.CheckDefaultReasoningLevel(provider, &effective)
 		effective.DefaultReasoningLevel = adjusted
+		if perModelPlan {
+			if adjusted != nil {
+				effective.ModelReasoningLevels[effective.DefaultModelID] = *adjusted
+			} else {
+				effective.ModelReasoningLevels[effective.DefaultModelID] = ""
+			}
+		}
 		if warning != "" {
 			warnings = append(warnings, warning)
 		}
@@ -312,6 +358,15 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 	}
 	warnings = dedupStrings(warnings)
 	return &effective, warnings, nil
+}
+
+func reasoningLevelSupported(supported []ReasoningLevel, level ReasoningLevel) bool {
+	for _, candidate := range supported {
+		if candidate == level {
+			return true
+		}
+	}
+	return false
 }
 
 // lowerSupportedReasoningLevel：在受支持档位中取低于 requested 的最高档，
@@ -556,6 +611,7 @@ func EmptyState(app ProviderApp, configPaths []string) *ProviderAppState {
 		SupportedReasoningLevels: append([]ReasoningLevel{}, capability.SupportedReasoningLevels...),
 		ReasoningLevelWrites:     reasoningLevelWrites,
 		Additive:                 capability.Additive,
+		PerModelReasoning:        capability.PerModelReasoning,
 		UnwrittenModelFields:     unwritten,
 		BehaviorNotes:            behaviorNotes,
 		ApplyNotes:               applyNotes,

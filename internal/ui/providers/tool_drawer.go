@@ -227,10 +227,14 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 		},
 	))
 	if len(appState.SupportedReasoningLevels) > 0 {
-		levelOpts := toolLevelOptions(appState)
+		levelOpts := toolLevelOptions(appState, providers)
 		uiLevelOpts := make([]ui.Option[string], 0, len(levelOpts))
 		for _, option := range levelOpts {
-			uiLevelOpts = append(uiLevelOpts, ui.Option[string]{Value: option.Value, Label: option.Label})
+			opt := option
+			uiLevelOpts = append(uiLevelOpts, ui.Option[string]{
+				Value: opt.Value, Label: opt.Label,
+				Disabled: func() bool { return opt.Disabled },
+			})
 		}
 		hasDefaultEntry := currentDefaultEntry(appState) != nil
 		defaultsChildren = append(defaultsChildren, shared.StackGap(4,
@@ -434,10 +438,7 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 			protocolText = label
 		}
 	}
-	modelsText := "—"
-	if len(entryCopy.ModelIDs) > 0 {
-		modelsText = strings.Join(entryCopy.ModelIDs, "、")
-	}
+	modelsText := toolEntryModelsText(entryCopy)
 	actionNodes := make([]core.Node, 0, 2)
 	if provider := reapplyProvider(entryCopy, providers); provider != nil {
 		providerCopy := *provider

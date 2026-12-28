@@ -120,15 +120,8 @@ func TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode(t *testing.T) {
 	if app.Exists("id:apply-target-replace-opencode") {
 		t.Fatal("additive tool must not show replace badge")
 	}
-	if !app.Find("id:apply-target-check-claude").Props.Disabled {
-		t.Fatal("blocked Claude checkbox must be disabled")
-	}
-	claudeAction := app.Find("id:apply-target-action-claude")
-	if !claudeAction.Props.Disabled {
-		t.Fatal("blocked Claude action must be disabled")
-	}
-	if !strings.Contains(claudeAction.Props.Label, "应用：") || !strings.Contains(claudeAction.Props.Label, "不支持协议") {
-		t.Fatalf("blocked action label = %q", claudeAction.Props.Label)
+	if app.Exists("id:apply-target-row-claude") || app.Exists("id:apply-target-check-claude") {
+		t.Fatal("协议不支持的工具不应出现在应用中")
 	}
 	if label := app.Find("id:apply-target-action-codex").Props.Label; label != "调整" {
 		t.Fatalf("codex action label = %q", label)
@@ -257,11 +250,12 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	app.Find("text:应用 Alpha 到 Codex")
 	app.Find("text:该工具只保留一个活动聚合提供商，本次应用会替换旧提供商的配置。")
 	app.Find("text:" + domain.CodexRestartHint)
-	app.Find("text:本次只更新模型选择，不改默认模型与默认思考等级；需要切换默认设置请到「工具配置」。")
+	app.Find("text:本次更新模型选择与各模型的默认思考等级，不改默认模型；需要切换默认模型请到「工具配置」。")
 	app.Find("text:已选 1 / 3")
 
 	in := <-previewInputs
-	if !slicesEqual(in.ModelIDs, []string{"model-b"}) || in.DefaultModelID != "model-b" || in.DefaultReasoningLevel == nil || *in.DefaultReasoningLevel != domain.ReasoningHigh {
+	if !slicesEqual(in.ModelIDs, []string{"model-b"}) || in.DefaultModelID != "model-b" || in.DefaultReasoningLevel == nil || *in.DefaultReasoningLevel != domain.ReasoningHigh ||
+		!in.PreserveDefaultModel {
 		t.Fatalf("initial apply input = %+v", in)
 	}
 	app.WaitFor("id:provider-apply-diff", time.Second)
@@ -501,4 +495,156 @@ func TestPROV09NestedDialogsEscapeCloseOrder(t *testing.T) {
 	app.Find("id:provider-apply-target-dialog")
 	app.Key("Escape")
 	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}
+
+func TestPROV10PerModelReasoningSettingsAndUnsupportedIgnored(t *testing.T) {
+	alpha := domain.ProviderView{
+		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
+		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		Models: []domain.ProviderModelView{
+			{ID: "model-a", Label: "Model A", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+			{ID: "model-b", Label: "Model B", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium}},
+			{ID: "model-c", Label: "Model C", Reasoning: boolPointer(false), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow}},
+		},
+	}
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml", Providers: []domain.ProviderView{alpha},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) {
+				s.Additive = false
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
+				s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningMinimal, domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}
+			}),
+			makeAppState(agents.ProviderDsh, func(s *domain.ProviderAppState) {
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
+			}),
+		},
+	}
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	previewInputs := make(chan domain.ApplyProviderInput, 16)
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		previewInputs <- input
+		return previewFor(input), nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+
+	// 单工具应用到支持逐模型设置的 Codex：展示设置，按模型能力给出最高档默认值。
+	app.Press("id:apply-target-action-codex")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	app.Find("id:provider-apply-model-reasoning")
+	app.Find("id:provider-apply-model-reasoning >> text:每个模型的默认思考等级会写入 Codex；默认取模型支持的最高档。")
+	app.Find("id:provider-apply-model-list >> id:provider-apply-model-reasoning-model-a")
+	checkboxFrame := app.Find("id:model-selection-item-model-a").WindowFrame()
+	selectFrame := app.Find("id:provider-apply-model-reasoning-model-a").WindowFrame()
+	checkboxCenterY := checkboxFrame.Origin.Y + checkboxFrame.Size.Height/2
+	selectCenterY := selectFrame.Origin.Y + selectFrame.Size.Height/2
+	if dy := selectCenterY - checkboxCenterY; dy < -1 || dy > 1 || selectFrame.Origin.X < checkboxFrame.Origin.X+checkboxFrame.Size.Width {
+		t.Fatalf("思考等级设置应紧跟在模型同一行后面：checkbox=%+v select=%+v", checkboxFrame, selectFrame)
+	}
+	if !app.Exists("id:provider-apply-model-reasoning-model-a >> text:高（high）") {
+		t.Fatal("model-a 默认应为模型最高档 high")
+	}
+	if !app.Exists("id:provider-apply-model-reasoning-model-b >> text:中（medium）") {
+		t.Fatal("model-b 默认应为模型最高档 medium")
+	}
+	if app.Exists("id:provider-apply-model-reasoning-model-c") {
+		t.Fatal("不支持推理的模型不应展示思考等级设置")
+	}
+	initial := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderCodex })
+	if initial.ModelReasoningLevels["model-a"] != domain.ReasoningHigh ||
+		initial.ModelReasoningLevels["model-b"] != domain.ReasoningMedium ||
+		initial.ModelReasoningLevels["model-c"] != "" {
+		t.Fatalf("初始逐模型思考等级 = %v", initial.ModelReasoningLevels)
+	}
+	app.Press("id:provider-apply-model-reasoning-model-a")
+	if app.Exists("role:option 中（medium）") || app.Exists("role:option 最高（max）") {
+		t.Fatal("模型不支持的思考等级不应出现在选项里")
+	}
+	if !app.Exists("role:option 低（low）") || !app.Exists("role:option 高（high）") {
+		t.Fatal("模型支持的思考等级应可选")
+	}
+	app.Press("role:option 低（low）")
+	changed := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool {
+		return v.App == agents.ProviderCodex && v.ModelReasoningLevels["model-a"] == domain.ReasoningLow
+	})
+	if changed.ModelReasoningLevels["model-b"] != domain.ReasoningMedium {
+		t.Fatalf("修改 model-a 不应影响其他模型：%v", changed.ModelReasoningLevels)
+	}
+	app.Press("id:provider-apply-close")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+
+	// 单工具应用到不支持逐模型设置的 DSH：不展示设置。
+	app.Press("id:apply-target-action-dsh")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	if app.Exists("id:provider-apply-model-reasoning") {
+		t.Fatal("DSH 不支持逐模型思考等级，不应展示设置")
+	}
+	app.Press("id:provider-apply-close")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+
+	// 批量应用混合目标：有支持的工具就展示，并对不支持的工具给出灰色提示。
+	app.Press("id:apply-target-check-codex")
+	app.Press("id:apply-target-check-dsh")
+	app.Press("id:provider-target-batch")
+	app.WaitFor("id:provider-sync-dialog", time.Second)
+	app.Find("id:provider-sync-model-reasoning")
+	app.Find("id:provider-sync-model-reasoning >> text:每个模型的默认思考等级只对 Codex 生效；DeepSeek Harness 不支持按模型设置默认思考等级，设置对它们无效。")
+	app.Find("id:provider-sync-model-list >> id:provider-sync-model-reasoning-model-a")
+	syncInitial := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool {
+		return v.App == agents.ProviderCodex && slicesEqual(v.ModelIDs, []string{"model-a", "model-b", "model-c"})
+	})
+	if syncInitial.ModelReasoningLevels["model-a"] != domain.ReasoningHigh {
+		t.Fatalf("批量应用初始逐模型等级 = %v", syncInitial.ModelReasoningLevels)
+	}
+	app.Press("id:provider-sync-model-reasoning-model-a")
+	app.Press("role:option 低（low）")
+	syncChanged := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool {
+		return v.App == agents.ProviderCodex && v.ModelReasoningLevels["model-a"] == domain.ReasoningLow
+	})
+	if syncChanged.ModelReasoningLevels["model-b"] != domain.ReasoningMedium {
+		t.Fatalf("同步弹窗修改 model-a 不应影响其他模型：%v", syncChanged.ModelReasoningLevels)
+	}
+	dshChanged := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool {
+		return v.App == agents.ProviderDsh && v.ModelReasoningLevels["model-a"] == domain.ReasoningLow
+	})
+	if dshChanged.ModelReasoningLevels["model-b"] != domain.ReasoningMedium {
+		t.Fatalf("不支持逐模型设置的目标也应收到同一映射：%v", dshChanged.ModelReasoningLevels)
+	}
+	app.Press("id:provider-sync-close")
+	app.WaitForGone("id:provider-sync-dialog", time.Second)
+	app.Press("id:provider-target-cancel")
+	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+}
+
+func TestPROV09ApplyTargetEmptyStateWhenNoCompatibleTools(t *testing.T) {
+	alpha := domain.ProviderView{
+		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
+		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		Models: []domain.ProviderModelView{{ID: "model-a", Label: "Model A"}},
+	}
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml", Providers: []domain.ProviderView{alpha},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderClaude, func(s *domain.ProviderAppState) {
+				s.Additive = false
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolAnthropicMessages}
+			}),
+			makeAppState(agents.ProviderDsh, func(s *domain.ProviderAppState) {
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolAnthropicMessages}
+			}),
+		},
+	}
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	app.Find("id:provider-target-empty")
+	app.Find("id:provider-target-empty >> text:还没有可应用的工具。")
+	if app.Exists("id:apply-target-row-claude") || app.Exists("id:apply-target-row-dsh") {
+		t.Fatal("协议不兼容的工具不应出现在空态目标选择中")
+	}
 }

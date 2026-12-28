@@ -211,9 +211,51 @@ func levelFromThinkingBudget(budgetTokens int64) (ReasoningLevel, bool) {
 	return "", false
 }
 
-// currentReasoningLevel：反读默认模型条目里的思考设置（openai 系
-// settings.reasoningEffort、anthropic 包 settings.thinking）；默认模型不是
-// Reins 条目或没有该字段时留空，不猜等级。
+// opencodeModelReasoningLevel：从模型条目 settings 反读思考等级（openai 系
+// settings.reasoningEffort、anthropic 包 settings.thinking）。
+func opencodeModelReasoningLevel(settings map[string]any, dialect *ReasoningDialect) (ReasoningLevel, bool) {
+	if effort, ok := asString(settings["reasoningEffort"]); ok {
+		return dialect.Parse(effort)
+	}
+	thinking, ok := asObject(settings["thinking"])
+	if !ok {
+		return "", false
+	}
+	if kind, _ := asString(thinking["type"]); kind == "disabled" {
+		return ReasoningOff, true
+	}
+	budget, ok := asInt64(thinking["budgetTokens"])
+	if !ok {
+		return "", false
+	}
+	return levelFromThinkingBudget(budget)
+}
+
+// opencodeModelReasoningLevels：反读 provider 条目下各模型已配置的思考等级；
+// 没有任何模型等级时返回 nil（界面按未配置处理）。
+func opencodeModelReasoningLevels(models map[string]any, dialect *ReasoningDialect) map[string]ReasoningLevel {
+	levels := map[string]ReasoningLevel{}
+	for modelID, raw := range models {
+		entry, ok := asObject(raw)
+		if !ok {
+			continue
+		}
+		settings, ok := asObject(entry["settings"])
+		if !ok {
+			continue
+		}
+		if level, ok := opencodeModelReasoningLevel(settings, dialect); ok {
+			levels[modelID] = level
+		}
+	}
+	if len(levels) == 0 {
+		return nil
+	}
+	return levels
+}
+
+// currentReasoningLevel：反读默认模型条目里的思考设置；默认模型不是 Reins
+// 条目或没有该字段时留空，不猜等级。
 func currentReasoningLevel(root map[string]any, dialect *ReasoningDialect) (ReasoningLevel, bool) {
 	model, ok := asString(root["model"])
 	if !ok {
@@ -243,21 +285,7 @@ func currentReasoningLevel(root map[string]any, dialect *ReasoningDialect) (Reas
 	if !ok {
 		return "", false
 	}
-	if effort, ok := asString(settings["reasoningEffort"]); ok {
-		return dialect.Parse(effort)
-	}
-	thinking, ok := asObject(settings["thinking"])
-	if !ok {
-		return "", false
-	}
-	if kind, _ := asString(thinking["type"]); kind == "disabled" {
-		return ReasoningOff, true
-	}
-	budget, ok := asInt64(thinking["budgetTokens"])
-	if !ok {
-		return "", false
-	}
-	return levelFromThinkingBudget(budget)
+	return opencodeModelReasoningLevel(settings, dialect)
 }
 
 func entryFromProviderValue(
@@ -351,6 +379,7 @@ func (a *OpencodeAdapter) Capability() AppCapability {
 		// 四类元数据都有落点：limit.context/output、capabilities.input、
 		// settings 的思考等级。
 		UnwrittenModelFields:     nil,
+		PerModelReasoning:        true,
 		SupportedReasoningLevels: opencodeSupportedLevels,
 		BehaviorNotes: []string{
 			"OpenCode 里手动选过的思考档位（变体）会覆盖这里写入的默认档并长期生效；要让默认档生效，请在 OpenCode 的 Select variant 里选回 Default。",
@@ -463,6 +492,9 @@ func (a *OpencodeAdapter) Inspect(env *support.Environment, providers map[string
 				}
 				models, _ := asObject(value["models"])
 				entry := entryFromProviderValue(key, baseURL, hasBaseURL, protocol, models, defaultModel, providers)
+				if entry.ProviderID != nil && models != nil {
+					entry.ModelReasoningLevels = opencodeModelReasoningLevels(models, identityReasoning)
+				}
 				if shadowedBy != "" {
 					entry.Notes = append(entry.Notes,
 						fmt.Sprintf("%s 的 %s 键被 %s 覆盖，不生效。", fileName, node, shadowedBy))
@@ -498,6 +530,15 @@ func (a *OpencodeAdapter) Apply(env *support.Environment, provider *ResolvedProv
 	{
 		targetPath := paths[targetIndex]
 		root := roots[targetIndex]
+		// 自动应用/同步时保留工具现有默认模型（可能属于其他条目或外部配置）。
+		// 默认模型按 OpenCode 合并后的生效值判断：低优先级文件里的 model 键
+		// 也算数，不能只看本次写入目标文件。
+		existingDefault := ""
+		if defaultRoot := effectiveFile(roots, "model"); defaultRoot != nil {
+			existingDefault, _ = asString(defaultRoot["model"])
+		}
+		preserveDefault := plan.PreserveDefaultModel && existingDefault != "" &&
+			!strings.HasPrefix(existingDefault, registration+"/")
 		// 该平台上一次写入的模型条目：本次没选思考等级时沿用其中的
 		// settings，重新应用不会把上次选的等级写没。
 		var previousModels map[string]any
@@ -529,9 +570,10 @@ func (a *OpencodeAdapter) Apply(env *support.Environment, provider *ResolvedProv
 				if capabilities := opencodeCapabilities(model); capabilities != nil {
 					modelEntry["capabilities"] = capabilities
 				}
-				if plan.DefaultReasoningLevel != nil {
-					modelEntry["settings"] = reasoningSettings(provider.Protocol, *plan.DefaultReasoningLevel, identityReasoning)
-				} else if previousModels != nil {
+				modelLevel := modelReasoningLevel(plan, modelID, plan.DefaultReasoningLevel)
+				if modelLevel != nil {
+					modelEntry["settings"] = reasoningSettings(provider.Protocol, *modelLevel, identityReasoning)
+				} else if plan.ModelReasoningLevels == nil && previousModels != nil {
 					if previousEntry, ok := asObject(previousModels[modelID]); ok {
 						if settings, has := previousEntry["settings"]; has {
 							modelEntry["settings"] = settings
@@ -564,7 +606,9 @@ func (a *OpencodeAdapter) Apply(env *support.Environment, provider *ResolvedProv
 			return nil, fmt.Errorf("providers 段不是对象：%s", targetPath)
 		}
 		providersTable[registration] = providerEntry
-		root["model"] = fmt.Sprintf("%s/%s", registration, plan.DefaultModelID)
+		if !preserveDefault {
+			root["model"] = fmt.Sprintf("%s/%s", registration, plan.DefaultModelID)
+		}
 		content, err := serializeJSON(root)
 		if err != nil {
 			return nil, err

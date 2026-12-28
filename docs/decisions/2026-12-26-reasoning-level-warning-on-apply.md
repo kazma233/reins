@@ -1,12 +1,12 @@
 ﻿# 默认思考等级不兼容改为应用期黄色警告
 
 - 日期：2026-12-26
-- 状态：生效中（落点部分被 [2026-12-27-feedback-principles.md](2026-12-27-feedback-principles.md) 取代：warnings 与保存失败改走应用内通知）
+- 状态：生效中（落点部分被 [2026-12-27-feedback-principles.md](2026-12-27-feedback-principles.md) 取代：warnings 与保存失败改走应用内通知；应用/同步弹窗逐模型默认思考等级见 [2026-12-28-per-model-default-reasoning-and-preserve-default.md](2026-12-28-per-model-default-reasoning-and-preserve-default.md)）
 - 来源：用户反馈应用模型到工具时，当前默认思考等级在目标工具/模型不可用会阻断应用；应用弹窗只负责模型选择，不以此设置默认档
 
 ## 背景
 
-应用弹窗与同步/批量应用只更新模型选择，默认模型与默认思考等级由工具配置维护。应用流程会携带工具当前默认档以防整文件重写时丢失，`ValidatePlan` 却把「工具不支持该档」「Grok 默认模型不推理」「默认档不在模型菜单」当作阻断错误，导致用户仅调整模型目录也被拒绝。Grok 配置层虽接受菜单外 `default_reasoning_effort`，但 `/effort` 与 `--effort` 只接受菜单内档位，直接写坏配置同样不可取。
+应用弹窗与同步/批量应用只更新模型选择，默认模型与默认思考等级由工具配置维护（2026-12-28 修订：逐模型工具可按模型内联设置默认思考等级，见 [2026-12-28-per-model-default-reasoning-and-preserve-default.md](2026-12-28-per-model-default-reasoning-and-preserve-default.md)）。应用流程会携带工具当前默认档以防整文件重写时丢失，`ValidatePlan` 却把「工具不支持该档」「Grok 默认模型不推理」「默认档不在模型菜单」当作阻断错误，导致用户仅调整模型目录也被拒绝。Grok 配置层虽接受菜单外 `default_reasoning_effort`，但 `/effort` 与 `--effort` 只接受菜单内档位，直接写坏配置同样不可取。
 
 ## 结论
 
