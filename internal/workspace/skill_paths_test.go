@@ -118,7 +118,7 @@ func TestBrokenLinkThroughAliasAncestorClassifiesAsSourceMissed(t *testing.T) {
 	pathDir := filepath.Join(root, "target", "skills")
 
 	writeTestSkill(t, sourceRoot, "alpha")
-	if err := os.MkdirAll(filepath.Dir(pathDir), 0o777); err != nil {
+	if err := os.MkdirAll(pathDir, 0o777); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	mustSymlink(t, realRoot, aliasRoot)
