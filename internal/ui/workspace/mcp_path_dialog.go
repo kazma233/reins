@@ -608,6 +608,12 @@ func (d *mcpPathDialog) node() core.Node {
 			ui.Button{Text: "选择配置", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mcp-path-pick-config", Disabled: d.busy, OnPress: d.pickConfigFile},
 			shared.Spacer(),
 		),
+		shared.Field(shared.FieldProps{
+			Label:  "configPrefix",
+			Tip:    "写入配置文件的节点路径。部分格式（按文件结构定位条目）没有前缀概念，留空即可；预设回填的值是该工具的固定约定。",
+			TestID: "mcp-path-prefix", Value: d.configPrefix.Get, OnChange: d.setConfigPrefix,
+			Error: errorOf("configPrefix"), Disabled: d.busy,
+		}),
 		core.Show{When: func() bool { return d.originalName.Get() == "" }, Then: func(*core.Scope) core.Node {
 			return formatSection
 		}},
@@ -630,12 +636,6 @@ func (d *mcpPathDialog) node() core.Node {
 				})
 			})
 		}},
-		shared.Field(shared.FieldProps{
-			Label:  "configPrefix",
-			Tip:    "写入配置文件的节点路径。部分格式（按文件结构定位条目）没有前缀概念，留空即可；预设回填的值是该工具的固定约定。",
-			TestID: "mcp-path-prefix", Value: d.configPrefix.Get, OnChange: d.setConfigPrefix,
-			Error: errorOf("configPrefix"), Disabled: d.busy,
-		}),
 	}
 	body := []core.Node{
 		shared.FieldErrorFunc(func() string { return d.err.Get() }, "mcp-path-dialog-error"),

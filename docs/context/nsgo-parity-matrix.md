@@ -152,7 +152,7 @@
 | MCP-02 | 服务表单字段/一次算全字段错误/KEY=VALUE 解析/transport payload/回填 | MCP 服务弹窗 + Go 校验 | `TestMcpFormValidationParsingAndPayload` | 已覆盖 |
 | MCP-03 | 服务创建/保存、改名已装确认、改名失败走 `mcp-rename-error` 通知且弹窗可重试（表单错误原位）、关两窗、先重读后回调 | 服务弹窗编排 + `shared.Notifier` | `TestMCP03MCPCreateRenameAndDeleteFlows` | 已覆盖 |
 | MCP-04 | 服务删除确认 duplicate 文案、先盘面清理后提交登记、问题条目可删、失败走 `mcp-delete-error` 通知且登记保留 | 服务删除确认 + `shared.Notifier` | `TestMCP03MCPCreateRenameAndDeleteFlows`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches` | 已覆盖 |
-| MCP-05 | 路径表单校验、预设/格式加载失败、切换格式前缀规则、配置格式选中区分与说明/示例面板、编辑不传 configType | 路径弹窗 + Go 校验 | `TestMCP05MCPPathCreateFormatsComposerAndDelete`、`TestMCP05PrefixRequiredFallbackWhenFormatInfosUnavailable` | 已覆盖 |
+| MCP-05 | 路径表单校验、预设/格式加载失败、切换格式前缀规则、configPrefix 位于配置格式/MCP 配置格式上方、配置格式选中区分与说明/示例面板、编辑不传 configType | 路径弹窗 + Go 校验 | `TestMCP05MCPPathCreateFormatsComposerAndDelete`、`TestMCP05PrefixRequiredFallbackWhenFormatInfosUnavailable` | 已覆盖 |
 | MCP-06 | 项目内路径 composer MCP 侧回填 configPath/configType/configPrefix | 项目路径 composer（workspace） | `TestMCP05MCPPathCreateFormatsComposerAndDelete`、`TestProjectPathPresetsComposeFromProjectRoot` | 已覆盖 |
 | MCP-07 | MCP 路径创建/更新、失败写弹窗表单错误可重试、成功后台重读关闭、重名错误透传 | 路径弹窗编排 | `TestMCP05MCPPathCreateFormatsComposerAndDelete` | 已覆盖 |
 | MCP-08 | 删除路径清理预演、三分支文案、问题路径跳过预演 cleanup=false、清理预演/删除失败走 `mcp-path-delete-error` 通知且弹窗可重试 | 路径删除确认 + `shared.Notifier` | `TestMCP05MCPPathCreateFormatsComposerAndDelete`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestDeleteMcpPathWithCleanupRejectsUnresolvableSelf`、`TestDeleteMcpPathWithoutCleanupIgnoresInvalidEntries` | 已覆盖 |

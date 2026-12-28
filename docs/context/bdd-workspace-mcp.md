@@ -51,7 +51,7 @@
 ## MCP-05 MCP 路径表单与校验
 
 **Given** 创建/编辑 MCP 路径弹窗，预设/格式信息 fake。  
-**Then** 创建标题「新增 MCP 路径」/eyebrow MCP 路径/确认「添加」/无删除按钮；编辑标题「修改 MCP 路径」/确认「保存」/左下「删除 MCP 路径」/关闭 disabled=loading；顶部 error（fallback「添加 MCP 路径失败。」/「更新 MCP 路径失败。」）；创建显示「快捷填充」badge 可选+tip；字段名称必填（tip 显示名）、MCP 配置文件必填+「选择配置」、配置格式仅创建必填（提示创建后不可更换）、configPrefix 无条件显示（tip 节点路径/部分格式留空/预设回填）；字段错误关联输入。  
+**Then** 创建标题「新增 MCP 路径」/eyebrow MCP 路径/确认「添加」/无删除按钮；编辑标题「修改 MCP 路径」/确认「保存」/左下「删除 MCP 路径」/关闭 disabled=loading；顶部 error（fallback「添加 MCP 路径失败。」/「更新 MCP 路径失败。」）；创建显示「快捷填充」badge 可选+tip；字段名称必填（tip 显示名）、MCP 配置文件必填+「选择配置」、configPrefix 无条件显示且位于配置格式/MCP 配置格式上方（tip 节点路径/部分格式留空/预设回填）、配置格式仅创建必填（提示创建后不可更换）；字段错误关联输入。  
 **And** 配置格式面板样式：创建态加载成功后选项与说明位于带边框 `mcp-path-format-panel` Inset 面板；未选中选项 `Pressed=false`、Surface 底 + Line 边框 + 空心点；选中项 `Pressed=true`、Accent tint 底 + Accent 边框/文字 + 实心点（与未选中项背景不同），悬停保持选中态；选中后 Divider 下方显示当前格式正文说明与示例：每个示例带弱化 label 和独立代码井（Surface 底 + Line 边框 + 圆角 + 可复制等宽代码正文，样式区别于外层面板），示例/选项不溢出面板宽度；格式加载中/失败仍保留字段 label 与错误重试；编辑态有 formatDescription 时在 `mcp-path-format-info` Inset 面板显示标题+正文+示例代码井，无描述不渲染。  
 **When** 提交非法字段。  
 **Then** 一次展示全部：name 空 → `请填写条目名。`；configPath 空 → `请填写 MCP 配置文件路径，或先选一个预设。`；创建且 configType 空 → `请选择 MCP 配置格式。`；prefixRequired 且 configPrefix 空 → `请填写 configPrefix。`；输入按字段清错。  

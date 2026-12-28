@@ -1399,6 +1399,9 @@ func TestMCP05MCPPathCreateFormatsComposerAndDelete(t *testing.T) {
 		t.Fatal("config format section must be a bordered panel")
 	}
 	panelFrame := formatPanel.WindowFrame()
+	if prefixFrame := app.Find("id:mcp-path-prefix").WindowFrame(); prefixFrame.Origin.Y >= panelFrame.Origin.Y {
+		t.Fatalf("configPrefix must sit above format panel: prefix=%+v panel=%+v", prefixFrame, panelFrame)
+	}
 	for _, id := range []string{"mcp-path-format-common", "mcp-path-format-example-code-0"} {
 		frame := app.Find("id:" + id).WindowFrame()
 		if frame.Origin.X < panelFrame.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > panelFrame.Origin.X+panelFrame.Size.Width+0.5 {
@@ -1481,6 +1484,9 @@ func TestMCP05MCPPathCreateFormatsComposerAndDelete(t *testing.T) {
 	formatInfo := app.Find("id:mcp-path-format-info")
 	if formatInfo == nil || formatInfo.Style.BorderWidth == 0 {
 		t.Fatal("edit MCP path format info must be a bordered inset panel")
+	}
+	if prefixFrame, infoFrame := app.Find("id:mcp-path-prefix").WindowFrame(), formatInfo.WindowFrame(); prefixFrame.Origin.Y >= infoFrame.Origin.Y {
+		t.Fatalf("configPrefix must sit above format info panel: prefix=%+v info=%+v", prefixFrame, infoFrame)
 	}
 	editCode := app.Find("id:mcp-path-format-example-code-0")
 	if editCode == nil || editCode.Style.Background == formatInfo.Style.Background {
