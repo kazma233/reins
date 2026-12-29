@@ -106,7 +106,7 @@ func TestGrokApplyWritesReasoningMenuFromModelLevels(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
-	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
 	for _, expected := range []string{
 		"context_window = 200000",
@@ -148,7 +148,7 @@ func TestGrokDeclaredMaxWritesMax(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningMax))
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
 	if !strings.Contains(content, `default_reasoning_effort = 'max'`) {
 		t.Fatalf("声明的 max 应按 max 落盘：\n%s", content)
@@ -200,7 +200,7 @@ func TestGrokMaxFoldsToXhighWithoutModelLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningMax))
 	content := mustRead(t, mustGrokConfigPath(t, home.env))
 	for _, expected := range []string{
 		"supports_reasoning_effort = true",
@@ -225,7 +225,7 @@ func TestGrokApplyWritesExplicitFalseForNonReasoningModel(t *testing.T) {
 		ID:              "model-a",
 		Label:           "Model A",
 		MaxOutputTokens: ptrInt64(64_000),
-		SupportsImages:  ptrBool(true),
+		SupportsImages:  new(true),
 		Reasoning:       &reasoning,
 	}}
 	if _, err := home.store.Upsert(input); err != nil {
@@ -261,7 +261,7 @@ func TestGrokWarnsDefaultLevelOutsideModelMenu(t *testing.T) {
 	}
 
 	preview, err := previewApplyInner(home.store, home.env,
-		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningXhigh)))
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningXhigh)))
 	if err != nil {
 		t.Fatalf("默认档不在菜单内应降档不阻断：%v", err)
 	}
@@ -273,7 +273,7 @@ func TestGrokWarnsDefaultLevelOutsideModelMenu(t *testing.T) {
 	}
 
 	result, err := applyProviderInner(home.store, home.env,
-		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningXhigh)))
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningXhigh)))
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestGrokSkipsDefaultLevelWhenNoLowerMenuLevel(t *testing.T) {
 	}
 
 	_, err := applyProviderInner(home.store, home.env,
-		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningLow)))
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningLow)))
 	if err != nil {
 		t.Fatalf("无更低档时应跳过写入而非阻断：%v", err)
 	}
@@ -338,7 +338,7 @@ func TestGrokWarnsDefaultLevelForNonReasoningModel(t *testing.T) {
 	}
 
 	preview, err := previewApplyInner(home.store, home.env,
-		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh)))
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningHigh)))
 	if err != nil {
 		t.Fatalf("非推理模型应只警告不阻断：%v", err)
 	}
@@ -347,7 +347,7 @@ func TestGrokWarnsDefaultLevelForNonReasoningModel(t *testing.T) {
 		t.Fatalf("warnings = %+v", preview.Warnings)
 	}
 	result, err := applyProviderInner(home.store, home.env,
-		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh)))
+		plan("p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningHigh)))
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}

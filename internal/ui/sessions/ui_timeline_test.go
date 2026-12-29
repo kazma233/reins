@@ -3,6 +3,7 @@ package sessions
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,12 +86,7 @@ func startTimelineSession(t *testing.T, messages []session.SessionMessage, event
 
 func matchAnyText(app *nsgotest.App, pattern string) bool {
 	re := regexp.MustCompile(pattern)
-	for _, text := range app.Texts() {
-		if re.MatchString(text) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(app.Texts(), re.MatchString)
 }
 
 func TestSESS09TimelineTabsFilterDebounceAndCounts(t *testing.T) {

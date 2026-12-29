@@ -26,13 +26,13 @@ func interactiveRowStyle(cx *core.Scope, padding core.Edges) core.Style {
 		CornerRadius: ui.RadiusInset,
 		Color:        colors.Muted(),
 		Background:   colors.Inset(),
-		Hover:        ui.Hovered(cx),
-		FocusVisible: ui.FocusRing(cx, -2),
+		Hover:        ui.Hovered(),
+		FocusVisible: ui.FocusRing(-2),
 	}
 }
 
 func collapsedPreview(text string) string {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(line) != "" {
 			line = strings.TrimSpace(line)
 			runes := []rune(line)
@@ -46,7 +46,6 @@ func collapsedPreview(text string) string {
 }
 
 func messageTimelineNode(cx *core.Scope, st *State) core.Node {
-	colors := ui.ColorsOf(cx)
 	errorNode := shared.FieldErrorFunc(func() string { return st.messageError.Get() }, "sessions-messages-error")
 
 	skeleton := core.Show{
@@ -92,9 +91,7 @@ func messageTimelineNode(cx *core.Scope, st *State) core.Node {
 						len(st.timelineItems.Get()),
 						rawFilter,
 					)
-				},
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		},
 	}
@@ -118,7 +115,6 @@ func messageSkeleton() core.Node {
 }
 
 func eventTimelineNode(cx *core.Scope, st *State) core.Node {
-	colors := ui.ColorsOf(cx)
 	errorNode := shared.FieldErrorFunc(func() string { return st.eventError.Get() }, "sessions-events-error")
 	skeleton := func(cx *core.Scope) core.Node {
 		cards := make([]core.Node, 0, 3)
@@ -170,9 +166,7 @@ func eventTimelineNode(cx *core.Scope, st *State) core.Node {
 						ContentFunc: func() string {
 							rawFilter := strings.TrimSpace(st.deferredTimelineFilter.Get())
 							return formatVisibleEventLabel(len(st.filteredEvents.Get()), rawFilter)
-						},
-						Style:     ui.TypeCaption,
-						StyleFunc: ui.Colored(colors.Muted),
+						}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 					},
 				},
 			}
@@ -185,7 +179,6 @@ func eventTimelineNode(cx *core.Scope, st *State) core.Node {
 }
 
 func eventCardNode(cx *core.Scope, st *State, event func() preparedEvent) core.Node {
-	colors := ui.ColorsOf(cx)
 	rootSessionID := func() string {
 		ov := st.overview.Get()
 		if ov == nil {
@@ -212,9 +205,7 @@ func eventCardNode(cx *core.Scope, st *State, event func() preparedEvent) core.N
 			"event-kind",
 		),
 		core.Text{
-			ContentFunc: func() string { return shared.FormatTimestamp(event().event.Timestamp) },
-			Style:       ui.TypeCaption,
-			StyleFunc:   ui.Colored(colors.Muted),
+			ContentFunc: func() string { return shared.FormatTimestamp(event().event.Timestamp) }, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		},
 		core.Show{
 			When: func() bool { return event().isLifecycle },
@@ -234,25 +225,19 @@ func eventCardNode(cx *core.Scope, st *State, event func() preparedEvent) core.N
 							return ""
 						}
 						return agentLabel(*id, agentOptions())
-					},
-					Style:     ui.TypeCaption,
-					StyleFunc: ui.Colored(colors.Text),
+					}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 				})
 			},
 		},
 	)
 	summary := core.Text{
-		ContentFunc: func() string { return event().event.Summary },
-		Style:       ui.TypeBody,
-		StyleFunc:   ui.Colored(colors.Text),
+		ContentFunc: func() string { return event().event.Summary }, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText}),
 	}
 	payload := core.Show{
 		When: func() bool { return event().payloadText != "" },
 		Then: func(cx *core.Scope) core.Node {
 			text := core.Text{
-				ContentFunc: func() string { return event().payloadText },
-				Style:       ui.TypeCode,
-				StyleFunc:   ui.Colored(colors.Code),
+				ContentFunc: func() string { return event().payloadText }, Style: ui.TypeCode.Merge(core.Style{Color: ui.ColorCode}),
 			}
 			return codeBlock(cx, 220, core.All(8), true, text)
 		},
@@ -390,16 +375,15 @@ func expandableHeader(cx *core.Scope, kind string, item func() timelineItem, exp
 }
 
 func chevronNode(expanded *core.Signal[bool]) core.Node {
-	return ui.IconOf(func() *core.SVG {
+	return core.Icon{SVGFunc: func() *core.SVG {
 		if expanded.Get() {
 			return lucide.ChevronDown()
 		}
 		return lucide.ChevronRight()
-	}, 16, ui.Inherited)
+	}, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}}
 }
 
 func toolRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded bool) core.Node {
-	colors := ui.ColorsOf(cx)
 	expanded := core.NewSignal(cx, false)
 	tag := shared.BadgeFunc(
 		func() string { return item().Label },
@@ -409,9 +393,7 @@ func toolRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded b
 	summary := core.Text{
 		ContentFunc:   func() string { return item().Summary },
 		MaxLines:      1,
-		EllipsizeMode: core.EllipsizeTail,
-		Style:         truncate(ui.TypeCode),
-		StyleFunc:     ui.Colored(colors.Muted),
+		EllipsizeMode: core.EllipsizeTail, Style: truncate(ui.TypeCode).Merge(core.Style{Color: core.ColorTextMuted}),
 	}
 	header := expandableHeader(cx, "tool", item, expanded, []core.Node{tag, summary, chevronNode(expanded)})
 	detail := core.Show{
@@ -433,7 +415,6 @@ func toolRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded b
 }
 
 func collapsedRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded bool) core.Node {
-	colors := ui.ColorsOf(cx)
 	expanded := core.NewSignal(cx, false)
 	tag := shared.BadgeFunc(
 		func() string { return item().Label },
@@ -443,9 +424,7 @@ func collapsedRowNode(cx *core.Scope, st *State, item func() timelineItem, embed
 	preview := core.Text{
 		ContentFunc:   func() string { return collapsedPreview(item().Text) },
 		MaxLines:      1,
-		EllipsizeMode: core.EllipsizeTail,
-		Style:         truncate(ui.TypeCaption),
-		StyleFunc:     ui.Colored(colors.Muted),
+		EllipsizeMode: core.EllipsizeTail, Style: truncate(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
 	}
 	header := expandableHeader(cx, "collapsed", item, expanded, []core.Node{tag, preview, chevronNode(expanded)})
 	body := core.Show{
@@ -474,7 +453,6 @@ func collapsedRowNode(cx *core.Scope, st *State, item func() timelineItem, embed
 }
 
 func messageErrorRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded bool) core.Node {
-	colors := ui.ColorsOf(cx)
 	expanded := core.NewSignal(cx, false)
 	tag := shared.BadgeFunc(
 		func() string { return "错误" },
@@ -482,9 +460,7 @@ func messageErrorRowNode(cx *core.Scope, st *State, item func() timelineItem, em
 		"",
 	)
 	text := core.Text{
-		ContentFunc: func() string { return item().Text },
-		Style:       grow(ui.TypeBody),
-		StyleFunc:   ui.Colored(colors.Danger),
+		ContentFunc: func() string { return item().Text }, Style: grow(ui.TypeBody).Merge(core.Style{Color: core.ColorDanger}),
 	}
 	header := expandableHeader(cx, "error", item, expanded, []core.Node{tag, text, chevronNode(expanded)})
 	detail := core.Show{
@@ -531,16 +507,14 @@ func imageRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded 
 				TestIDFunc: func() string { return "timeline-image-" + item().Key },
 				Children: []core.Node{shared.StackGap(4,
 					img,
-					core.Text{Content: "图片", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{Content: "图片", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 				)},
 			}
 		}
 		ref := core.Text{
 			ContentFunc:   func() string { return item().Reference },
 			MaxLines:      1,
-			EllipsizeMode: core.EllipsizeTail,
-			Style:         truncate(ui.TypeCode),
-			StyleFunc:     ui.Colored(colors.Muted),
+			EllipsizeMode: core.EllipsizeTail, Style: truncate(ui.TypeCode).Merge(core.Style{Color: core.ColorTextMuted}),
 		}
 		header := core.View{
 			Role:       core.RoleButton,
@@ -577,7 +551,6 @@ func imageRowNode(cx *core.Scope, st *State, item func() timelineItem, embedded 
 }
 
 func processGroupRowNode(cx *core.Scope, st *State, item func() timelineItem) core.Node {
-	colors := ui.ColorsOf(cx)
 	expanded := core.NewSignal(cx, false)
 	tag := shared.BadgeFunc(func() string { return "过程" }, func() shared.Tone { return shared.ToneAccent }, "")
 	summary := core.Text{
@@ -585,9 +558,7 @@ func processGroupRowNode(cx *core.Scope, st *State, item func() timelineItem) co
 			return processGroupSummary(item().Items)
 		},
 		MaxLines:      1,
-		EllipsizeMode: core.EllipsizeTail,
-		Style:         truncate(ui.TypeCaption),
-		StyleFunc:     ui.Colored(colors.Muted),
+		EllipsizeMode: core.EllipsizeTail, Style: truncate(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
 	}
 	header := expandableHeader(cx, "process", item, expanded, []core.Node{tag, summary, chevronNode(expanded)})
 	children := core.Show{

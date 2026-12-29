@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,35 @@ var appLabels = func() map[domain.ProviderApp]string {
 
 func appLabel(app domain.ProviderApp) string {
 	return appLabels[app]
+}
+
+// providerTarget：providers 域目标身份 (app, profile)。profile 只有 DSH
+// 使用，其余工具恒为空串；UI 状态、选择、刷新与 TestID 都按此区分。
+type providerTarget struct {
+	App     domain.ProviderApp
+	Profile string
+}
+
+func targetOfState(state domain.ProviderAppState) providerTarget {
+	return providerTarget{App: state.App, Profile: state.Profile}
+}
+
+func targetOfPreview(preview domain.ProviderApplyPreview) providerTarget {
+	return providerTarget{App: preview.App, Profile: preview.Profile}
+}
+
+// key：TestID/通知后缀；无 profile 保持旧 app 拼写，有 profile 时追加
+// `-<profile>`（如 dsh-web）。
+func (t providerTarget) key() string {
+	if t.Profile == "" {
+		return string(t.App)
+	}
+	return string(t.App) + "-" + t.Profile
+}
+
+// label：用户可见/结果文案中的目标名称；DSH profile 用 ` · ` 连接。
+func (t providerTarget) label() string {
+	return agents.TargetLabel(appLabel(t.App), t.Profile)
 }
 
 var protocolLabels = map[domain.ProviderProtocol]string{
@@ -181,12 +211,13 @@ func hasApiKey(provider domain.ProviderView) bool {
 	return provider.APIKey != nil && strings.TrimSpace(*provider.APIKey) != ""
 }
 
-func findAppState(state *domain.ProvidersState, app domain.ProviderApp) *domain.ProviderAppState {
+// findAppState：按 (app, profile) 精确匹配目标状态；非 DSH 的 profile 为空串。
+func findAppState(state *domain.ProvidersState, app domain.ProviderApp, profile string) *domain.ProviderAppState {
 	if state == nil {
 		return nil
 	}
 	for i := range state.Apps {
-		if state.Apps[i].App == app {
+		if state.Apps[i].App == app && state.Apps[i].Profile == profile {
 			return &state.Apps[i]
 		}
 	}
@@ -194,12 +225,7 @@ func findAppState(state *domain.ProvidersState, app domain.ProviderApp) *domain.
 }
 
 func protocolCompatible(appState domain.ProviderAppState, provider domain.ProviderView) bool {
-	for _, protocol := range appState.SupportedProtocols {
-		if protocol == provider.Protocol {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(appState.SupportedProtocols, provider.Protocol)
 }
 
 func reasoningLevelOptions(appState domain.ProviderAppState, levels []domain.ReasoningLevel) []domain.ReasoningLevel {
@@ -304,11 +330,11 @@ func entriesForProvider(appState domain.ProviderAppState, providerID string) []d
 	return out
 }
 
-func providerAppliedApps(state domain.ProvidersState, providerID string) []domain.ProviderApp {
-	out := make([]domain.ProviderApp, 0)
+func providerAppliedTargets(state domain.ProvidersState, providerID string) []providerTarget {
+	out := make([]providerTarget, 0)
 	for _, appState := range state.Apps {
 		if len(entriesForProvider(appState, providerID)) > 0 {
-			out = append(out, appState.App)
+			out = append(out, targetOfState(appState))
 		}
 	}
 	return out
@@ -442,12 +468,7 @@ func reasoningLevelChoices(appState domain.ProviderAppState, provider domain.Pro
 }
 
 func containsReasoningLevel(levels []domain.ReasoningLevel, level domain.ReasoningLevel) bool {
-	for _, candidate := range levels {
-		if candidate == level {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(levels, level)
 }
 
 type levelOption struct {
@@ -514,10 +535,10 @@ func toolLevelOptions(appState domain.ProviderAppState, providers []domain.Provi
 	return options
 }
 
-func appStatesForTargets(state *domain.ProvidersState, apps []domain.ProviderApp) []domain.ProviderAppState {
-	out := make([]domain.ProviderAppState, 0, len(apps))
-	for _, app := range apps {
-		if appState := findAppState(state, app); appState != nil {
+func appStatesForTargets(state *domain.ProvidersState, targets []providerTarget) []domain.ProviderAppState {
+	out := make([]domain.ProviderAppState, 0, len(targets))
+	for _, target := range targets {
+		if appState := findAppState(state, target.App, target.Profile); appState != nil {
 			out = append(out, *appState)
 		}
 	}
@@ -525,11 +546,18 @@ func appStatesForTargets(state *domain.ProvidersState, apps []domain.ProviderApp
 }
 
 func perModelReasoningAppLabels(states []domain.ProviderAppState) (supported []string, unsupported []string) {
+	seenSupported := map[string]bool{}
+	seenUnsupported := map[string]bool{}
 	for _, appState := range states {
+		label := targetOfState(appState).label()
 		if appState.PerModelReasoning {
-			supported = append(supported, appLabel(appState.App))
-		} else {
-			unsupported = append(unsupported, appLabel(appState.App))
+			if !seenSupported[label] {
+				seenSupported[label] = true
+				supported = append(supported, label)
+			}
+		} else if !seenUnsupported[label] {
+			seenUnsupported[label] = true
+			unsupported = append(unsupported, label)
 		}
 	}
 	return supported, unsupported
@@ -640,10 +668,8 @@ func toolEntryModelsText(entry domain.ProviderAppEntry) string {
 }
 
 func defaultModelInSelection(defaultModelID string, modelIDs []string) string {
-	for _, id := range modelIDs {
-		if id == defaultModelID {
-			return defaultModelID
-		}
+	if slices.Contains(modelIDs, defaultModelID) {
+		return defaultModelID
 	}
 	if len(modelIDs) > 0 {
 		return modelIDs[0]
@@ -699,7 +725,7 @@ func initialApplySelection(appState *domain.ProviderAppState, provider domain.Pr
 	return applySelection{ModelIDs: modelIDs, DefaultModelID: defaultModelID, DefaultReasoningLevel: defaultReasoningLevel}
 }
 
-func providerApplyInput(appState *domain.ProviderAppState, provider domain.ProviderView, app domain.ProviderApp, selection applySelection) domain.ApplyProviderInput {
+func providerApplyInput(appState *domain.ProviderAppState, provider domain.ProviderView, target providerTarget, selection applySelection) domain.ApplyProviderInput {
 	var defaultReasoningLevel *domain.ReasoningLevel
 	if appState != nil && appState.Additive {
 		if appState.DefaultReasoningLevel != nil {
@@ -716,7 +742,7 @@ func providerApplyInput(appState *domain.ProviderAppState, provider domain.Provi
 	modelIDs := make([]string, len(selection.ModelIDs))
 	copy(modelIDs, selection.ModelIDs)
 	return domain.ApplyProviderInput{
-		ProviderID: provider.ID, App: app, ModelIDs: modelIDs,
+		ProviderID: provider.ID, App: target.App, Profile: target.Profile, ModelIDs: modelIDs,
 		DefaultModelID: selection.DefaultModelID, DefaultReasoningLevel: defaultReasoningLevel,
 		ModelReasoningLevels: modelReasoningLevelsForIDs(selection.ModelReasoningLevels, modelIDs),
 		PreserveDefaultModel: true,
@@ -724,7 +750,7 @@ func providerApplyInput(appState *domain.ProviderAppState, provider domain.Provi
 }
 
 type providerSyncApp struct {
-	App      domain.ProviderApp
+	Target   providerTarget
 	Blockers []string
 }
 
@@ -734,12 +760,12 @@ func providerSyncApps(state domain.ProvidersState, provider domain.ProviderView)
 		if len(entriesForProvider(appState, provider.ID)) == 0 {
 			continue
 		}
-		apps = append(apps, providerSyncApp{App: appState.App, Blockers: applyPrerequisites(appState, provider)})
+		apps = append(apps, providerSyncApp{Target: targetOfState(appState), Blockers: applyPrerequisites(appState, provider)})
 	}
 	return apps
 }
 
-func initialSyncSelection(state domain.ProvidersState, provider domain.ProviderView, apps []domain.ProviderApp) []string {
+func initialSyncSelection(state domain.ProvidersState, provider domain.ProviderView, targets []providerTarget) []string {
 	catalog := provider.Models
 	catalogSet := map[string]bool{}
 	for _, model := range catalog {
@@ -747,8 +773,8 @@ func initialSyncSelection(state domain.ProvidersState, provider domain.ProviderV
 	}
 	seen := map[string]bool{}
 	selected := make([]string, 0)
-	for _, app := range apps {
-		appState := findAppState(&state, app)
+	for _, target := range targets {
+		appState := findAppState(&state, target.App, target.Profile)
 		if appState == nil {
 			continue
 		}
@@ -771,8 +797,8 @@ func initialSyncSelection(state domain.ProvidersState, provider domain.ProviderV
 	return out
 }
 
-func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView, app domain.ProviderApp, modelIDs []string, modelLevels map[string]domain.ReasoningLevel) domain.ApplyProviderInput {
-	appState := findAppState(&state, app)
+func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView, target providerTarget, modelIDs []string, modelLevels map[string]domain.ReasoningLevel) domain.ApplyProviderInput {
+	appState := findAppState(&state, target.App, target.Profile)
 	current := initialApplySelection(appState, provider)
 	copyIDs := make([]string, len(modelIDs))
 	copy(copyIDs, modelIDs)
@@ -782,7 +808,7 @@ func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView
 		level = &v
 	}
 	return domain.ApplyProviderInput{
-		ProviderID: provider.ID, App: app, ModelIDs: copyIDs,
+		ProviderID: provider.ID, App: target.App, Profile: target.Profile, ModelIDs: copyIDs,
 		DefaultModelID:        defaultModelInSelection(current.DefaultModelID, modelIDs),
 		DefaultReasoningLevel: level,
 		ModelReasoningLevels:  modelReasoningLevelsForIDs(modelLevels, copyIDs),
@@ -791,21 +817,21 @@ func providerSyncInput(state domain.ProvidersState, provider domain.ProviderView
 }
 
 type providerSyncTargetsResult struct {
-	Targets     []domain.ProviderApp
+	Targets     []providerTarget
 	SkipLines   []string
 	ButtonTitle string
 }
 
 func providerSyncTargets(apps []providerSyncApp) providerSyncTargetsResult {
-	targets := make([]domain.ProviderApp, 0)
+	targets := make([]providerTarget, 0)
 	skipLines := make([]string, 0)
 	for _, item := range apps {
 		if len(item.Blockers) == 0 {
-			targets = append(targets, item.App)
+			targets = append(targets, item.Target)
 			continue
 		}
 		reason := strings.TrimRight(strings.Join(item.Blockers, ""), "。")
-		skipLines = append(skipLines, fmt.Sprintf("%s（%s）", appLabel(item.App), reason))
+		skipLines = append(skipLines, fmt.Sprintf("%s（%s）", item.Target.label(), reason))
 	}
 	if len(apps) == 0 {
 		return providerSyncTargetsResult{Targets: targets, SkipLines: skipLines, ButtonTitle: "尚未应用到任何工具。"}
@@ -1035,10 +1061,7 @@ func numberInputFloatToInt64(value *float64) *int64 {
 	if value == nil {
 		return nil
 	}
-	v := int64(math.Round(*value))
-	if v < 0 {
-		v = 0
-	}
+	v := max(int64(math.Round(*value)), 0)
 	return &v
 }
 
@@ -1082,12 +1105,7 @@ func validateProviderForm(form ProviderFormState, validation providerFormValidat
 }
 
 func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, target)
 }
 
 func formToInput(form ProviderFormState, mode domain.ProviderWriteMode) domain.ProviderUpsertInput {

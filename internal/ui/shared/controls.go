@@ -3,6 +3,7 @@ package shared
 import (
 	"math"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -83,10 +84,10 @@ func ResultBadge(text string, tone Tone, testID string) core.Node {
 			Focusable: func() bool { return true },
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 			StyleFunc: func() core.Style {
-				return core.Style{FocusVisible: ui.FocusRing(cx, 2)}
+				return core.Style{FocusVisible: ui.FocusRing(2)}
 			},
 			Children: []core.Node{
-				ui.IconOf(icon, 12, func() core.Color { return iconTone() }),
+				core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}, StyleFunc: func() core.Style { return core.Style{Color: iconTone()} }},
 				ui.Badge{Text: text, Variant: badgeVariant(tone)},
 			},
 		}
@@ -101,25 +102,19 @@ func FieldError(message string, testID string) core.Node {
 	if message == "" {
 		return core.Group(nil)
 	}
-	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		return core.Text{TestID: testID, Role: core.RoleAlert, Content: message, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Danger)}
-	})
+	return core.Text{TestID: testID, Role: core.RoleAlert, Content: message, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})}
 }
 
 func FieldErrorFunc(message func() string, testID string) core.Node {
 	if message == nil {
 		return core.Group(nil)
 	}
-	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		return core.Show{
-			When: func() bool { return message() != "" },
-			Then: func(*core.Scope) core.Node {
-				return core.Text{TestID: testID, Role: core.RoleAlert, ContentFunc: message, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Danger)}
-			},
-		}
-	})
+	return core.Show{
+		When: func() bool { return message() != "" },
+		Then: func(*core.Scope) core.Node {
+			return core.Text{TestID: testID, Role: core.RoleAlert, ContentFunc: message, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})}
+		},
+	}
 }
 
 // LoadErrorBox shows an inline error with an explicit retry.
@@ -137,11 +132,9 @@ func LoadErrorBox(message func() string, retrying func() bool, retryLabel string
 			When: func() bool { return message() != "" },
 			Then: func(cx *core.Scope) core.Node {
 				messageText := core.Text{
-					ContentFunc: message,
-					Style: ui.TypeBody.Merge(core.Style{
+					ContentFunc: message, Style: ui.TypeBody.Merge(core.Style{
 						FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
-					}),
-					StyleFunc: ui.Colored(colors.Danger),
+					}).Merge(core.Style{Color: core.ColorDanger}),
 				}
 				children := []core.Node{messageText}
 				if onRetry != nil {
@@ -182,15 +175,54 @@ func InfoTipFunc(text func() string) core.Node {
 	}
 	return Tooltip{
 		TextFunc: text,
-		Trigger: ui.IconButton{
+		Trigger: TipIconButton(TipIconProps{
 			Icon:      lucide.Info,
 			LabelFunc: func() string { return "说明：" + text() },
-			// The outer Tooltip renders the tip; suppress IconButton's
-			// implicit label tooltip so only one bubble opens.
-			Tooltip:  func() string { return "" },
-			Size:     22,
-			IconSize: 14,
+			Size:      22,
+			IconSize:  14,
+		}),
+	}
+}
+
+// TipIconProps configures the pressable icon placed inside a shared.Tooltip.
+// 它不自带 tooltip：NSGo 0.8 只显示嵌套 tooltip 拥有者中最内层的那个，
+// 内层 ui.IconButton tooltip 会遮住外层 shared.Tooltip 气泡。
+type TipIconProps struct {
+	Icon      func() *core.SVG
+	LabelFunc func() string
+	Size      core.Points
+	IconSize  core.Points
+	Tint      func() core.Color
+	TestID    string
+}
+
+// TipIconButton renders a ghost icon button for use as a Tooltip trigger.
+func TipIconButton(p TipIconProps) core.Node {
+	size := p.Size
+	if size == 0 {
+		size = 28
+	}
+	iconSize := p.IconSize
+	if iconSize == 0 {
+		iconSize = size * 0.6
+	}
+	icon := core.Icon{
+		SVGFunc: p.Icon,
+		Style:   core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)},
+	}
+	if p.Tint != nil {
+		icon.StyleFunc = func() core.Style { return core.Style{Color: p.Tint()} }
+	}
+	return base.Button{
+		TestID:    p.TestID,
+		LabelFunc: p.LabelFunc,
+		Style: core.Style{
+			Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			CornerRadius: ui.RadiusControl, Color: core.ColorText, FocusVisible: ui.FocusRing(-2), Disabled: ui.Dimmed(),
+			Hover:  &core.Style{Background: ui.Alpha(core.ColorText, 0.08)},
+			Active: &core.Style{Background: ui.Alpha(core.ColorText, 0.14)},
 		},
+		Children: []core.Node{icon},
 	}
 }
 
@@ -286,15 +318,12 @@ func SecretInput(value func() string, onChange func(string), label, placeholder,
 		children = append(children, core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 			Children: []core.Node{
-				core.Dynamic(func(cx *core.Scope) core.Node {
-					// core.Input 的 Masked 不是动态字段；切换显隐时重建输入框，
-					// 受控 Value 仍来自外层信号，不丢内容也不改变语义。
-					inputStyle := core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}
-					if shown.Get() {
-						return ui.Input{Value: value, OnChange: onChange, Placeholder: placeholder, Label: label, Disabled: disabled, TestID: testID, Style: inputStyle}
-					}
-					return ui.Input{Value: value, OnChange: onChange, Masked: true, Placeholder: placeholder, Label: label, Disabled: disabled, TestID: testID, Style: inputStyle}
-				}),
+				// MaskedFunc 让显隐切换原地更新输入框的遮蔽态，不重建节点，焦点与光标保持。
+				ui.Input{
+					Value: value, OnChange: onChange, MaskedFunc: func() bool { return !shown.Get() },
+					Placeholder: placeholder, Label: label, Disabled: disabled, TestID: testID,
+					Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+				},
 				ui.IconButton{
 					Icon: func() *core.SVG {
 						if shown.Get() {

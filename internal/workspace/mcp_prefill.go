@@ -5,6 +5,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"strings"
 
@@ -253,9 +254,7 @@ func stringMapField(object map[string]any, key string) map[string]string {
 	out := map[string]string{}
 	switch entries := value.(type) {
 	case map[string]string:
-		for key, item := range entries {
-			out[key] = item
-		}
+		maps.Copy(out, entries)
 	case map[string]any:
 		for key, item := range entries {
 			if text, ok := support.AsString(item); ok {

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"slices"
 	"strings"
 
 	domain "reins/internal/workspace"
@@ -94,12 +95,7 @@ func linkRelativePathsForSource(link domain.SkillLinkAssociation, sourceID strin
 func linkCorrespondsToSkill(link domain.SkillLinkAssociation, sourceID string, skill domain.SyncSkillOption) bool {
 	relatives := linkRelativePathsForSource(link, sourceID)
 	if relatives != nil {
-		for _, relative := range relatives {
-			if relative == skill.RelativePath {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(relatives, skill.RelativePath)
 	}
 	return link.SkillName == skill.Name
 }

@@ -19,10 +19,10 @@ func TestSkillSourceConfigViewLocalWireShapeIsByteExact(t *testing.T) {
 		Type:                rawSourceKindLocal,
 		ID:                  "local-source",
 		RootPath:            "/tmp/skills",
-		Description:         strPtr("个人笔记技能库"),
+		Description:         new("个人笔记技能库"),
 		IncludeNamePatterns: []string{"foo*"},
 		IncludePathPatterns: []string{},
-		AssociatedPathCount: intPtr(2),
+		AssociatedPathCount: new(2),
 		Label:               "Local",
 	}
 	encoded, err := json.Marshal(view)
@@ -47,13 +47,13 @@ func TestSkillSourceConfigViewGitWireShapeIsByteExact(t *testing.T) {
 		Type:                rawSourceKindGit,
 		ID:                  "git-source",
 		Repo:                "https://github.com/acme/skills.git",
-		Ref:                 strPtr("main"),
+		Ref:                 new("main"),
 		LastFetchedAt:       ptrInt64(1_744_366_400_000),
 		IncludeNamePatterns: []string{},
 		IncludePathPatterns: []string{},
 		// 0 是「确认没有关联」的禁用信号，必须与 nil（未计算，整体省略）
 		// 区分开：这里专门钉住 0 不被 omitempty 吃掉。
-		AssociatedPathCount: intPtr(0),
+		AssociatedPathCount: new(0),
 		Label:               "Git",
 	}
 	encoded, err := json.Marshal(view)
@@ -178,8 +178,8 @@ func TestRawSkillSourceDefinitionJSONShape(t *testing.T) {
 	git := RawSkillSourceDefinition{
 		Type:                rawSourceKindGit,
 		Repo:                "https://github.com/acme/skills.git",
-		Ref:                 strPtr("main"),
-		Description:         strPtr("官方"),
+		Ref:                 new("main"),
+		Description:         new("官方"),
 		IncludeNamePatterns: []string{"a*"},
 		IncludePathPatterns: []string{},
 	}
@@ -221,6 +221,5 @@ func TestMcpConfigTypeSpellings(t *testing.T) {
 	}
 }
 
-func ptrInt64(value int64) *int64 { return &value }
-
-func intPtr(value int) *int { return &value }
+//go:fix inline
+func ptrInt64(value int64) *int64 { return new(value) }

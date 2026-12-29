@@ -41,15 +41,15 @@ type fakeAPI struct {
 	calls []string
 
 	getStateFn       func() (*domain.ProvidersState, error)
-	getAppStateFn    func(app string) (*domain.ProviderAppState, error)
+	getAppStateFn    func(app, profile string) (*domain.ProviderAppState, error)
 	upsertFn         func(input domain.ProviderUpsertInput) (string, error)
 	deleteFn         func(providerID string) (domain.ProviderMutationResult, error)
 	fetchModelsFn    func(protocol, baseURL, apiKey string) (*domain.FetchedModelsResult, error)
 	modelsDevFn      func(providerID, modelID string, forceRefresh *bool) (*domain.ModelsDevMatchResult, error)
 	previewFn        func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error)
 	applyFn          func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error)
-	removeProviderFn func(providerID, app string) (domain.ProviderMutationResult, error)
-	removeExternalFn func(app, entryKey string) (domain.ProviderMutationResult, error)
+	removeProviderFn func(providerID, app, profile string) (domain.ProviderMutationResult, error)
+	removeExternalFn func(app, profile, entryKey string) (domain.ProviderMutationResult, error)
 }
 
 func (f *fakeAPI) record(call string) {
@@ -75,13 +75,20 @@ func (f *fakeAPI) GetProvidersState() (*domain.ProvidersState, error) {
 	return &domain.ProvidersState{ConfigPath: "providers.yaml", Providers: []domain.ProviderView{}, Apps: []domain.ProviderAppState{}}, nil
 }
 
-func (f *fakeAPI) GetProviderAppState(app string) (*domain.ProviderAppState, error) {
-	f.record("GetProviderAppState:" + app)
+func targetCallKey(app, profile string) string {
+	if profile == "" {
+		return app
+	}
+	return app + ":" + profile
+}
+
+func (f *fakeAPI) GetProviderAppState(app string, profile string) (*domain.ProviderAppState, error) {
+	f.record("GetProviderAppState:" + targetCallKey(app, profile))
 	f.mu.Lock()
 	fn := f.getAppStateFn
 	f.mu.Unlock()
 	if fn != nil {
-		return fn(app)
+		return fn(app, profile)
 	}
 	return nil, nil
 }
@@ -132,47 +139,51 @@ func (f *fakeAPI) FetchModelsdevCatalog(providerID, modelID string, forceRefresh
 }
 
 func (f *fakeAPI) PreviewProviderApply(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
-	f.record("PreviewProviderApply:" + input.ProviderID + ":" + string(input.App))
+	f.record("PreviewProviderApply:" + input.ProviderID + ":" + targetCallKey(string(input.App), input.Profile))
 	f.mu.Lock()
 	fn := f.previewFn
 	f.mu.Unlock()
 	if fn != nil {
 		return fn(input)
 	}
-	return &domain.ProviderApplyPreview{App: input.App, Files: []domain.ProviderFilePreview{}, Warnings: []string{}}, nil
+	return &domain.ProviderApplyPreview{App: input.App, Profile: input.Profile, Files: []domain.ProviderFilePreview{}, Warnings: []string{}}, nil
 }
 
 func (f *fakeAPI) ApplyProviderToApp(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
-	f.record("ApplyProviderToApp:" + input.ProviderID + ":" + string(input.App))
+	f.record("ApplyProviderToApp:" + input.ProviderID + ":" + targetCallKey(string(input.App), input.Profile))
 	f.mu.Lock()
 	fn := f.applyFn
 	f.mu.Unlock()
 	if fn != nil {
 		return fn(input)
 	}
-	return domain.ProviderMutationResult{Action: "apply", Detail: "已写入"}, nil
+	return domain.ProviderMutationResult{Action: "apply", Profile: input.Profile, Detail: "已写入"}, nil
 }
 
-func (f *fakeAPI) RemoveProviderFromApp(providerID, app string) (domain.ProviderMutationResult, error) {
-	f.record("RemoveProviderFromApp:" + providerID + ":" + app)
+func (f *fakeAPI) RemoveProviderFromApp(providerID, app, profile string) (domain.ProviderMutationResult, error) {
+	f.record("RemoveProviderFromApp:" + providerID + ":" + targetCallKey(app, profile))
 	f.mu.Lock()
 	fn := f.removeProviderFn
 	f.mu.Unlock()
 	if fn != nil {
-		return fn(providerID, app)
+		return fn(providerID, app, profile)
 	}
-	return domain.ProviderMutationResult{Action: "remove", Detail: "已移除"}, nil
+	return domain.ProviderMutationResult{Action: "remove", Profile: profile, Detail: "已移除"}, nil
 }
 
-func (f *fakeAPI) RemoveExternalEntry(app, entryKey string) (domain.ProviderMutationResult, error) {
-	f.record("RemoveExternalEntry:" + app + ":" + entryKey)
+func (f *fakeAPI) RemoveExternalEntry(app, profile, entryKey string) (domain.ProviderMutationResult, error) {
+	f.record("RemoveExternalEntry:" + targetCallKey(app, profile) + ":" + entryKey)
 	f.mu.Lock()
 	fn := f.removeExternalFn
 	f.mu.Unlock()
 	if fn != nil {
-		return fn(app, entryKey)
+		return fn(app, profile, entryKey)
 	}
-	return domain.ProviderMutationResult{Action: "remove_external", Detail: "已删除"}, nil
+	return domain.ProviderMutationResult{Action: "remove_external", Profile: profile, Detail: "已删除"}, nil
+}
+
+func targetOfApp(app domain.ProviderApp) providerTarget {
+	return providerTarget{App: app}
 }
 
 func makeAppState(app agents.ProviderApp, mut ...func(*domain.ProviderAppState)) domain.ProviderAppState {
@@ -197,7 +208,7 @@ func makeAppState(app agents.ProviderApp, mut ...func(*domain.ProviderAppState))
 func makeProvider(mut ...func(*domain.ProviderView)) domain.ProviderView {
 	p := domain.ProviderView{
 		ID: "openrouter", Label: "OpenRouter", Protocol: domain.ProtocolOpenaiChatCompletions,
-		BaseURL: "https://openrouter.test/v1", APIKey: stringPointer("sk-secret"), Models: []domain.ProviderModelView{
+		BaseURL: "https://openrouter.test/v1", APIKey: new("sk-secret"), Models: []domain.ProviderModelView{
 			{ID: "model-a", Label: "Model A"},
 			{ID: "model-b", Label: "Model B"},
 		},

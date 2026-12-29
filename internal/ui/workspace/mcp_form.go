@@ -135,7 +135,7 @@ func formFromUnmanagedMcp(name string, prefill *domain.McpEntryPrefill) mcpFormS
 
 func parseKeyValueText(value string) (map[string]string, error) {
 	result := map[string]string{}
-	for _, rawLine := range strings.Split(value, "\n") {
+	for rawLine := range strings.SplitSeq(value, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue
@@ -155,7 +155,7 @@ func parseKeyValueText(value string) (map[string]string, error) {
 
 func parseLineList(value string) []string {
 	out := []string{}
-	for _, rawLine := range strings.Split(value, "\n") {
+	for rawLine := range strings.SplitSeq(value, "\n") {
 		if line := strings.TrimSpace(rawLine); line != "" {
 			out = append(out, line)
 		}
@@ -167,7 +167,7 @@ func keyValueError(value, label string) string {
 	if strings.TrimSpace(value) == "" {
 		return ""
 	}
-	for _, rawLine := range strings.Split(value, "\n") {
+	for rawLine := range strings.SplitSeq(value, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue

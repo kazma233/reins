@@ -318,8 +318,12 @@ func normalizeRawMcpPathInput(
 
 	prefix := strings.TrimSpace(input.ConfigPrefix)
 	if prefix == "" {
-		if defaults, ok := builtinMcpPathDefaultsMap(env)[name]; ok {
-			prefix = defaults.ConfigPrefix
+		defaults, err := builtinMcpPathDefaultsMap(env)
+		if err != nil {
+			return "", nil, err
+		}
+		if item, ok := defaults[name]; ok {
+			prefix = item.ConfigPrefix
 		}
 	}
 
@@ -415,12 +419,35 @@ func GetSkillPathPresetsInner(env *support.Environment) []SkillPathPreset {
 }
 
 // GetMcpPathPresetsInner：MCP 路径创建弹窗一次下发的内置工具预设；解析
-// 失败的预设同样不下发。
-func GetMcpPathPresetsInner(env *support.Environment) []McpPathPreset {
-	defaults := builtinMcpPathDefaultsMap(env)
+// 失败的预设同样不下发；profile 目录读取失败向上暴露。
+func GetMcpPathPresetsInner(env *support.Environment) ([]McpPathPreset, error) {
+	defaults, err := builtinMcpPathDefaultsMap(env)
+	if err != nil {
+		return nil, err
+	}
 	presets := make([]McpPathPreset, 0, len(agents.AgentSpecs))
 	for i := range agents.AgentSpecs {
 		spec := &agents.AgentSpecs[i]
+		if spec.Global.Profiles != nil {
+			// profile 维度工具（dsh）每个发现的 profile 一条独立预设。
+			candidates, err := profileMcpCandidates(spec, env)
+			if err != nil {
+				return nil, err
+			}
+			for _, candidate := range candidates {
+				if candidate.ConfigPath == "" {
+					continue
+				}
+				presets = append(presets, McpPathPreset{
+					Name:              candidate.Name,
+					ConfigPath:        support.DisplayPath(candidate.ConfigPath),
+					ConfigPrefix:      spec.Mcp.Prefix,
+					ConfigType:        string(spec.Mcp.ConfigType),
+					FormatDescription: mcpFormatWriterFor(spec.Mcp.ConfigType).description(),
+				})
+			}
+			continue
+		}
 		item, ok := defaults[spec.Key]
 		if !ok || item.ConfigPath == "" {
 			continue
@@ -433,7 +460,7 @@ func GetMcpPathPresetsInner(env *support.Environment) []McpPathPreset {
 			FormatDescription: mcpFormatWriterFor(item.ConfigType).description(),
 		})
 	}
-	return presets
+	return presets, nil
 }
 
 // GetMcpFormatInfosInner：全部 MCP 配置格式的说明与写入形态示例，按清单
@@ -493,32 +520,49 @@ func builtinSkillPathDefaultsMap(env *support.Environment) map[string]SkillPathD
 // builtinMcpPathDefaults：MCP 路径 defaults 从 agents 清单派生；无 MCP 配置
 // 入口的工具不进表。解析失败（无 HOME）的条目 ConfigPath 落空串——解析回落
 // 的前缀/类型豁免（dsh 空前缀合法）仍需要这张表，预设层再按空值过滤。
-func builtinMcpPathDefaults(env *support.Environment) []McpPathDefaults {
+// profile 目录读取失败向上暴露。
+func builtinMcpPathDefaults(env *support.Environment) ([]McpPathDefaults, error) {
 	defaults := make([]McpPathDefaults, 0, len(agents.AgentSpecs))
 	for i := range agents.AgentSpecs {
 		spec := &agents.AgentSpecs[i]
-		if spec.Global.McpConfigPath == "" {
-			continue
+		if spec.Global.McpConfigPath != "" {
+			item := McpPathDefaults{
+				Name:         spec.Key,
+				ConfigPath:   "",
+				ConfigPrefix: spec.Mcp.Prefix,
+				ConfigType:   spec.Mcp.ConfigType,
+			}
+			if resolved, ok := spec.Global.Root.ResolvePath(env, spec.Global.McpConfigPath); ok {
+				item.ConfigPath = resolved
+			}
+			defaults = append(defaults, item)
 		}
-		item := McpPathDefaults{
-			Name:         spec.Key,
-			ConfigPath:   "",
-			ConfigPrefix: spec.Mcp.Prefix,
-			ConfigType:   spec.Mcp.ConfigType,
+		// 旧全局键（如 dsh）继续保留作已有配置的解析兜底；profile 条目另按
+		// 各自展示名回落 profile patch 路径与格式，与新预设/检测命名同源。
+		candidates, err := profileMcpCandidates(spec, env)
+		if err != nil {
+			return nil, err
 		}
-		if resolved, ok := spec.Global.Root.ResolvePath(env, spec.Global.McpConfigPath); ok {
-			item.ConfigPath = resolved
+		for _, candidate := range candidates {
+			defaults = append(defaults, McpPathDefaults{
+				Name:         candidate.Name,
+				ConfigPath:   candidate.ConfigPath,
+				ConfigPrefix: spec.Mcp.Prefix,
+				ConfigType:   spec.Mcp.ConfigType,
+			})
 		}
-		defaults = append(defaults, item)
 	}
-	return defaults
+	return defaults, nil
 }
 
-func builtinMcpPathDefaultsMap(env *support.Environment) map[string]McpPathDefaults {
-	items := builtinMcpPathDefaults(env)
+func builtinMcpPathDefaultsMap(env *support.Environment) (map[string]McpPathDefaults, error) {
+	items, err := builtinMcpPathDefaults(env)
+	if err != nil {
+		return nil, err
+	}
 	byName := make(map[string]McpPathDefaults, len(items))
 	for _, item := range items {
 		byName[item.Name] = item
 	}
-	return byName
+	return byName, nil
 }

@@ -14,7 +14,7 @@ import (
 func applyTestState() (*domain.ProvidersState, *domain.ProviderView) {
 	alpha := domain.ProviderView{
 		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 		Models: []domain.ProviderModelView{
 			{ID: "model-a", Label: "Model A"},
 			{ID: "model-b", Label: "Model B"},
@@ -33,7 +33,7 @@ func applyTestState() (*domain.ProvidersState, *domain.ProviderView) {
 				s.Entries = []domain.ProviderAppEntry{
 					entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 						e.ModelIDs = []string{"model-b"}
-						e.DefaultModelID = stringPointer("model-b")
+						e.DefaultModelID = new("model-b")
 					}),
 					entryFor("beta", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 						e.ModelIDs = []string{"beta-model"}
@@ -64,7 +64,8 @@ func applyTestState() (*domain.ProvidersState, *domain.ProviderView) {
 
 func previewFor(input domain.ApplyProviderInput, warnings ...string) *domain.ProviderApplyPreview {
 	return &domain.ProviderApplyPreview{
-		App: input.App,
+		App:     input.App,
+		Profile: input.Profile,
 		Files: []domain.ProviderFilePreview{
 			{
 				Path:       "config.json",
@@ -158,7 +159,7 @@ func TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode(t *testing.T) {
 	app.Find("text:已选 3 / 3")
 	// 预览按目标顺序逐个请求（Codex -> Pi），输入沿用各工具当前默认与档位。
 	seenApps := []domain.ProviderApp{}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		in := <-previewInputs
 		seenApps = append(seenApps, in.App)
 		if len(in.ModelIDs) != 3 {
@@ -232,11 +233,11 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
 		s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-a", "model-c"}
-			e.DefaultModelID = stringPointer("model-a")
+			e.DefaultModelID = new("model-a")
 		})}
 	})
 	appStateCalls := make(chan string, 4)
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		appStateCalls <- app
 		cp := refreshed
 		return &cp, nil
@@ -500,11 +501,11 @@ func TestPROV09NestedDialogsEscapeCloseOrder(t *testing.T) {
 func TestPROV10PerModelReasoningSettingsAndUnsupportedIgnored(t *testing.T) {
 	alpha := domain.ProviderView{
 		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 		Models: []domain.ProviderModelView{
-			{ID: "model-a", Label: "Model A", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
-			{ID: "model-b", Label: "Model B", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium}},
-			{ID: "model-c", Label: "Model C", Reasoning: boolPointer(false), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow}},
+			{ID: "model-a", Label: "Model A", Reasoning: new(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+			{ID: "model-b", Label: "Model B", Reasoning: new(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium}},
+			{ID: "model-c", Label: "Model C", Reasoning: new(false), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow}},
 		},
 	}
 	state := &domain.ProvidersState{
@@ -622,7 +623,7 @@ func TestPROV10PerModelReasoningSettingsAndUnsupportedIgnored(t *testing.T) {
 func TestPROV09ApplyTargetEmptyStateWhenNoCompatibleTools(t *testing.T) {
 	alpha := domain.ProviderView{
 		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 		Models: []domain.ProviderModelView{{ID: "model-a", Label: "Model A"}},
 	}
 	state := &domain.ProvidersState{

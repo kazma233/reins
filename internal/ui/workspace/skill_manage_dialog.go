@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -633,9 +634,8 @@ func (d *skillPathManageDialog) node() core.Node {
 				return loadingNote("", "正在读取技能路径内容...")
 			}
 			if loadErr := d.loadErr.Get(); loadErr != "" {
-				c := ui.ColorsOf(cx)
 				return withTestID("skill-manage-load-error", shared.Stack(
-					core.Text{Content: loadErr, Style: ui.TypeBody, StyleFunc: ui.Colored(c.Danger)},
+					core.Text{Content: loadErr, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorDanger})},
 					ui.Button{Text: "重试", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "skill-manage-retry", OnPress: func() { d.loadContent(nil) }},
 				))
 			}
@@ -678,19 +678,18 @@ func (d *skillPathManageDialog) node() core.Node {
 		Busy:        func() bool { return d.applying.Get() },
 		Body: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				c := ui.ColorsOf(cx)
 				entries := d.conflicts.Get()
 				rows := make([]core.Node, 0, len(entries))
 				for _, entry := range entries {
 					item := entry
 					rows = append(rows, withTestID("skill-manage-conflict-row", paddedStack(2, 6, 0,
 						shared.ToolbarRow(
-							core.Text{Content: item.Conflict.SkillName, Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
+							core.Text{Content: item.Conflict.SkillName, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 							shared.Muted(item.SourceLabel+" · "+item.Conflict.PathID),
 							shared.Spacer(),
 							shared.Badge(item.Conflict.ExistingKind, shared.ToneDanger),
 						),
-						core.Text{Content: item.Conflict.Detail, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+						core.Text{Content: item.Conflict.Detail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 					)))
 				}
 				return shared.Stack(rows...)
@@ -755,7 +754,6 @@ func (d *skillPathManageDialog) footerNodes() []core.Node {
 }
 
 func (d *skillPathManageDialog) contentBody(cx *core.Scope, content *domain.SkillPathContent) core.Node {
-	c := ui.ColorsOf(cx)
 	children := []core.Node{}
 	if content.DirLinkTarget != nil {
 		note := "该技能路径的目录是软链接，内容由链接另一端负责"
@@ -764,13 +762,13 @@ func (d *skillPathManageDialog) contentBody(cx *core.Scope, content *domain.Skil
 		}
 		note += "。这里只读展示，请到所有者路径管理。"
 		children = append(children, core.View{TestID: "skill-manage-alias-note", Children: []core.Node{
-			core.Text{Content: note, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+			core.Text{Content: note, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 		}})
 	} else {
-		children = append(children, ui.HStack{Gap: 6, Children: []core.Node{
-			core.Text{Content: "勾选即为期望状态；取消已装技能会在应用时移除", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+		children = append(children, core.HStack(core.Style{Gap: 6},
+			core.Text{Content: "勾选即为期望状态；取消已装技能会在应用时移除", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 			shared.InfoTip("未勾选的新技能不会安装。每个来源独立收敛，失败不影响其他来源。单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加。"),
-		}})
+		))
 	}
 	children = append(children, core.Dynamic(func(cx *core.Scope) core.Node {
 		return d.sectionsView(cx, content)
@@ -818,7 +816,7 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			// 错误与未应用改动这两类需要被注意的例外。
 			statusAreaChildren = append(statusAreaChildren, shared.Tooltip{Text: statusTooltip, Trigger: shared.RowGap(5,
 				sectionStatusDot(c, linkCount > 0),
-				core.Text{Content: linkLabel, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+				core.Text{Content: linkLabel, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 			)})
 		}
 		statusCell := core.View{
@@ -829,8 +827,7 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		var subtitleNode core.Node
 		if subtitle == "本地来源" {
 			subtitleNode = core.View{Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{core.Text{
-				Content: subtitle, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+				Content: subtitle, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			}}}
 		} else {
 			subtitleNode = truncatedCodeLine(subtitle, c.Muted)
@@ -840,12 +837,12 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			Children: []core.Node{sourceSectionTitle(section.SourceID, title, titleIsMachine, c.Text), subtitleNode},
 		}
 		headerMainChildren := []core.Node{
-			ui.IconOf(func() *core.SVG {
+			core.Icon{SVGFunc: func() *core.SVG {
 				if section.Expanded {
 					return lucide.ChevronDown()
 				}
 				return lucide.ChevronRight()
-			}, 14, c.Muted),
+			}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
 			sourceCell,
 			statusCell,
 		}
@@ -868,8 +865,7 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 		bodyChildren := []core.Node{}
 		if section.Error != "" {
 			errorChildren := []core.Node{core.Text{
-				Content: section.Error, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-				Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(c.Danger),
+				Content: section.Error, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorDanger}),
 			}}
 			if !readOnly {
 				errorChildren = append(errorChildren, ui.Button{
@@ -993,8 +989,7 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 func skillManageSourcesHeader(c ui.Colors) core.Node {
 	caption := func(text string) core.Node {
 		return core.Text{
-			Content: text, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-			StyleFunc: ui.Colored(c.Muted),
+			Content: text, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: core.ColorTextMuted}),
 		}
 	}
 	return core.View{
@@ -1023,10 +1018,9 @@ func manageFlatSection(c ui.Colors, testID, title, meta string, rows []core.Node
 		},
 		Children: []core.Node{
 			core.Text{
-				Content: title, Role: core.RoleHeader,
-				Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(c.Text),
+				Content: title, Role: core.RoleHeader, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}).Merge(core.Style{Color: core.ColorText}),
 			},
-			core.Text{Content: meta, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+			core.Text{Content: meta, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 		},
 	}
 	children := append([]core.Node{header}, rows...)
@@ -1088,8 +1082,6 @@ func (d *skillPathManageDialog) sectionBody(
 	busy bool,
 	unmatchedOpen map[string]bool,
 ) []core.Node {
-	cx := d.cx
-	c := ui.ColorsOf(cx)
 	children := []core.Node{}
 	if section.Loading {
 		children = append(children, withTestID("skill-manage-section-loading", shared.Row(
@@ -1177,9 +1169,7 @@ func (d *skillPathManageDialog) sectionBody(
 				Text:  skill.Name,
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Trigger: core.Text{
-					Content: skill.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
+					Content: skill.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				},
 			}},
 			Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
@@ -1203,9 +1193,7 @@ func (d *skillPathManageDialog) sectionBody(
 					Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
 					Trigger: core.Text{
 						TestID:  "skill-manage-skill-description-" + section.SourceID + "-" + relativePath,
-						Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeCaption.Merge(core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)}),
-						StyleFunc: ui.Colored(c.Muted),
+						Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorTextMuted}),
 					},
 				}},
 			})
@@ -1287,7 +1275,7 @@ func (d *skillPathManageDialog) sectionBody(
 			))
 		}
 		children = append(children, withTestID("skill-manage-pending-section", shared.StackGap(4, append([]core.Node{
-			core.Text{Content: "待清理 " + itoa(len(missingLinks)) + " 项", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(c.Muted)},
+			core.Text{Content: "待清理 " + itoa(len(missingLinks)) + " 项", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold}).Merge(core.Style{Color: core.ColorTextMuted})},
 			shared.Muted("链接还在，但来源里已经没有这个技能。移除只删链接，来源目录不受影响。"),
 		}, rows...)...)))
 	}
@@ -1321,11 +1309,10 @@ type skillGroupProps struct {
 // 放左侧会把未匹配组的全选整体右移一个图标宽度。
 func skillGroup(p skillGroupProps) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		c := ui.ColorsOf(cx)
 		headerChildren := []core.Node{
 			p.selectAll,
 			shared.Spacer(),
-			core.Text{TestID: p.countTestID, Content: p.countText, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Faint)},
+			core.Text{TestID: p.countTestID, Content: p.countText, Style: ui.TypeCaption.Merge(core.Style{Color: ui.ColorFaint})},
 		}
 		if p.collapse != nil {
 			collapse := p.collapse
@@ -1341,12 +1328,12 @@ func skillGroup(p skillGroupProps) core.Node {
 					HitSlop:       core.Edges{Top: 6, Right: 6, Bottom: 6, Left: 6},
 					Style:         core.Style{Width: core.Pt(14), Height: core.Pt(14), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusSmall},
 					StyleFunc:     pressableStateStyle(cx),
-					Children: []core.Node{ui.IconOf(func() *core.SVG {
+					Children: []core.Node{core.Icon{SVGFunc: func() *core.SVG {
 						if collapse.expanded() {
 							return lucide.ChevronDown()
 						}
 						return lucide.ChevronRight()
-					}, 12, c.Muted)},
+					}, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.ColorTextMuted}}},
 				},
 			})
 		}
@@ -1378,9 +1365,7 @@ func skillEntryRow(testID, name string, badge core.Node, path, description strin
 			Text:  name,
 			Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-				StyleFunc: ui.Colored(c.Text),
+				Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 			},
 		}}
 		if badge != nil {
@@ -1392,9 +1377,7 @@ func skillEntryRow(testID, name string, badge core.Node, path, description strin
 				Text:  description,
 				Style: core.Style{MinWidth: core.Pt(0)},
 				Trigger: core.Text{
-					Content: description, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeCaption.Merge(core.Style{MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Muted),
+					Content: description, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorTextMuted}),
 				},
 			})
 		}
@@ -1466,8 +1449,10 @@ func sourceSectionTitle(sourceID, title string, machine bool, color func() core.
 		Trigger: core.Text{
 			TestID: "skill-manage-section-title-" + sourceID, Content: title,
 			MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style:     style.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-			StyleFunc: ui.Colored(color),
+			Style: style.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+			StyleFunc: func() core.Style {
+				return core.Style{Color: color()}
+			},
 		},
 	}
 }
@@ -1516,9 +1501,7 @@ func (d *skillPathManageDialog) unmatchedIsOpen(sourceID string) bool {
 func (d *skillPathManageDialog) toggleUnmatched(sourceID string) {
 	open := d.unmatchedOpen.GetUntracked()
 	next := map[string]bool{}
-	for key, value := range open {
-		next[key] = value
-	}
+	maps.Copy(next, open)
 	next[sourceID] = !next[sourceID]
 	d.unmatchedOpen.Set(next)
 }

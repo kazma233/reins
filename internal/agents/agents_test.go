@@ -116,14 +116,14 @@ func TestProviderAppsOrderAndLabels(t *testing.T) {
 // 漂移都在这里失败，而不是悄悄改变各域派生结果。
 func TestAgentSpecSnapshot(t *testing.T) {
 	want := []string{
-		"codex|Codex|codex|codex|mcp_servers|common|codex_home|~/.agents/skills|config.toml|.agents/skills|.codex/config.toml",
-		"claude|Claude Code|claude_code|claude|mcpServers|common|claude_config_dir|skills|.claude.json|.claude/skills|.mcp.json",
-		"opencode|OpenCode|opencode|opencode|mcp.servers|opencode|home|.config/opencode/skills|.config/opencode/opencode.json|.opencode/skills|opencode.json",
-		"zcode|ZCode|zcode|zcode|mcp.servers|common|home|.zcode/skills|.zcode/cli/config.json|.zcode/skills|.zcode/config.json",
-		"grokbuild|Grok Build|grokbuild|grokbuild|mcp_servers|grokbuild|grok_home|skills|config.toml|.grok/skills|.grok/config.toml",
-		"pi|Pi|pi|pi|mcpServers|common|pi_agent_dir|skills|mcp.json|.pi/skills|.pi/mcp.json",
-		"dsh|DeepSeek Harness|dsh|dsh||dsh|dsh_home|skills|cordis.patch.yml|.dsh/skills|-",
-		"hermes|HermesAgent|||mcp_servers|common|hermes_home|skills|config.yaml|-|-",
+		"codex|Codex|codex|codex|mcp_servers|common|codex_home|~/.agents/skills|config.toml|.agents/skills|.codex/config.toml|-|-",
+		"claude|Claude Code|claude_code|claude|mcpServers|common|claude_config_dir|skills|.claude.json|.claude/skills|.mcp.json|-|-",
+		"opencode|OpenCode|opencode|opencode|mcp.servers|opencode|home|.config/opencode/skills|.config/opencode/opencode.json|.opencode/skills|opencode.json|-|-",
+		"zcode|ZCode|zcode|zcode|mcp.servers|common|home|.zcode/skills|.zcode/cli/config.json|.zcode/skills|.zcode/config.json|-|-",
+		"grokbuild|Grok Build|grokbuild|grokbuild|mcp_servers|grokbuild|grok_home|skills|config.toml|.grok/skills|.grok/config.toml|-|-",
+		"pi|Pi|pi|pi|mcpServers|common|pi_agent_dir|skills|mcp.json|.pi/skills|.pi/mcp.json|-|-",
+		"dsh|DeepSeek Harness|dsh|dsh||dsh|dsh_home|skills|cordis.patch.yml|.dsh/skills|-|profiles|cordis.patch.yml",
+		"hermes|HermesAgent|||mcp_servers|common|hermes_home|skills|config.yaml|-|-|-|-",
 	}
 	if len(AgentSpecs) != len(want) {
 		t.Fatalf("清单条目数不符：got %d want %d", len(AgentSpecs), len(want))
@@ -143,11 +143,16 @@ func TestAgentSpecSnapshot(t *testing.T) {
 				projectMcp = spec.Project.McpConfigPath
 			}
 		}
-		got := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
+		profileDir, profilePatch := "-", "-"
+		if spec.Global.Profiles != nil {
+			profileDir = spec.Global.Profiles.Dir
+			profilePatch = spec.Global.Profiles.PatchFile
+		}
+		got := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
 			spec.Key, spec.Label, string(spec.SourceApp), string(spec.ProviderApp),
 			spec.Mcp.Prefix, string(spec.Mcp.ConfigType),
 			spec.Global.Root.Name, spec.Global.SkillDir, globalMcp,
-			projectSkill, projectMcp,
+			projectSkill, projectMcp, profileDir, profilePatch,
 		)
 		if got != w {
 			t.Fatalf("清单快照漂移[%d]：\ngot  %s\nwant %s", i, got, w)

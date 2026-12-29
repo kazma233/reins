@@ -41,7 +41,7 @@ func TestClaudeApplyPreservesKeysAndRemoveMatchesBaseURL(t *testing.T) {
 	mustWrite(t, path, `{"theme":"dark"}`)
 	home.seedProvider(t, "agg", ProtocolAnthropicMessages, "https://agg.test/api")
 
-	home.apply(t, "agg", agentsClaude, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "agg", agentsClaude, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	applied := mustJSON(t, mustRead(t, path))
 	if jstr(t, applied, "theme") != "dark" {
 		t.Fatalf("用户自己的键应保留：%v", applied["theme"])

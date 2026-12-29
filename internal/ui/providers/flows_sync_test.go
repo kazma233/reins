@@ -14,7 +14,7 @@ import (
 func syncTestState() *domain.ProvidersState {
 	alpha := domain.ProviderView{
 		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 		Models: []domain.ProviderModelView{
 			{ID: "model-a", Label: "Model A"},
 			{ID: "model-b", Label: "Model B"},
@@ -31,7 +31,7 @@ func syncTestState() *domain.ProvidersState {
 				s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-b"}
-					e.DefaultModelID = stringPointer("model-b")
+					e.DefaultModelID = new("model-b")
 				})}
 			}),
 			makeAppState(agents.ProviderClaude, func(s *domain.ProviderAppState) {
@@ -47,14 +47,14 @@ func syncTestState() *domain.ProvidersState {
 				s.DefaultReasoningLevel = levelPointer(domain.ReasoningMedium)
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-a"}
-					e.DefaultModelID = stringPointer("model-a")
+					e.DefaultModelID = new("model-a")
 				})}
 			}),
 			makeAppState(agents.ProviderPi, func(s *domain.ProviderAppState) {
 				s.Additive = true
 				s.Entries = []domain.ProviderAppEntry{entryFor("", domain.EntryStatusExternal, func(e *domain.ProviderAppEntry) {
 					e.ProviderID = nil
-					e.Label = stringPointer("Manual")
+					e.Label = new("Manual")
 				})}
 			}),
 		},
@@ -263,7 +263,7 @@ func TestPROV11AllBlockedButtonAndSuccessClosesWithoutResultBadge(t *testing.T) 
 				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiResponses}
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-a"}
-					e.DefaultModelID = stringPointer("model-a")
+					e.DefaultModelID = new("model-a")
 				})}
 			}),
 		},

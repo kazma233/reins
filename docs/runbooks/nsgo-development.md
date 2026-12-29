@@ -55,7 +55,7 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 - 组件是 `func(cx *core.Scope) core.Node` 或实现 `Render(*core.Scope) core.Node` 的类型；只运行一次；动态值放 `ContentFunc`/`StyleFunc`/`ClassFunc`/`Disabled`/`When`/`Count`/`Row` 等响应闭包；不提前读信号存局部变量。
 - 状态用 `core.NewSignal`/`NewMemo`/`NewCollection`/`NewSelector`/`NewHistory`/`NewPersisted`/`NewLinkedSignal`/`Watch`；选中等高频状态用信号，不重建整页以免丢焦点/滚动。
 - `core.Show`/`core.Dynamic`/`core.Each`/`core.List` 控制结构；列表 `Row` 可复用，`row.Index()` 必须在响应闭包内读；`Key` 用稳定业务键；大列表用 `List` + `OnLoadMore`。
-- 跨模式保留的状态挂 root/app scope；分支卸载不清状态；需要释放的用 `cx.Cleanup`/`cx.AfterFunc`。
+- 跨模式保留的状态挂 root/app scope（目前只有 usage 筛选偏好）；页面状态挂各自模式分支 scope，离开即销毁、重进重新加载；需要释放的用 `cx.Cleanup`/`cx.AfterFunc`。
 
 **线程与异步**
 
@@ -66,7 +66,7 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 
 - 优先 `ui`，再 `base`，最后 `core`；不重造 Button/Input/Select/Checkbox/Dialog/Popover/Tooltip/List/Scroll/Spinner 等已存在控件（先用 `go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo` 看该版本 `ui`/`base`/`examples/gallery`）。
 - 不写 CSS 文件、CSS 变量、内联样式字符串、DOM 测量；静态用 `core.Style`/Tailwind 类，动态用 `StyleFunc`/状态样式（Hover/Active/Selected/Disabled）。
-- 语义颜色从 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`core.Theme`/`cx.ResolveColor` 取，不在组件写死 hex；当前直接使用 NSGo 系统默认主题，不维护自定义 palette 或自定义颜色 token 名（只保留 NSGo 语义 token；用量图表的来源数据色除外）。
+- 语义颜色从 `core.Color*`/`ui.Color*` 语义令牌或 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`cx.ResolveColor` 取，不在组件写死 hex；当前直接使用 NSGo 系统默认主题，不维护自定义 palette 或自定义颜色 token 名（只保留 NSGo 语义 token；用量图表的来源数据色除外）。
 - 弹窗/下拉/多选/提示用 NSGo 内置机制；不写 z-index 叠放、焦点陷阱、滚动锁、Teleport、DOM 定位计算。
 - 图标用 `icons/lucide`，不硬编码 `fill`/`stroke` hex；图标按钮必须有 `Label`；状态用颜色/透明度/轮廓/填充表达。`better-ui` 细节（同心圆角、阴影/结构边线、图片 1px 描边、hover 仅悬停设备、浮层内滚动不透传、图标线宽随字重）作为实现打磨清单。
 - 关键控件设置 `TestID`、`Role`、`Label` 供 BDD 稳定选择；不要靠坐标/样式像素断言功能。
@@ -113,7 +113,7 @@ build:
   - windows：同上映射后 `go tool nsgo build -target windows_${target} -installers=false`
   - linux：同上映射后 `go tool nsgo build -target linux_${target} -installers=false`
 - `task install`：
-  - **darwin**：复制构建的 `.app` 到 `~/Applications/Reins.app`；如 `SIGN_IDENTITY` 非空（本机钥匙串 codesign 身份），`codesign --force --sign "$SIGN_IDENTITY"` 重签——稳定签名身份用于保留本地网络/TCC 授权（聚合提供商可能是局域网本地服务）；不设置时保留 ad-hoc 签名。
+  - **darwin**：复制构建的 `.app` 到 `~/Applications/Reins.app`；如 `SIGN_IDENTITY` 非空（本机钥匙串 codesign 身份），`codesign --force --sign "$SIGN_IDENTITY"` 重签——稳定签名身份用于保留本地网络/TCC 授权（聚合提供商可能是局域网本地服务）；不设置时保留 `task build` 的 `-sign -` ad-hoc 签名（NSGo 0.8 起 `nsgo build` 不带 `-sign` 时 macOS 产物保持未签名，Taskfile 已显式传 `-sign -`）。
   - **linux**：复制二进制到 `~/.local/bin/reins`；`assets/IconLinux.png` → `~/.local/share/icons/hicolor/.../apps/me.kazma.reins.png`；生成 `~/.local/share/applications/me.kazma.reins.desktop`（Name/Exec/Icon/Categories）；有 `update-desktop-database`/`gtk-update-icon-cache` 则刷新。
   - **windows**：`scripts/install-windows.ps1` 复制构建的 `reins.exe` 到 `%LOCALAPPDATA%\Programs\Reins`，创建 Start Menu 快捷方式；`scripts/uninstall-windows.ps1` 清理；不使用安装器、不写注册表卸载项、不做 machine 级安装。
 - `task uninstall`：删除上述安装副本/快捷方式/desktop/icon；**保留应用数据**（`Application Support/reins`、`~/.reins/*` 缓存与 `config.yaml`/`providers.yaml` 不动）。

@@ -39,7 +39,7 @@ func TestGrokbuildMcpPathPresetFollowsGrokHome(t *testing.T) {
 		t.Fatalf("preset dir：%s", skillPreset.Dir)
 	}
 
-	mcpPresets := GetMcpPathPresetsInner(env)
+	mcpPresets := mustMcpPathPresets(t, env)
 	var mcpPreset *McpPathPreset
 	for i := range mcpPresets {
 		if mcpPresets[i].Name == "Grok Build" {
@@ -343,7 +343,7 @@ func TestGrokbuildTimeoutRejectsFractionalSecondsWithoutChangingCodex(t *testing
 		t.Fatalf("common 形态不该出现 headers 键：%v", entry)
 	}
 
-	for _, timeout := range []*uint64{nil, ptrUint64(0), ptrUint64(^uint64(0) - ^uint64(0)%1000)} {
+	for _, timeout := range []*uint64{nil, ptrUint64(0), new(^uint64(0) - ^uint64(0)%1000)} {
 		store := grokFixture(t, root, "stdio", timeout)
 		preview, err := previewMCPCell(mustParseT(t, store), "probe", "grokbuild")
 		if err != nil {

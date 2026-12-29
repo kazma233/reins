@@ -33,10 +33,9 @@ func tableRowStyle(columns string) core.Style {
 	}
 }
 
-func tableHeaderCell(cx *core.Scope, text string, style core.Style) core.Node {
+func tableHeaderCell(text string, style core.Style) core.Node {
 	return core.Text{
-		Content: text, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(style),
-		StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted),
+		Content: text, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(style).Merge(core.Style{Color: core.ColorTextMuted}),
 	}
 }
 
@@ -50,7 +49,7 @@ func tableHeaderRow(cx *core.Scope, testID, columns string, labels []string, rig
 		if rightLast && i == len(labels)-1 {
 			style = core.Style{TextAlign: core.TextAlignRight}
 		}
-		cells = append(cells, tableHeaderCell(cx, label, style))
+		cells = append(cells, tableHeaderCell(label, style))
 	}
 	return core.View{
 		TestID: testID,
@@ -78,12 +77,11 @@ func tableRowStyleTokens(cx *core.Scope) func() core.Style {
 // emptyCell renders a muted placeholder in a table cell.
 func emptyCell(testID string) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		return core.View{
 			TestID: testID,
 			Style:  core.Style{MinWidth: core.Pt(0)},
 			Children: []core.Node{core.Text{
-				Content: "—", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+				Content: "—", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			}},
 		}
 	})
@@ -151,7 +149,7 @@ func choiceChip(testID, label string, selected, disabled func() bool, onSelect f
 						Background: tint, BorderColor: c.Accent(),
 						Hover:        &core.Style{Background: tint, BorderColor: c.Accent()},
 						Active:       &core.Style{Background: tint, BorderColor: c.Accent()},
-						FocusVisible: ui.FocusRing(cx, 2),
+						FocusVisible: ui.FocusRing(2),
 						Disabled:     ui.Dimmed(),
 					}
 				}
@@ -160,7 +158,7 @@ func choiceChip(testID, label string, selected, disabled func() bool, onSelect f
 					BorderColor:  c.Line(),
 					Hover:        &core.Style{Background: c.Hover(), BorderColor: c.Border()},
 					Active:       &core.Style{Background: c.Pressed()},
-					FocusVisible: ui.FocusRing(cx, 2),
+					FocusVisible: ui.FocusRing(2),
 					Disabled:     ui.Dimmed(),
 				}
 			},
@@ -204,9 +202,11 @@ func choiceGroup(label string, children ...core.Node) core.Node {
 // colored number, matching the legacy count-only presentation; the meaning
 // stays in the surrounding Tooltip.
 func pathCountText(count int, color func() core.Color) core.Text {
-	text := ui.Text(itoa(count), 14, ui.Semibold, color)
-	text.Style.FontFamily = ui.Mono
-	return ui.Tabular(text)
+	return core.Text{
+		Content:   itoa(count),
+		Style:     core.Style{FontSize: 14, FontWeight: ui.Semibold, FontFamily: ui.Mono, FontVariant: core.FontTabularNums},
+		StyleFunc: func() core.Style { return core.Style{Color: color()} },
+	}
 }
 
 // boundedBadge keeps a long pattern/tag from overflowing its row by
@@ -232,8 +232,10 @@ func truncatedCodeLine(text string, color func() core.Color) core.Node {
 		Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Trigger: core.Text{
 			Content: text, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-			StyleFunc: ui.Colored(color),
+			Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+			StyleFunc: func() core.Style {
+				return core.Style{Color: color()}
+			},
 		},
 	}
 }
@@ -297,7 +299,7 @@ func pressableStateStyle(cx *core.Scope) func() core.Style {
 			CornerRadius: ui.RadiusInset,
 			Hover:        &core.Style{Background: colors.Hover()},
 			Active:       &core.Style{Background: colors.Pressed()},
-			FocusVisible: ui.FocusRing(cx, -2),
+			FocusVisible: ui.FocusRing(-2),
 			Disabled:     ui.Dimmed(),
 		}
 	}

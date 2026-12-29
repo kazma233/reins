@@ -119,16 +119,16 @@ func TestPiActiveBranchAndEventsFollowTheLastEntryChain(t *testing.T) {
 	writeJSONLFile(t, path, jsonlLines(t,
 		fmt.Sprintf(`{"type": "session", "version": 3, "id": "pi-tree", "timestamp": "2026-09-04T10:00:00.000Z", "cwd": "/tmp/pi-project", "parentSession": %q}`, parentSession),
 		piEntryLine("message", "user-1", nil, "2026-09-04T10:00:01.000Z", `"message": {"role": "user", "content": "active question"}`),
-		piEntryLine("message", "assistant-1", str("user-1"), "2026-09-04T10:00:02.000Z", `"message": {"role": "assistant", "content": [{"type": "text", "text": "active answer"}]}`),
-		piEntryLine("message", "inactive-user", str("user-1"), "2026-09-04T10:00:03.000Z", `"message": {"role": "user", "content": "inactive branch"}`),
-		piEntryLine("message", "active-user-2", str("assistant-1"), "2026-09-04T10:00:04.000Z", `"message": {"role": "user", "content": [{"type": "text", "text": "latest request"}, {"type": "image", "data": "AA==", "mimeType": "image/png"}]}`),
-		piEntryLine("model_change", "model-1", str("active-user-2"), "2026-09-04T10:00:05.000Z", `"provider": "anthropic", "modelId": "sonnet"`),
-		piEntryLine("thinking_level_change", "thinking-1", str("model-1"), "2026-09-04T10:00:06.000Z", `"thinkingLevel": "high"`),
-		piEntryLine("compaction", "compact-1", str("thinking-1"), "2026-09-04T10:00:07.000Z", `"summary": "kept context", "retainedTail": [{"role": "user", "content": "tail"}]`),
-		piEntryLine("branch_summary", "branch-1", str("compact-1"), "2026-09-04T10:00:08.000Z", `"fromId": "inactive-user", "summary": "inactive context"`),
-		piEntryLine("custom", "custom-1", str("branch-1"), "2026-09-04T10:00:09.000Z", `"customType": "test", "data": {"value": 1}`),
-		piEntryLine("label", "label-1", str("custom-1"), "2026-09-04T10:00:10.000Z", `"targetId": "user-1", "label": "checkpoint"`),
-		piEntryLine("session_info", "info-1", str("label-1"), "2026-09-04T10:00:11.000Z", `"name": "Named Pi session"`),
+		piEntryLine("message", "assistant-1", new("user-1"), "2026-09-04T10:00:02.000Z", `"message": {"role": "assistant", "content": [{"type": "text", "text": "active answer"}]}`),
+		piEntryLine("message", "inactive-user", new("user-1"), "2026-09-04T10:00:03.000Z", `"message": {"role": "user", "content": "inactive branch"}`),
+		piEntryLine("message", "active-user-2", new("assistant-1"), "2026-09-04T10:00:04.000Z", `"message": {"role": "user", "content": [{"type": "text", "text": "latest request"}, {"type": "image", "data": "AA==", "mimeType": "image/png"}]}`),
+		piEntryLine("model_change", "model-1", new("active-user-2"), "2026-09-04T10:00:05.000Z", `"provider": "anthropic", "modelId": "sonnet"`),
+		piEntryLine("thinking_level_change", "thinking-1", new("model-1"), "2026-09-04T10:00:06.000Z", `"thinkingLevel": "high"`),
+		piEntryLine("compaction", "compact-1", new("thinking-1"), "2026-09-04T10:00:07.000Z", `"summary": "kept context", "retainedTail": [{"role": "user", "content": "tail"}]`),
+		piEntryLine("branch_summary", "branch-1", new("compact-1"), "2026-09-04T10:00:08.000Z", `"fromId": "inactive-user", "summary": "inactive context"`),
+		piEntryLine("custom", "custom-1", new("branch-1"), "2026-09-04T10:00:09.000Z", `"customType": "test", "data": {"value": 1}`),
+		piEntryLine("label", "label-1", new("custom-1"), "2026-09-04T10:00:10.000Z", `"targetId": "user-1", "label": "checkpoint"`),
+		piEntryLine("session_info", "info-1", new("label-1"), "2026-09-04T10:00:11.000Z", `"name": "Named Pi session"`),
 	))
 
 	r, err := reader(SourcePi)
@@ -233,9 +233,9 @@ func TestPiParsesSubagentToolResultIntoStructuredRunBlock(t *testing.T) {
 	writeJSONLFile(t, path, jsonlLines(t,
 		piHeaderLine("pi-subagent", "/tmp/pi-project", "2026-09-04T12:00:00.000Z"),
 		piEntryLine("message", "sa-u1", nil, "2026-09-04T12:00:01.000Z", `"message": {"role": "user", "content": "派个 scout 调查"}`),
-		piEntryLine("message", "sa-a1", str("sa-u1"), "2026-09-04T12:00:02.000Z",
+		piEntryLine("message", "sa-a1", new("sa-u1"), "2026-09-04T12:00:02.000Z",
 			`"message": {"role": "assistant", "content": [{"type": "toolCall", "id": "call-sub-1", "name": "subagent", "arguments": {"agent": "scout", "task": "梳理代码库"}}]}`),
-		piEntryLine("message", "sa-t1", str("sa-a1"), "2026-09-04T12:00:03.000Z",
+		piEntryLine("message", "sa-t1", new("sa-a1"), "2026-09-04T12:00:03.000Z",
 			`"message": {"role": "toolResult", "toolCallId": "call-sub-1", "toolName": "subagent", "content": [{"type": "text", "text": "## 结论\n整体判断…"}], "details": `+subagentDetails+`, "isError": false}`),
 	))
 
@@ -360,17 +360,17 @@ func TestPiPreservesToolCustomUnknownAndBrokenChainContent(t *testing.T) {
 	writeJSONLFile(t, path, jsonlLines(t,
 		piHeaderLine("pi-roles", "/tmp/pi-project", "2026-09-04T10:00:00.000Z"),
 		piEntryLine("message", "u", nil, "2026-09-04T10:00:01.000Z", `"message": {"role": "user", "content": "question"}`),
-		piEntryLine("message", "a", str("u"), "2026-09-04T10:00:02.000Z",
+		piEntryLine("message", "a", new("u"), "2026-09-04T10:00:02.000Z",
 			`"message": {"role": "assistant", "content": [{"type": "text", "text": "answer"}, {"type": "thinking", "thinking": "reason"}, {"type": "toolCall", "id": "call-1", "name": "bash", "arguments": {"command": "pwd"}}, {"type": "futureBlock", "value": 42}]}`),
-		piEntryLine("message", "tool", str("a"), "2026-09-04T10:00:03.000Z",
+		piEntryLine("message", "tool", new("a"), "2026-09-04T10:00:03.000Z",
 			`"message": {"role": "toolResult", "toolCallId": "call-1", "toolName": "bash", "content": [{"type": "text", "text": "/tmp"}]}`),
-		piEntryLine("message", "unknown", str("tool"), "2026-09-04T10:00:04.000Z",
+		piEntryLine("message", "unknown", new("tool"), "2026-09-04T10:00:04.000Z",
 			`"message": {"role": "futureRole", "content": "must survive"}`),
-		piEntryLine("custom_message", "custom", str("unknown"), "2026-09-04T10:00:05.000Z",
+		piEntryLine("custom_message", "custom", new("unknown"), "2026-09-04T10:00:05.000Z",
 			`"customType": "extension", "content": "custom context", "display": true`),
-		piEntryLine("message", "orphan", str("missing"), "2026-09-04T10:00:06.000Z",
+		piEntryLine("message", "orphan", new("missing"), "2026-09-04T10:00:06.000Z",
 			`"message": {"role": "user", "content": "orphan"}`),
-		piEntryLine("label", "final", str("custom"), "2026-09-04T10:00:07.000Z",
+		piEntryLine("label", "final", new("custom"), "2026-09-04T10:00:07.000Z",
 			`"targetId": "custom", "label": "final"`),
 	))
 
@@ -504,8 +504,8 @@ func TestPiCycleAtLeafStopsWithoutLooping(t *testing.T) {
 	path := piSessionPath(tempHome, "/tmp/pi-project", "2026-09-04T10-00-00-000Z", "pi-cycle")
 	writeJSONLFile(t, path, jsonlLines(t,
 		piHeaderLine("pi-cycle", "/tmp/pi-project", "2026-09-04T10:00:00.000Z"),
-		piEntryLine("message", "cycle-a", str("cycle-b"), "2026-09-04T10:00:01.000Z", `"message": {"role": "user", "content": "cycle a"}`),
-		piEntryLine("message", "cycle-b", str("cycle-a"), "2026-09-04T10:00:02.000Z", `"message": {"role": "assistant", "content": "cycle b"}`),
+		piEntryLine("message", "cycle-a", new("cycle-b"), "2026-09-04T10:00:01.000Z", `"message": {"role": "user", "content": "cycle a"}`),
+		piEntryLine("message", "cycle-b", new("cycle-a"), "2026-09-04T10:00:02.000Z", `"message": {"role": "assistant", "content": "cycle b"}`),
 	))
 
 	detail := readDetailOf(t, readerMust(t, SourcePi), "pi-cycle")
@@ -637,9 +637,9 @@ func TestPiRestoresCompactionRetainedTailAsMessages(t *testing.T) {
 	writeJSONLFile(t, path, jsonlLines(t,
 		piHeaderLine("pi-compaction", "/tmp/pi-project", "2026-09-04T10:00:00.000Z"),
 		piEntryLine("message", "user-1", nil, "2026-09-04T10:00:01.000Z", `"message": {"role": "user", "content": "old question"}`),
-		piEntryLine("compaction", "compact-1", str("user-1"), "2026-09-04T10:00:02.000Z",
+		piEntryLine("compaction", "compact-1", new("user-1"), "2026-09-04T10:00:02.000Z",
 			`"summary": "compacted context", "retainedTail": [{"role": "user", "content": "kept question", "timestamp": 1744366401000}, {"role": "assistant", "content": [{"type": "text", "text": "kept answer"}], "timestamp": 1744366402000}]`),
-		piEntryLine("message", "user-2", str("compact-1"), "2026-09-04T10:00:03.000Z", `"message": {"role": "user", "content": "after compaction"}`),
+		piEntryLine("message", "user-2", new("compact-1"), "2026-09-04T10:00:03.000Z", `"message": {"role": "user", "content": "after compaction"}`),
 	))
 
 	detail := readDetailOf(t, readerMust(t, SourcePi), "pi-compaction")
@@ -681,9 +681,9 @@ func TestPiParsesToolFailureState(t *testing.T) {
 		piHeaderLine("pi-failure", "/tmp/pi-project", "2026-09-04T10:00:00.000Z"),
 		piEntryLine("message", "bash-1", nil, "2026-09-04T10:00:01.000Z",
 			`"message": {"role": "bashExecution", "command": "exit 1", "output": "boom", "exitCode": 1, "cancelled": true, "truncated": true, "timestamp": 1744366401000}`),
-		piEntryLine("message", "assistant-1", str("bash-1"), "2026-09-04T10:00:02.000Z",
+		piEntryLine("message", "assistant-1", new("bash-1"), "2026-09-04T10:00:02.000Z",
 			`"message": {"role": "assistant", "content": [{"type": "toolCall", "id": "call-x", "name": "bash", "arguments": {"command": "ls"}}], "timestamp": 1744366402000}`),
-		piEntryLine("message", "tool-1", str("assistant-1"), "2026-09-04T10:00:03.000Z",
+		piEntryLine("message", "tool-1", new("assistant-1"), "2026-09-04T10:00:03.000Z",
 			`"message": {"role": "toolResult", "toolCallId": "call-x", "toolName": "bash", "content": [{"type": "text", "text": "err"}], "isError": true, "timestamp": 1744366403000}`),
 	))
 
@@ -881,13 +881,13 @@ func TestPiFoldsSubagentChildSessionsIntoTheParentFamily(t *testing.T) {
 		childHeader("pi-child-a", "2026-10-29T02:01:00.000Z"),
 		piEntryLine("session_info", "info-a", nil, "2026-10-29T02:01:00.000Z", `"name": "Explore#aaaaaaaa"`),
 		piEntryLine("message", "child-a-user", nil, "2026-10-29T02:01:01.000Z", `"message": {"role": "user", "content": "child a task"}`),
-		piEntryLine("message", "child-a-assistant", str("child-a-user"), "2026-10-29T02:01:02.000Z", childAssistant("child a answer")),
+		piEntryLine("message", "child-a-assistant", new("child-a-user"), "2026-10-29T02:01:02.000Z", childAssistant("child a answer")),
 	))
 	writeJSONLFile(t, childBPath, jsonlLines(t,
 		childHeader("pi-child-b", "2026-10-29T02:02:00.000Z"),
 		piEntryLine("session_info", "info-b", nil, "2026-10-29T02:02:00.000Z", `"name": "Explore#bbbbbbbb"`),
 		piEntryLine("message", "child-b-user", nil, "2026-10-29T02:02:01.000Z", `"message": {"role": "user", "content": "child b task"}`),
-		piEntryLine("message", "child-b-assistant", str("child-b-user"), "2026-10-29T02:02:02.000Z", childAssistant("child b answer")),
+		piEntryLine("message", "child-b-assistant", new("child-b-user"), "2026-10-29T02:02:02.000Z", childAssistant("child b answer")),
 	))
 	// fork 子会话：有血缘、无会话名，不归族。
 	writeJSONLFile(t, forkPath, jsonlLines(t,
@@ -1030,7 +1030,7 @@ func TestPiFoldsLegacyWorkflowRunSessionsIntoTheParentFamily(t *testing.T) {
 		runHeader,
 		piEntryLine("session_info", "run-info", nil, "2026-10-23T10:21:33.904Z", `"name": "subagent-scout-d460ee11-d658-4bde-854f-2220be32933b-1"`),
 		piEntryLine("message", "run-user", nil, "2026-10-23T10:21:34.000Z", `"message": {"role": "user", "content": "run task"}`),
-		piEntryLine("message", "run-assistant", str("run-user"), "2026-10-23T10:21:35.000Z",
+		piEntryLine("message", "run-assistant", new("run-user"), "2026-10-23T10:21:35.000Z",
 			`"message": {"role": "assistant", "content": [{"type": "text", "text": "run answer"}], "provider": "reins", "model": "deepseek-flash", "usage": {"input": 10, "output": 5, "cacheRead": 0, "cacheWrite": 0}}`),
 	))
 
@@ -1212,7 +1212,7 @@ func TestPiReaderDirectConstructionInjectsRootAndStoreDir(t *testing.T) {
 	writeJSONLFile(t, path, jsonlLines(t,
 		piHeaderLine("pi-direct", "/tmp/pi-project", "2026-11-22T10:00:00.000Z"),
 		piEntryLine("message", "user-1", nil, "2026-11-22T10:00:01.000Z", `"message": {"role": "user", "content": "direct question"}`),
-		piEntryLine("message", "assistant-1", str("user-1"), "2026-11-22T10:00:02.000Z", `"message": {"role": "assistant", "content": [{"type": "text", "text": "direct answer"}]}`),
+		piEntryLine("message", "assistant-1", new("user-1"), "2026-11-22T10:00:02.000Z", `"message": {"role": "assistant", "content": [{"type": "text", "text": "direct answer"}]}`),
 	))
 
 	r := newPiReader(root, t.TempDir(), store)
@@ -1244,7 +1244,8 @@ func TestPiReaderDirectConstructionInjectsRootAndStoreDir(t *testing.T) {
 	}
 }
 
-func str(value string) *string { return &value }
+//go:fix inline
+func str(value string) *string { return new(value) }
 
 func readerMust(t *testing.T, app SourceApp) Reader {
 	t.Helper()

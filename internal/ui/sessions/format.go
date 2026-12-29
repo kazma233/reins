@@ -272,7 +272,7 @@ func renderPayload(value any) string {
 
 func firstLine(text string, maxLength int) string {
 	line := ""
-	for _, part := range strings.Split(text, "\n") {
+	for part := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(part) != "" {
 			line = strings.TrimSpace(part)
 			break

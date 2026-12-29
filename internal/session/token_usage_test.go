@@ -88,9 +88,9 @@ func TestPiListingUsageSumsAssistantAndSubagentRunUsage(t *testing.T) {
 	writeJSONLFile(t, sessionPath, jsonlLines(t,
 		`{"type": "session", "version": 3, "id": "pi-usage", "timestamp": "2026-09-04T09:00:00.000Z", "cwd": "/tmp/pi-usage"}`,
 		piEntryLine("message", "m1", nil, "2026-09-04T09:00:01.000Z", `"message": {"role": "user", "content": "pi task"}`),
-		piEntryLine("message", "m2", str("m1"), "2026-09-04T09:00:02.000Z",
+		piEntryLine("message", "m2", new("m1"), "2026-09-04T09:00:02.000Z",
 			`"message": {"role": "assistant", "content": "answer", "usage": {"input": 197, "output": 180, "cacheRead": 6656, "cacheWrite": 0, "reasoning": 37, "totalTokens": 7033}}`),
-		piEntryLine("message", "m3", str("m2"), "2026-09-04T09:00:03.000Z",
+		piEntryLine("message", "m3", new("m2"), "2026-09-04T09:00:03.000Z",
 			`"message": {"role": "toolResult", "toolName": "subagent", "toolCallId": "call-1", "content": "subagent report", "details": {"results": [{"title": "run", "usage": {"input": 636783, "output": 31284, "cacheRead": 2916352, "cacheWrite": 0}}]}}`),
 	))
 

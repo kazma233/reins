@@ -119,10 +119,7 @@ func chartHoverIndex(x float64, count int, hourMode bool, innerWidth float64) in
 	ratio := (x - float64(chartPadLeft)) / innerWidth
 	if hourMode {
 		clamped := math.Min(1, math.Max(0, ratio))
-		index := int(math.Floor(clamped * float64(count)))
-		if index > last {
-			index = last
-		}
+		index := min(int(math.Floor(clamped*float64(count))), last)
 		return index
 	}
 	index := int(math.Round(ratio * float64(last)))

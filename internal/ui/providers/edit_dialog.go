@@ -54,8 +54,7 @@ func triStateUIOptions() []ui.Option[string] {
 	return options
 }
 
-func (w *workspace) buildEditDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (w *workspace) buildEditDialog() core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	closeDialog := func() {
 		if !loading() {
@@ -92,17 +91,18 @@ func (w *workspace) buildEditDialog(cx *core.Scope) core.Node {
 				return ""
 			}
 			return "提供商 " + *form.OriginalProviderID + " 已保存，请继续设置模型目录。"
-		}, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
+		}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+		}
 	}}
 	showMeta := core.Show{When: func() bool {
 		return !w.editCreating.Get() || w.editStep.Get() == 1
-	}, Then: func(cx *core.Scope) core.Node {
-		return w.buildEditMetaSection(cx, apiKeyHint)
+	}, Then: func(*core.Scope) core.Node {
+		return w.buildEditMetaSection(apiKeyHint)
 	}}
 	showModels := core.Show{When: func() bool {
 		return !w.editCreating.Get() || w.editStep.Get() == 2
-	}, Then: func(cx *core.Scope) core.Node {
-		return w.buildEditModelsSection(cx)
+	}, Then: func(*core.Scope) core.Node {
+		return w.buildEditModelsSection()
 	}}
 	restingLabel := func() string {
 		if w.editCreating.Get() && w.editStep.Get() == 1 {
@@ -146,8 +146,7 @@ func (w *workspace) buildEditDialog(cx *core.Scope) core.Node {
 	})
 }
 
-func (w *workspace) buildEditMetaSection(cx *core.Scope, apiKeyHint func() string) core.Node {
-	colors := ui.ColorsOf(cx)
+func (w *workspace) buildEditMetaSection(apiKeyHint func() string) core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	idField := shared.Field(shared.FieldProps{
 		Label:  "ID *",
@@ -174,7 +173,7 @@ func (w *workspace) buildEditMetaSection(cx *core.Scope, apiKeyHint func() strin
 	})
 	protocolField := shared.StackGap(4,
 		shared.RowGap(4,
-			core.Text{Content: "协议", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: "协议", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 			shared.InfoTip("决定写入各工具时的接口形态。"),
 		),
 		ui.Select[domain.ProviderProtocol]{
@@ -194,7 +193,7 @@ func (w *workspace) buildEditMetaSection(cx *core.Scope, apiKeyHint func() strin
 	})
 	apiKeyField := shared.StackGap(4,
 		shared.RowGap(4,
-			core.Text{Content: "API Key（可选）", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: "API Key（可选）", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 			shared.InfoTipFunc(apiKeyHint),
 		),
 		shared.SecretInput(
@@ -213,14 +212,13 @@ func (w *workspace) buildEditMetaSection(cx *core.Scope, apiKeyHint func() strin
 	return grid
 }
 
-func (w *workspace) buildEditModelsSection(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (w *workspace) buildEditModelsSection() core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	header := shared.ToolbarRow(
-		ui.HStack{Gap: 4, Children: []core.Node{
-			core.Text{Content: "模型目录", Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+		core.HStack(core.Style{Gap: 4},
+			core.Text{Content: "模型目录", Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
 			shared.InfoTip("元数据（上下文窗口、最大输出、图像、思考等级）会随应用写入目标工具；缺失时对应工具可能展示能力警告。"),
-		}},
+		),
 		shared.Spacer(),
 		ui.Button{
 			Text: "从提供商拉取", Variant: ui.ButtonPrimary, Size: ui.SizeSmall,
@@ -241,17 +239,16 @@ func (w *workspace) buildEditModelsSection(cx *core.Scope) core.Node {
 			return form.Models
 		},
 		func(model ProviderModelForm) string { return model.RowKey },
-		func(cx *core.Scope, item func() ProviderModelForm, _ func() int) core.Node {
+		func(_ *core.Scope, item func() ProviderModelForm, _ func() int) core.Node {
 			rowKey := item().RowKey
-			return w.buildModelRow(cx, rowKey)
+			return w.buildModelRow(rowKey)
 		},
 	)
 	empty := core.Show{When: func() bool {
 		form := w.editForm.Get()
 		return form == nil || len(form.Models) == 0
 	}, Then: func(*core.Scope) core.Node {
-		return core.Text{TestID: "provider-models-empty", Content: "还没有模型。可以从提供商拉取，或手工新增。",
-			Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
+		return core.Text{TestID: "provider-models-empty", Content: "还没有模型。可以从提供商拉取，或手工新增。", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
 	}}
 	return core.View{
 		TestID:   "provider-edit-models",
@@ -259,8 +256,7 @@ func (w *workspace) buildEditModelsSection(cx *core.Scope) core.Node {
 	}
 }
 
-func (w *workspace) buildModelRow(cx *core.Scope, rowKey string) core.Node {
-	colors := ui.ColorsOf(cx)
+func (w *workspace) buildModelRow(rowKey string) core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	modelLabel := func() string {
 		model := w.modelValue(rowKey)
@@ -276,12 +272,12 @@ func (w *workspace) buildModelRow(cx *core.Scope, rowKey string) core.Node {
 		return "请先填写提供商 ID 与模型 ID。"
 	}
 	header := ui.ListRow{
-		Leading: ui.IconOf(func() *core.SVG {
+		Leading: core.Icon{SVGFunc: func() *core.SVG {
 			if w.isModelRowExpanded(rowKey) {
 				return lucide.ChevronDown()
 			}
 			return lucide.ChevronRight()
-		}, 14, colors.Muted),
+		}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
 		TitleFunc: modelLabel,
 		LabelFunc: modelLabel,
 		OnPress:   func() { w.toggleModelRowExpanded(rowKey) },
@@ -329,14 +325,13 @@ func (w *workspace) buildModelRow(cx *core.Scope, rowKey string) core.Node {
 			}
 		}),
 	}
-	expanded := core.Show{When: func() bool { return w.isModelRowExpanded(rowKey) }, Then: func(cx *core.Scope) core.Node {
-		return w.buildModelRowEditor(cx, rowKey)
+	expanded := core.Show{When: func() bool { return w.isModelRowExpanded(rowKey) }, Then: func(*core.Scope) core.Node {
+		return w.buildModelRowEditor(rowKey)
 	}}
 	return core.View{TestID: "provider-model-row-" + rowKey, Children: []core.Node{shared.Stack(header, expanded)}}
 }
 
-func (w *workspace) buildModelRowEditor(cx *core.Scope, rowKey string) core.Node {
-	colors := ui.ColorsOf(cx)
+func (w *workspace) buildModelRowEditor(rowKey string) core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	idInput := shared.Field(shared.FieldProps{
 		Label: "模型 ID", TestID: "provider-model-id-" + rowKey,
@@ -371,7 +366,7 @@ func (w *workspace) buildModelRowEditor(cx *core.Scope, rowKey string) core.Node
 		Min: minZero, Step: 1, Snap: true, Precision: 1, Disabled: loading,
 	})
 	imagesSelect := shared.StackGap(4,
-		core.Text{Content: "图像输入", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: "图像输入", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		ui.Select[string]{
 			Options: triStateUIOptions(),
 			Value:   func() string { return triStateValue(w.modelValue(rowKey).SupportsImages) },
@@ -383,7 +378,7 @@ func (w *workspace) buildModelRowEditor(cx *core.Scope, rowKey string) core.Node
 		},
 	)
 	reasoningSelect := shared.StackGap(4,
-		core.Text{Content: "推理能力", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: "推理能力", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		ui.Select[string]{
 			Options: triStateUIOptions(),
 			Value:   func() string { return triStateValue(w.modelValue(rowKey).Reasoning) },
@@ -423,8 +418,7 @@ type reasoningLevelsControl struct {
 	TestID   string
 }
 
-func (c reasoningLevelsControl) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (c reasoningLevelsControl) Render(*core.Scope) core.Node {
 	label := c.Label
 	if label == "" {
 		label = "思考等级"
@@ -443,7 +437,7 @@ func (c reasoningLevelsControl) Render(cx *core.Scope) core.Node {
 		})
 	}
 	return shared.StackGap(4,
-		core.Text{Content: label, Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: label, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		shared.MultiSelect[domain.ReasoningLevel]{
 			Options:     levels,
 			Value:       c.Levels,

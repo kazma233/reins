@@ -19,15 +19,15 @@ func configTestInput(id string) ProviderUpsertInput {
 		Label: "Model A",
 		// 思考等级乱序 + 重复，落盘前应排序去重。
 		ContextWindow:   ptrInt64(128_000),
-		SupportsImages:  ptrBool(true),
-		Reasoning:       ptrBool(true),
+		SupportsImages:  new(true),
+		Reasoning:       new(true),
 		ReasoningLevels: []ReasoningLevel{ReasoningHigh, ReasoningLow, ReasoningLow},
 	}}
 	return input
 }
 
-func ptrInt64(value int64) *int64 { return &value }
-func ptrBool(value bool) *bool    { return &value }
+//go:fix inline
+func ptrInt64(value int64) *int64 { return new(value) }
 
 func TestUpsertNormalizesAndRoundTrips(t *testing.T) {
 	dir := testsupport.TestDir(t, "providers-store")
@@ -263,14 +263,14 @@ func TestAppReasoningLevelRoundTripsAndSurvivesProviderWrites(t *testing.T) {
 	}
 
 	// 设置 + 覆盖 + 清除。
-	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, levelPtr(ReasoningMax)); err != nil {
+	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, new(ReasoningMax)); err != nil {
 		t.Fatal(err)
 	}
 	settings, _ = store.AppSettings()
 	if level := settings[agents.ProviderOpencode].DefaultReasoningLevel; level == nil || *level != ReasoningMax {
 		t.Fatalf("default reasoning level: %v", settings[agents.ProviderOpencode].DefaultReasoningLevel)
 	}
-	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, levelPtr(ReasoningLow)); err != nil {
+	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, new(ReasoningLow)); err != nil {
 		t.Fatal(err)
 	}
 	settings, _ = store.AppSettings()
@@ -286,7 +286,7 @@ func TestAppReasoningLevelRoundTripsAndSurvivesProviderWrites(t *testing.T) {
 	}
 
 	// 供应商增删改不丢工具级设置（同一份文档读写）。
-	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, levelPtr(ReasoningHigh)); err != nil {
+	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, new(ReasoningHigh)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Upsert(configTestInput("p2")); err != nil {
@@ -324,7 +324,7 @@ func TestReasoningLevelOnLegacyFileWithoutAppSettingsKey(t *testing.T) {
 		t.Fatalf("缺 app_settings 键时应读到空：%v", settings)
 	}
 
-	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, levelPtr(ReasoningMax)); err != nil {
+	if err := store.SetAppReasoningLevel(agents.ProviderOpencode, new(ReasoningMax)); err != nil {
 		t.Fatalf("存量文件上首次设置推理等级: %v", err)
 	}
 	settings, _ = store.AppSettings()

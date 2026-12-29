@@ -14,7 +14,7 @@ func TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave(t *testing.T) {
 		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiChatCompletions,
 		BaseURL: "https://alpha.test/v1",
 		Models: []domain.ProviderModelView{
-			{ID: "model-a", Label: "Model A", ContextWindow: int64Pointer(128000), MaxOutputTokens: int64Pointer(1500), SupportsImages: boolPointer(true), Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+			{ID: "model-a", Label: "Model A", ContextWindow: int64Pointer(128000), MaxOutputTokens: int64Pointer(1500), SupportsImages: new(true), Reasoning: new(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
 			{ID: "model-b", Label: "Model B"},
 		},
 	}

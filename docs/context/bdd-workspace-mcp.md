@@ -88,9 +88,9 @@
 
 ## MCP-09 预设与格式信息接口展示
 
-**Given** `GetMcpPathPresets` 与 `GetMcpFormatInfos` fake（按 AgentSpecs 顺序，含 Codex/Claude Code/OpenCode/ZCode/Grok Build/Pi/DSH/HermesAgent，dsh prefix 空，Hermes 归一 common）。  
+**Given** `GetMcpPathPresets` 与 `GetMcpFormatInfos` fake（按 AgentSpecs 顺序，含 Codex/Claude Code/OpenCode/ZCode/Grok Build/Pi/DSH 的各 profile/HermesAgent，dsh prefix 空，Hermes 归一 common；DSH profile 预设名为 `DeepSeek Harness · <profile>`）。  
 **When** 打开创建 MCP 路径弹窗。  
-**Then** 预设按钮按返回顺序展示（Label、真实路径跟随 env 重定向）；格式列表按格式首次出现顺序 common/opencode/grokbuild/dsh，选中格式显示 description 与 formatExamples（示例使用该格式首个工具前缀生成 `my-server`，构造失败返回空示例不报错）；`prefixRequired` 与 `mcpFormatDescription/formatExamples/sseUnsupported` 来自路径视图（McpPathView 不含 configType）。
+**Then** 预设按钮按返回顺序展示（Label 含 DSH profile 名、真实路径跟随 env 重定向与 profile 目录）；格式列表按格式首次出现顺序 common/opencode/grokbuild/dsh，选中格式显示 description 与 formatExamples（示例使用该格式首个工具前缀生成 `my-server`，构造失败返回空示例不报错）；`prefixRequired` 与 `mcpFormatDescription/formatExamples/sseUnsupported` 来自路径视图（McpPathView 不含 configType）。
 
 ## MCP-10 同步弹窗：打开重置、空态与矩阵渲染
 
@@ -173,7 +173,7 @@
 **Given** 隔离 HOME/重定向下若干全局 MCP 配置文件存在（如 `~/.codex/config.toml`、`~/.claude.json`、`~/.config/opencode/opencode.json`、`$GROK_HOME/config.toml`、`~/.pi/agent/mcp.json`），另一些缺失或该路径是目录；config.yaml 已有同名不同路径/同路径不同名/无关 MCP 路径条目。  
 **When** 在 MCP 首页点击页头「同步已存在路径」（`id:mcp-sync-detected`）。  
 **Then** 仅按钮触发（首载/刷新不自动调用 `SyncDetectedMcpPaths`）；按钮 runningAction 期间禁用；调用 `SyncDetectedMcpPaths()` 占整页锁并后台 reload；成功由 MCP 路径表出现新增行表达，无成功提示；失败发应用内错误通知 `mcp-sync-detected-error`（常驻手动关闭，fallback「同步已存在 MCP 路径失败。」）。  
-**And** 后端规则：按 `AgentSpecs` 顺序检测磁盘上真实存在的全局 MCP 配置文件（解析 env 重定向、必须是文件、目录/缺失/解析失败跳过）；新条目名取产品名 `spec.Label`、`config_path` 为解析后的规范路径、`config_type`/`config_prefix` 取 `spec.Mcp`（config_type 恒显式写入，空 prefix 如 dsh/hermes 写 null）；已有条目名与产品名或内置键同名（忽略大小写）或已有条目规范化 config_path 与候选相同则跳过；已有条目保留不覆盖；无新增不写盘，有新增单次原子提交；返回 `{added, updatedPaths}`（`added` 按清单顺序，空新增 `updatedPaths=[]`）；幂等重复点击不重复添加；用户删除自动加入条目不自动回补，再点按钮可补回。`TestMCP20SyncDetectedPathButton`、`TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles`、`TestWorkspaceToplevelPagesTablesFitWindow` 覆盖。
+**And** 后端规则：按 `AgentSpecs` 顺序检测磁盘上真实存在的 MCP 配置文件（解析 env 重定向、必须是文件、目录/缺失/解析失败跳过）；普通工具检测全局路径，DSH 逐个检测各 profile 的 `profiles/<profile>/cordis.patch.yml`（不检测全局 `cordis.patch.yml`），新条目名非 DSH 取产品名 `spec.Label`、DSH 取 `DeepSeek Harness · <profile>`，`config_path` 为解析后的规范路径、`config_type`/`config_prefix` 取 `spec.Mcp`（config_type 恒显式写入，空 prefix 如 dsh/hermes 写 null）；已有条目名与候选名/内置键同名（忽略大小写）或已有条目规范化 config_path 与候选相同则跳过（旧全局 `DeepSeek Harness` 条目留在配置里不阻止新增 profile 路径）；已有条目保留不覆盖；无新增不写盘，有新增单次原子提交；返回 `{added, updatedPaths}`（`added` 按清单顺序/DSH profile 名称排序，空新增 `updatedPaths=[]`）；幂等重复点击不重复添加；用户删除自动加入条目不自动回补，再点按钮可补回。`TestMCP20SyncDetectedPathButton`、`TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles`、`TestWorkspaceToplevelPagesTablesFitWindow` 覆盖。
 
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
@@ -197,6 +197,15 @@
 - `TestMCP18SharedWorkspaceBehaviorAndInlineFeedback`
 - `TestMCP19UnmanagedMcpQuickFill`
 - `TestMCP20SyncDetectedPathButton`
+
+## MCP-21 DSH profile 独立 MCP 路径
+
+**Given** `$DSH_HOME/profiles` 下存在多个 profile 目录（如 `web`、`desktop`、自定义名）与应忽略的隐藏/`node_modules`/普通文件，或 profiles 目录缺失/为空；各 profile 的 `cordis.patch.yml` 可能存在或不存在；已有旧全局 `$DSH_HOME/cordis.patch.yml` 或旧 `DeepSeek Harness` mcp_paths 登记。  
+**When** 调用 `GetMcpPathPresets` 或打开「新增 MCP 路径」弹窗。  
+**Then** 每个发现的 DSH profile 生成一条独立预设（名称 `DeepSeek Harness · <profile>`，按 profile 名排序，configPath 指向 `profiles/<profile>/cordis.patch.yml`，configType=`dsh`、prefix 空；目录缺失/为空时不生成任何 DSH 预设，Reins 不创建 profile）；不再生成单一全局 DSH 预设；弹窗按钮可分别点击回填 profile 名称/路径/格式/空前缀。  
+**When** 点击「同步已存在路径」。  
+**Then** 只有磁盘上真实存在（且为文件）的每个 profile patch 才新增独立 `mcp_paths` 条目，名称 `DeepSeek Harness · <profile>`，`config_path=DisplayPath(...)`、`config_type=dsh`、空 prefix；隐藏/`node_modules`/不存在 profile 跳过；无可用 profile 目录时不检测/不生成 DSH 候选；全局 `cordis.patch.yml` 不被检测为 DSH 候选；旧全局 DSH 登记保留不覆盖且不阻止新增 profile 条目；已有同名或同路径候选跳过；幂等重复同步不重复添加。  
+**And** 多个 profile 路径在 MCP 路径表与同步矩阵中作为独立列/条目：可为 `web` 与 `desktop` 分别勾选/移除服务，writer 分别写入各自的 `profiles/<profile>/cordis.patch.yml`，互不影响；删除 MCP 服务会清理所有已登记 profile 路径中的同名受管条目。`TestDshMcpPathPresetsPerProfile`、`TestDshProfileMcpPathsIndependentSync`、`TestDshMcpPathPresetAndPrefixRelaxation`、`TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles`、`TestMCP21DshProfilePathPresetsAndRows` 覆盖。
 
 ## 旧测试去向
 

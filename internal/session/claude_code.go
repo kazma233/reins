@@ -572,7 +572,7 @@ func parseClaudeTimelineRecord(index int, value any, sessionID string) *Timeline
 			Timestamp: timestamp,
 			Blocks:    blocks,
 			Model:     model,
-			SessionID: someStr(sessionID),
+			SessionID: new(sessionID),
 		}}
 	default:
 		return &TimelineRecord{Event: &SessionEvent{
@@ -581,7 +581,7 @@ func parseClaudeTimelineRecord(index int, value any, sessionID string) *Timeline
 			Timestamp: timestamp,
 			Summary:   SummarizeEvent(kind, value),
 			Payload:   value,
-			SessionID: someStr(sessionID),
+			SessionID: new(sessionID),
 		}}
 	}
 }

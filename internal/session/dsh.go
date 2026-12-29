@@ -231,7 +231,7 @@ func dshBuildTimeline(header DshHeader, events []any) dshTranscript {
 						Role:      "user",
 						Timestamp: &time,
 						Blocks:    blocks,
-						SessionID: someStr(sessionID),
+						SessionID: new(sessionID),
 					}
 					dshPushSurfaceMessage(&items, hasSeq, seq, surfaceOp, &message)
 				}
@@ -263,7 +263,7 @@ func dshBuildTimeline(header DshHeader, events []any) dshTranscript {
 					Timestamp: &time,
 					Blocks:    blocks,
 					Model:     cloneSessionModel(currentModel),
-					SessionID: someStr(sessionID),
+					SessionID: new(sessionID),
 				}
 				dshPushSurfaceMessage(&items, hasSeq, seq, surfaceOp, &message)
 			}
@@ -305,7 +305,7 @@ func dshBuildTimeline(header DshHeader, events []any) dshTranscript {
 				Role:      "tool",
 				Timestamp: &time,
 				Blocks:    []ContentBlock{block},
-				SessionID: someStr(sessionID),
+				SessionID: new(sessionID),
 			}
 			dshPushSurfaceMessage(&items, hasSeq, seq, surfaceOp, &result)
 		case "system/message", "developer/message":
@@ -442,7 +442,7 @@ func dshSurfaceEvent(id string, kind string, time int64, summary string, record 
 		Timestamp: &time,
 		Summary:   summary,
 		Payload:   RecordPayload(record),
-		SessionID: someStr(sessionID),
+		SessionID: new(sessionID),
 	}
 }
 
@@ -1088,8 +1088,8 @@ func dshSessionSummary(row DshSessionRow) SessionSummary {
 		Cwd:             row.Cwd,
 		GitBranch:       nil,
 		TranscriptPath:  row.Path,
-		CreatedAt:       someI64(row.CreatedAt),
-		UpdatedAt:       someI64(row.UpdatedAt),
+		CreatedAt:       new(row.CreatedAt),
+		UpdatedAt:       new(row.UpdatedAt),
 		TokenUsage:      row.TokenUsage,
 		Models:          row.Models,
 		Archived:        row.Archived,

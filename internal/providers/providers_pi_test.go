@@ -9,7 +9,7 @@ func TestPiApplyWritesModelsAndSettingsThenRemoveClearsDefaults(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
-	home.apply(t, "p1", agentsPi, []string{"model-a"}, "model-a", levelPtr(ReasoningLow))
+	home.apply(t, "p1", agentsPi, []string{"model-a"}, "model-a", new(ReasoningLow))
 	models := mustJSON(t, mustRead(t, mustPiModelsPath(t, home.env)))
 	if jstr(t, models, "providers", "reins-p1", "baseUrl") != "https://p1.test/v1" {
 		t.Fatalf("baseUrl: %v", jopt(models, "providers", "reins-p1", "baseUrl"))
@@ -46,7 +46,7 @@ func TestPiOffLevelWritesOff(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
-	home.apply(t, "p1", agentsPi, []string{"model-a"}, "model-a", levelPtr(ReasoningOff))
+	home.apply(t, "p1", agentsPi, []string{"model-a"}, "model-a", new(ReasoningOff))
 	settings := mustJSON(t, mustRead(t, mustPiSettingsPath(t, home.env)))
 	if jstr(t, settings, "defaultThinkingLevel") != "off" {
 		t.Fatalf("off 档应写 off：%v", settings["defaultThinkingLevel"])
@@ -69,7 +69,7 @@ func TestPiApplyWritesThinkingLevelMapFromModelLevels(t *testing.T) {
 		{
 			ID:        "model-levels",
 			Label:     "Model Levels",
-			Reasoning: ptrBool(true),
+			Reasoning: new(true),
 			ReasoningLevels: []ReasoningLevel{
 				ReasoningOff,
 				ReasoningLow,
@@ -81,12 +81,12 @@ func TestPiApplyWritesThinkingLevelMapFromModelLevels(t *testing.T) {
 		{
 			ID:        "model-unconstrained",
 			Label:     "Model Unconstrained",
-			Reasoning: ptrBool(true),
+			Reasoning: new(true),
 		},
 		{
 			ID:              "model-non-reasoning",
 			Label:           "Model Non Reasoning",
-			Reasoning:       ptrBool(false),
+			Reasoning:       new(false),
 			ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningHigh, ReasoningMax},
 		},
 	}

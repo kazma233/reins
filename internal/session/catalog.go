@@ -366,10 +366,7 @@ func buildSessionPage(
 	if offset > totalCount {
 		offset = totalCount
 	}
-	end := offset + limit
-	if end > totalCount {
-		end = totalCount
-	}
+	end := min(offset+limit, totalCount)
 	if end < offset {
 		end = offset
 	}
@@ -420,10 +417,7 @@ func buildFilteredSessionPage(
 	if offset > totalCount {
 		offset = totalCount
 	}
-	end := offset + limit
-	if end > totalCount {
-		end = totalCount
-	}
+	end := min(offset+limit, totalCount)
 	if end < offset {
 		end = offset
 	}

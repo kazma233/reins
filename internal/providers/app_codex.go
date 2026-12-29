@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"reins/internal/agents"
@@ -125,10 +126,8 @@ func withSelectedEffort(efforts []ReasoningLevel, selected *ReasoningLevel) []Re
 	if selected == nil {
 		return efforts
 	}
-	for _, effort := range efforts {
-		if effort == *selected {
-			return efforts
-		}
+	if slices.Contains(efforts, *selected) {
+		return efforts
 	}
 	at := len(efforts)
 	for i, effort := range efforts {
@@ -243,7 +242,7 @@ func (a *CodexAdapter) ID() ProviderApp {
 	return agents.ProviderCodex
 }
 
-func (a *CodexAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
+func (a *CodexAdapter) ConfigPaths(env *support.Environment, _ string) ([]string, error) {
 	path, err := codexConfigPath(env)
 	if err != nil {
 		return nil, err
@@ -291,7 +290,7 @@ func (a *CodexAdapter) ProtocolDialect() *ProtocolDialect {
 	return codexProtocol
 }
 
-func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
+func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, _ string) (*ProviderAppState, error) {
 	path, err := codexConfigPath(env)
 	if err != nil {
 		return nil, err
@@ -300,7 +299,7 @@ func (a *CodexAdapter) Inspect(env *support.Environment, providers map[string]*R
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderCodex, []string{path, catalogPath})
+	state := EmptyState(agents.ProviderCodex, "", []string{path, catalogPath})
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -480,7 +479,7 @@ func codexEntryRecognizable(hasBaseURL bool, wire string) bool {
 	return hasBaseURL && wire == wireAPI()
 }
 
-func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, _ string) ([]FileOutput, error) {
 	_ = provider
 	path, err := codexConfigPath(env)
 	if err != nil {
@@ -557,7 +556,7 @@ func (a *CodexAdapter) Remove(env *support.Environment, providerID string, provi
 	return []FileOutput{{Path: path, Content: doc.String()}}, nil
 }
 
-func (a *CodexAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
+func (a *CodexAdapter) RemoveExternal(env *support.Environment, entryKey string, _ string) ([]FileOutput, error) {
 	path, err := codexConfigPath(env)
 	if err != nil {
 		return nil, err

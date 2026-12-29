@@ -124,7 +124,7 @@ func TestSESS07SESS08DetailLoadPlaceholderErrorRetryAndFields(t *testing.T) {
 			}
 			summary := testSummary(session.SourceCodex, "alpha", "Alpha Session")
 			o := richOverview(summary)
-			o.Summary.GitBranch = strPtr("recovered")
+			o.Summary.GitBranch = new("recovered")
 			return o, nil
 		}
 		app, _ := startSessionsApp(t, api)

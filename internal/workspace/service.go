@@ -47,8 +47,8 @@ func (s *WorkspaceService) GetSkillPathPresets() []SkillPathPreset {
 	return GetSkillPathPresetsInner(s.env())
 }
 
-// GetMcpPathPresets 对齐 get_mcp_path_presets。
-func (s *WorkspaceService) GetMcpPathPresets() []McpPathPreset {
+// GetMcpPathPresets 对齐 get_mcp_path_presets；profile 目录读取失败返回错误。
+func (s *WorkspaceService) GetMcpPathPresets() ([]McpPathPreset, error) {
 	return GetMcpPathPresetsInner(s.env())
 }
 

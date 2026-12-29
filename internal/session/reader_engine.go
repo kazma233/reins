@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -685,7 +686,6 @@ func (e *ReaderEngine[R]) loadFamilyTimeline(family Family[R]) ([]SessionMessage
 			messages = append(messages, message)
 		}
 		for _, event := range timeline.Events {
-			event := event
 			if event.SessionID == nil {
 				id := memberID
 				event.SessionID = &id
@@ -808,19 +808,16 @@ func (e *ReaderEngine[R]) ParseOverview(sourceSessionID string) (SessionOverview
 		if err != nil {
 			return SessionOverview{}, err
 		}
-		messageCount = intPointer(len(timeline.Messages))
-		eventCount = intPointer(len(timeline.Events))
+		messageCount = new(len(timeline.Messages))
+		eventCount = new(len(timeline.Events))
 	case OverviewDeclared:
 		rawMessages, rawEvents, err := e.countFamilyRecords(family)
 		if err != nil {
 			return SessionOverview{}, err
 		}
-		markers := len(family.Members) - 1
-		if markers < 0 {
-			markers = 0
-		}
-		messageCount = intPointer(rawMessages + markers)
-		eventCount = intPointer(rawEvents + markers)
+		markers := max(len(family.Members)-1, 0)
+		messageCount = new(rawMessages + markers)
+		eventCount = new(rawEvents + markers)
 	}
 
 	return SessionOverview{
@@ -1057,9 +1054,7 @@ func mergePayload(base map[string]any, extras any) {
 	if !ok {
 		return
 	}
-	for key, value := range extraObject {
-		base[key] = value
-	}
+	maps.Copy(base, extraObject)
 }
 
 func derefDefault(value *int64) int64 {
@@ -1067,10 +1062,6 @@ func derefDefault(value *int64) int64 {
 		return 0
 	}
 	return *value
-}
-
-func intPointer(value int) *int {
-	return &value
 }
 
 func joinPath(base string, part string) string {

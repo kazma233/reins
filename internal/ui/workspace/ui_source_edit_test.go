@@ -11,9 +11,9 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{
-			Type: "git", ID: "git-1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("dev"),
+			Type: "git", ID: "git-1", Repo: "https://github.com/acme/skills.git", Ref: new("dev"),
 			Label:               "https://github.com/acme/skills.git · dev",
-			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1),
+			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1),
 		},
 		{
 			Type: "local", ID: "local-1", RootPath: "/local/skills", Label: "/local/skills",
@@ -73,7 +73,7 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 func TestSKILLS16RemoveAllExcludesSkippedRows(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {

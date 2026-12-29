@@ -266,13 +266,12 @@ func skillDiscoveryPreviewView(preview *skillPreview, emptyText func() string) c
 			item := skill
 			desc := discoverySkillDescription(item)
 			rowChildren := []core.Node{
-				shared.Tooltip{Text: item.Name, Trigger: core.Text{Content: item.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)}},
+				shared.Tooltip{Text: item.Name, Trigger: core.Text{Content: item.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})}},
 				truncatedCodeLine(item.RelativePath, c.Muted),
 			}
 			if desc != "" {
 				rowChildren = append(rowChildren, shared.Tooltip{Text: desc, Trigger: core.Text{
-					Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-					Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+					Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 				}})
 			}
 			includeRows = append(includeRows, withTestID("discovery-included-row", paddedStack(2, 4, 0, rowChildren...)))
@@ -282,13 +281,12 @@ func skillDiscoveryPreviewView(preview *skillPreview, emptyText func() string) c
 			item := skill
 			desc := discoverySkillDescription(item)
 			rowChildren := []core.Node{
-				shared.Tooltip{Text: item.Name, Trigger: core.Text{Content: item.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)}},
+				shared.Tooltip{Text: item.Name, Trigger: core.Text{Content: item.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})}},
 				truncatedCodeLine(item.RelativePath, c.Muted),
 			}
 			if desc != "" {
 				rowChildren = append(rowChildren, shared.Tooltip{Text: desc, Trigger: core.Text{
-					Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-					Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+					Content: desc, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 				}})
 			}
 			excludedRows = append(excludedRows, withTestID("discovery-excluded-row", paddedStack(2, 4, 0, rowChildren...)))

@@ -240,9 +240,7 @@ func Dialog(p DialogProps) core.Node {
 				When: func() bool { return eyebrow() != "" },
 				Then: func(*core.Scope) core.Node {
 					return core.Text{
-						ContentFunc: eyebrow,
-						Style:       ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-						StyleFunc:   ui.Colored(colors.Muted),
+						ContentFunc: eyebrow, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: core.ColorTextMuted}),
 					}
 				},
 			})
@@ -250,8 +248,7 @@ func Dialog(p DialogProps) core.Node {
 		if p.Title != "" || p.TitleFunc != nil {
 			titleText := core.Text{
 				Content: p.Title, ContentFunc: p.TitleFunc, Role: core.RoleHeader,
-				MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-				Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text),
+				MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}),
 			}
 			headingNodes = append(headingNodes, Tooltip{
 				Text: p.Title, TextFunc: p.TitleFunc,
@@ -281,8 +278,7 @@ func Dialog(p DialogProps) core.Node {
 		bodyNodes := make([]core.Node, 0, len(p.Body)+1)
 		if p.Description != "" || p.DescriptionFunc != nil {
 			bodyNodes = append(bodyNodes, core.Text{
-				Content: p.Description, ContentFunc: p.DescriptionFunc,
-				Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted),
+				Content: p.Description, ContentFunc: p.DescriptionFunc, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 			})
 		}
 		bodyNodes = append(bodyNodes, p.Body...)
@@ -349,6 +345,7 @@ func Dialog(p DialogProps) core.Node {
 		}
 		return base.Dialog{
 			Open: p.Open,
+			Busy: busy,
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open && busy() {
 					return
@@ -385,7 +382,7 @@ func Dialog(p DialogProps) core.Node {
 			EndingStyle:           dialogEnding,
 			PopupStyleFunc: func() core.Style {
 				finish := ui.FinOf(cx).Dialog()
-				surface := ui.CardStyle(cx)
+				surface := ui.CardStyle
 				surface.Background = colors.Surface()
 				surface.Color = colors.Text()
 				surface.CornerRadius = ui.RadiusDialog

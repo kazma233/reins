@@ -424,7 +424,7 @@ func grokRegularPath(path string) error {
 
 	current := root
 	if relative != "." {
-		for _, component := range strings.Split(relative, string(filepath.Separator)) {
+		for component := range strings.SplitSeq(relative, string(filepath.Separator)) {
 			if component == "" || component == "." || component == ".." {
 				return fmt.Errorf("Invalid Grok Build path")
 			}
@@ -1118,9 +1118,9 @@ func grokMessages(path string) ([]SessionMessage, error) {
 				return err
 			}
 			result := grokBlock("tool_result", &content)
-			result.ToolCallID = someStr(id)
+			result.ToolCallID = new(id)
 			if name, ok := tools[id]; ok {
-				result.ToolName = someStr(name)
+				result.ToolName = new(name)
 			}
 			if status, ok := statuses[id]; ok {
 				result.IsError = &status
@@ -1165,8 +1165,8 @@ func grokMessages(path string) ([]SessionMessage, error) {
 						arguments = map[string]any{"raw": raw}
 					}
 					tool := grokBlock("tool_use", nil)
-					tool.ToolCallID = someStr(id)
-					tool.ToolName = someStr(name)
+					tool.ToolCallID = new(id)
+					tool.ToolName = new(name)
 					tool.Payload = map[string]any{"input": arguments}
 					tools[id] = name
 					blocks = append(blocks, tool)
@@ -1179,7 +1179,7 @@ func grokMessages(path string) ([]SessionMessage, error) {
 				Role:      role,
 				Timestamp: nil,
 				Blocks:    blocks,
-				SessionID: someStr(sessionID),
+				SessionID: new(sessionID),
 			})
 		}
 		return nil

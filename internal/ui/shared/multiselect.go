@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,12 +37,7 @@ type MultiSelectProps[T comparable] struct {
 type MultiSelect[T comparable] struct{ MultiSelectProps[T] }
 
 func optionSelected[T comparable](selected []T, value T) bool {
-	for _, item := range selected {
-		if item == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(selected, value)
 }
 
 func optionDisabled[T comparable](option MultiSelectOption[T]) bool {

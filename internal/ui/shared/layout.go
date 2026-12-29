@@ -27,7 +27,9 @@ const (
 )
 
 func tokenText(content string, style core.Style, color func() core.Color) core.Text {
-	return core.Text{Content: content, Style: style, StyleFunc: ui.Colored(color)}
+	return core.Text{Content: content, Style: style, StyleFunc: func() core.Style {
+		return core.Style{Color: color()}
+	}}
 }
 
 // cardSurfaceStyle is the single card finish used by cards and panels: the
@@ -36,7 +38,7 @@ func tokenText(content string, style core.Style, color func() core.Color) core.T
 // appearances while forced-colors still has an edge to draw. Dark mode keeps
 // only the white alpha ring because black lift disappears on dark surfaces.
 func cardSurfaceStyle(cx *core.Scope) core.Style {
-	base := ui.CardStyle(cx)
+	base := ui.CardStyle
 	base.BorderColor = core.Transparent
 	if cx.Dark() {
 		base.Shadows = []core.BoxShadow{ui.Shadow(0, 0, 0, 1, ui.White(0.08))}
@@ -53,8 +55,8 @@ func cardSurfaceStyle(cx *core.Scope) core.Style {
 // flatCardSurfaceStyle is the quiet card finish for surfaces nested inside a
 // dialog or panel: the semantic surface and border without a second elevation
 // shadow, so only the containing dialog or panel floats.
-func flatCardSurfaceStyle(cx *core.Scope) core.Style {
-	return ui.CardStyle(cx)
+func flatCardSurfaceStyle() core.Style {
+	return ui.CardStyle
 }
 
 // CardSurfaceStyle exposes the shared card finish to custom pressable cards
@@ -150,11 +152,11 @@ func cardFooterBand(children []core.Node, testID string, radii core.Corners) cor
 	})
 }
 
-func titleBlock(colors ui.Colors, title, meta string, tip func() string) core.Node {
+func titleBlock(title, meta string, tip func() string) core.Node {
 	line := make([]core.Node, 0, 2)
 	if title != "" {
 		line = append(line, core.Text{
-			Content: title, Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text),
+			Content: title, Role: core.RoleHeader, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}),
 		})
 	}
 	if tip != nil {
@@ -169,7 +171,7 @@ func titleBlock(colors ui.Colors, title, meta string, tip func() string) core.No
 	}
 	if meta != "" {
 		children = append(children, core.Text{
-			Content: meta, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+			Content: meta, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		})
 	}
 	return core.View{
@@ -178,8 +180,8 @@ func titleBlock(colors ui.Colors, title, meta string, tip func() string) core.No
 	}
 }
 
-func headerRowNode(colors ui.Colors, title, meta string, tip func() string, actions []core.Node) core.Node {
-	children := []core.Node{titleBlock(colors, title, meta, tip)}
+func headerRowNode(title, meta string, tip func() string, actions []core.Node) core.Node {
+	children := []core.Node{titleBlock(title, meta, tip)}
 	if len(actions) > 0 {
 		children = append(children, core.View{
 			Style: core.Style{
@@ -219,10 +221,10 @@ func PageHeaderWithBack(back core.Node, title, meta string, actions ...core.Node
 func pageHeader(back core.Node, title, meta string, actions ...core.Node) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		titleNode := core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeHeading, StyleFunc: ui.Colored(colors.Text)}
+		titleNode := core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeHeading.Merge(core.Style{Color: core.ColorText})}
 		var metaNode core.Node
 		if meta != "" {
-			metaNode = core.Text{Content: meta, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
+			metaNode = core.Text{Content: meta, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
 		}
 		return renderPageHeader(colors, back, titleNode, metaNode, actions)
 	})
@@ -270,32 +272,23 @@ func renderPageHeader(colors ui.Colors, back core.Node, titleNode, metaNode core
 // region filling the remaining height, with the page gutter and a gap
 // between sections.
 func PageBody(children ...core.Node) core.Node {
-	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		return core.Scroll{
+	return core.Scroll{Style: core.Style{
+		FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0),
+	}.Merge(core.Style{Background: core.ColorBackground}), Children: []core.Node{
+		core.View{
 			Style: core.Style{
-				FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0),
+				Padding: core.Edges{Top: pageBodyTop, Right: pageGutter, Bottom: pageBodyBottom, Left: pageGutter},
+				Gap:     sectionGap,
 			},
-			StyleFunc: ui.Filled(colors.Background),
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{
-						Padding: core.Edges{Top: pageBodyTop, Right: pageGutter, Bottom: pageBodyBottom, Left: pageGutter},
-						Gap:     sectionGap,
-					},
-					Children: children,
-				},
-			},
-		}
-	})
+			Children: children,
+		},
+	},
+	}
 }
 
 // SectionTitle is a section heading inside a page or card.
 func SectionTitle(text string) core.Node {
-	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		return core.Text{Content: text, Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)}
-	})
+	return core.Text{Content: text, Role: core.RoleHeader, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})}
 }
 
 // Muted is a small muted single-line text.
@@ -363,11 +356,8 @@ func FormGroup(p FormGroupProps) core.Node {
 		}
 		children := make([]core.Node, 0, 2)
 		if p.Title != "" {
-			colors := ui.ColorsOf(cx)
 			children = append(children, core.Text{
-				Content: p.Title, Role: core.RoleHeader,
-				Style:     ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: p.Title, Role: core.RoleHeader, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: core.ColorTextMuted}),
 			})
 		}
 		if len(p.Children) > 0 {
@@ -388,7 +378,7 @@ func Toolbar(children ...core.Node) core.Node {
 
 // ToolbarRow lays controls out in one horizontal row without wrapping.
 func ToolbarRow(children ...core.Node) core.Node {
-	return ui.HStack{Gap: 8, Children: children}
+	return core.HStack(core.Style{Gap: 8}, children...)
 }
 
 // Card is the standard card surface for content without a header/footer band.
@@ -416,7 +406,7 @@ func FlatCard(children []core.Node, testID string) core.Node {
 			Style: core.Style{
 				Direction: core.Column, Padding: core.All(cardPadding), Gap: cardGap, MinWidth: core.Pt(0),
 			},
-			StyleFunc: func() core.Style { return flatCardSurfaceStyle(cx) },
+			StyleFunc: func() core.Style { return flatCardSurfaceStyle() },
 			Children:  children,
 		}
 	})
@@ -452,11 +442,10 @@ type SectionCardProps struct {
 // header/body/footer hierarchy. Use Card for content-only cards.
 func SectionCard(p SectionCardProps) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		children := make([]core.Node, 0, 3)
 		headerNodes := append([]core.Node{}, p.Header...)
 		if p.Title != "" || p.Meta != "" || len(p.Actions) > 0 {
-			headerNodes = append([]core.Node{headerRowNode(colors, p.Title, p.Meta, nil, p.Actions)}, headerNodes...)
+			headerNodes = append([]core.Node{headerRowNode(p.Title, p.Meta, nil, p.Actions)}, headerNodes...)
 		}
 		hasBody := len(p.Children) > 0
 		hasFooter := len(p.Footer) > 0
@@ -492,7 +481,7 @@ func SectionCard(p SectionCardProps) core.Node {
 			Style:  outerStyle,
 			StyleFunc: func() core.Style {
 				if flat {
-					return flatCardSurfaceStyle(cx)
+					return flatCardSurfaceStyle()
 				}
 				return cardSurfaceStyle(cx)
 			},
@@ -558,7 +547,6 @@ type SectionProps struct {
 // the primary surfaces.
 func Section(p SectionProps) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		children := make([]core.Node, 0, 2)
 		tip := p.TipFunc
 		if tip == nil && p.Tip != "" {
@@ -567,7 +555,7 @@ func Section(p SectionProps) core.Node {
 		}
 		headerNodes := append([]core.Node{}, p.Header...)
 		if p.Title != "" || p.Meta != "" || tip != nil || len(p.Actions) > 0 {
-			headerNodes = append([]core.Node{headerRowNode(colors, p.Title, p.Meta, tip, p.Actions)}, headerNodes...)
+			headerNodes = append([]core.Node{headerRowNode(p.Title, p.Meta, tip, p.Actions)}, headerNodes...)
 		}
 		if len(headerNodes) > 0 {
 			children = append(children, core.View{
@@ -608,11 +596,10 @@ type PanelProps struct {
 // columns; cards inside keep their own flat card surface.
 func Panel(p PanelProps) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		children := make([]core.Node, 0, 3)
 		headerNodes := append([]core.Node{}, p.Header...)
 		if p.Title != "" || p.Meta != "" || len(p.Actions) > 0 {
-			headerNodes = append([]core.Node{headerRowNode(colors, p.Title, p.Meta, nil, p.Actions)}, headerNodes...)
+			headerNodes = append([]core.Node{headerRowNode(p.Title, p.Meta, nil, p.Actions)}, headerNodes...)
 		}
 		hasBody := len(p.Children) > 0
 		hasFooter := len(p.Footer) > 0
@@ -666,7 +653,7 @@ func Panel(p PanelProps) core.Node {
 // Divider is a hairline separator using the theme's line token.
 func Divider() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(ui.ColorsOf(cx).Line)}
+		return core.View{Style: core.Style{Height: core.Pt(1)}.Merge(core.Style{Background: ui.ColorLine})}
 	})
 }
 
@@ -675,15 +662,15 @@ func Spacer() core.Node {
 	return core.View{Style: core.Style{FlexGrow: 1}}
 }
 
-// Row is a standard horizontal stack of controls (NSGo ui.HStack, 8pt gap,
+// Row is a standard horizontal stack of controls (NSGo core.HStack, 8pt gap,
 // centered across the row).
 func Row(children ...core.Node) core.Node {
-	return ui.HStack{Gap: 8, Children: children}
+	return core.HStack(core.Style{Gap: 8}, children...)
 }
 
 // RowGap is Row with a caller-chosen gap for compact metadata or dense rows.
 func RowGap(gap core.Points, children ...core.Node) core.Node {
-	return ui.HStack{Gap: gap, Children: children}
+	return core.HStack(core.Style{Gap: gap}, children...)
 }
 
 // Wrap lays children left to right in wrapping rows, 8pt apart.

@@ -120,25 +120,21 @@ func SyncDetectedMcpPathsInner(store *WorkspaceConfigStore) (*DetectedPathSyncRe
 		}
 
 		added := make([]string, 0)
-		for i := range agents.AgentSpecs {
-			spec := &agents.AgentSpecs[i]
-			if spec.Global.McpConfigPath == "" {
-				continue
-			}
-			resolved, ok := spec.Global.Root.ResolvePath(env, spec.Global.McpConfigPath)
-			if !ok || strings.TrimSpace(resolved) == "" {
-				continue
+		addCandidate := func(name string, resolved string, spec *agents.AgentSpec) bool {
+			if strings.TrimSpace(resolved) == "" {
+				return false
 			}
 			info, err := os.Stat(resolved)
 			if err != nil || info.IsDir() {
-				continue
+				return false
 			}
-			if specNameOccupied(existingNames, spec) {
-				continue
+			nameKey := strings.ToLower(strings.TrimSpace(name))
+			if existingNames[nameKey] {
+				return false
 			}
 			pathKey := detectedPathKey(resolved)
 			if existingPaths[pathKey] {
-				continue
+				return false
 			}
 			configPath := support.DisplayPath(resolved)
 			configType := spec.Mcp.ConfigType
@@ -150,10 +146,37 @@ func SyncDetectedMcpPathsInner(store *WorkspaceConfigStore) (*DetectedPathSyncRe
 				copied := prefix
 				entry.ConfigPrefix = &copied
 			}
-			raw.McpPaths[spec.Label] = entry
-			existingNames[strings.ToLower(strings.TrimSpace(spec.Label))] = true
+			raw.McpPaths[name] = entry
+			existingNames[nameKey] = true
 			existingPaths[pathKey] = true
-			added = append(added, spec.Label)
+			added = append(added, name)
+			return true
+		}
+		for i := range agents.AgentSpecs {
+			spec := &agents.AgentSpecs[i]
+			if spec.Global.Profiles != nil {
+				// profile 维度工具（dsh）只检测各 profile 的 patch 文件，不
+				// 检测全局 cordis.patch.yml；旧全局登记原样保留、不阻止新增。
+				candidates, err := profileMcpCandidates(spec, env)
+				if err != nil {
+					return err
+				}
+				for _, candidate := range candidates {
+					addCandidate(candidate.Name, candidate.ConfigPath, spec)
+				}
+				continue
+			}
+			if spec.Global.McpConfigPath == "" {
+				continue
+			}
+			resolved, ok := spec.Global.Root.ResolvePath(env, spec.Global.McpConfigPath)
+			if !ok {
+				continue
+			}
+			if specNameOccupied(existingNames, spec) {
+				continue
+			}
+			addCandidate(spec.Label, resolved, spec)
 		}
 		if len(added) == 0 {
 			result = &DetectedPathSyncResult{Added: []string{}, UpdatedPaths: []string{}}

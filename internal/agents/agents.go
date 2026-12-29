@@ -40,6 +40,15 @@ const (
 	ProviderZcode     ProviderApp = "zcode"
 )
 
+// TargetLabel：带 profile 的目标展示名（产品名 + ` · ` + profile）；空 profile
+// 只返回产品名。providers 域、workspace 预设与 providers UI 共用这一份格式。
+func TargetLabel(label string, profile string) string {
+	if profile == "" {
+		return label
+	}
+	return label + " · " + profile
+}
+
 // ProviderApps：providers/types.rs 的 PROVIDER_APPS 原序拷贝。产品名唯一
 // 来源是 AgentSpecs 清单（Rust label() 派生自 spec），这里只保序枚举键。
 func ProviderApps() []ProviderApp {
@@ -159,12 +168,25 @@ type McpLayout struct {
 	SSEUnsupported bool
 }
 
+// ProfileLayout：按命名 profile 拆分的全局配置布局。profile 是
+// GlobalRoot 根下的直接子目录，profile 内 patch 文件相对 profile 目录；
+// Reins 不创建/假设 profile，只使用实际存在的 profile 目录。providers
+// （模型路由）与 workspace（MCP）共用同一套静态布局，目录枚举口径在
+// support。
+type ProfileLayout struct {
+	Dir       string // 相对 GlobalRoot 根，如 "profiles"
+	PatchFile string // 相对 profile 目录，如 "cordis.patch.yml"
+}
+
 // GlobalLayout：全局布局。路径默认相对 GlobalRoot 根；`~/` 前缀表示以 HOME
 // 为基准、不随该根的重定向搬移（codex 的 skills、claude 的 .claude.json）。
 type GlobalLayout struct {
 	Root          GlobalRoot
 	SkillDir      string
 	McpConfigPath string // 空串 = 无 MCP 配置入口
+	// Profiles：拥有独立 profile 维度的工具（当前只有 DSH）声明；为空时该
+	// 工具没有 profile 概念。
+	Profiles *ProfileLayout
 }
 
 // ProjectLayout：项目内布局，路径相对项目根。只服务“创建路径时按项目根
@@ -343,6 +365,13 @@ var AgentSpecs = []AgentSpec{
 			Root:          RootDshHome,
 			SkillDir:      "skills",
 			McpConfigPath: "cordis.patch.yml",
+			// dsh 的模型配置与 MCP 都按 profile 生效；profile 目录是
+			// $DSH_HOME/profiles/<name>，patch 文件同名 cordis.patch.yml；
+			// Reins 只列实际存在的 profile，不创建 profile。
+			Profiles: &ProfileLayout{
+				Dir:       "profiles",
+				PatchFile: "cordis.patch.yml",
+			},
 		},
 		Project: &ProjectLayout{
 			// dsh 项目层只读 skills；MCP 只有全局 Cordis patch，项目级没有

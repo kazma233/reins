@@ -35,9 +35,7 @@ func subagentEntryRowNode(cx *core.Scope, st *State, item func() timelineItem) c
 		Children: []core.Node{
 			shared.Badge("子代理", shared.ToneAccent),
 			core.Text{
-				ContentFunc: func() string { return item().Label },
-				Style:       semiboldLabel(),
-				StyleFunc:   ui.Colored(colors.Text),
+				ContentFunc: func() string { return item().Label }, Style: semiboldLabel().Merge(core.Style{Color: core.ColorText}),
 			},
 			shared.Badge(statusText, statusTone),
 			core.Show{
@@ -55,13 +53,11 @@ func subagentEntryRowNode(cx *core.Scope, st *State, item func() timelineItem) c
 							return *it.Title
 						},
 						MaxLines:      1,
-						EllipsizeMode: core.EllipsizeTail,
-						Style:         truncate(ui.TypeCaption),
-						StyleFunc:     ui.Colored(colors.Muted),
+						EllipsizeMode: core.EllipsizeTail, Style: truncate(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
 					}
 				},
 			},
-			ui.Icon(lucide.ChevronRight, 16, ui.Inherited),
+			core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}},
 		},
 	}
 	return core.View{
@@ -104,7 +100,6 @@ func subagentProcessBody(cx *core.Scope, st *State, run *subagentRun) core.Node 
 	if run == nil {
 		return core.Group(nil)
 	}
-	colors := ui.ColorsOf(cx)
 	failed := isFailedSubagentRun(*run)
 	headerChildren := []core.Node{
 		shared.Badge(run.agentLabel(), shared.ToneAccent),
@@ -116,13 +111,11 @@ func subagentProcessBody(cx *core.Scope, st *State, run *subagentRun) core.Node 
 	}
 	if failed && run.ExitCode != nil {
 		headerChildren = append(headerChildren, core.Text{
-			Content:   "退出码 " + formatFloat(*run.ExitCode),
-			Style:     ui.TypeCaption,
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: "退出码 " + formatFloat(*run.ExitCode), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		})
 	}
 	if run.Model != nil && *run.Model != "" {
-		headerChildren = append(headerChildren, subagentChipNode(colors, "模型", *run.Model))
+		headerChildren = append(headerChildren, subagentChipNode("模型", *run.Model))
 	}
 	body := []core.Node{shared.Toolbar(headerChildren...)}
 	if run.Task != nil && *run.Task != "" {
@@ -130,14 +123,10 @@ func subagentProcessBody(cx *core.Scope, st *State, run *subagentRun) core.Node 
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8},
 			Children: []core.Node{
 				core.Text{
-					Content:   "任务",
-					Style:     mediumCaption(),
-					StyleFunc: ui.Colored(colors.Muted),
+					Content: "任务", Style: mediumCaption().Merge(core.Style{Color: core.ColorTextMuted}),
 				},
 				core.Text{
-					Content:   *run.Task,
-					Style:     grow(ui.TypeBody),
-					StyleFunc: ui.Colored(colors.Text),
+					Content: *run.Task, Style: grow(ui.TypeBody).Merge(core.Style{Color: core.ColorText}),
 				},
 			},
 		})
@@ -145,7 +134,7 @@ func subagentProcessBody(cx *core.Scope, st *State, run *subagentRun) core.Node 
 	if chips := run.usageChips(); len(chips) > 0 {
 		chipNodes := make([]core.Node, 0, len(chips))
 		for _, chip := range chips {
-			chipNodes = append(chipNodes, subagentChipNode(colors, chip.Label, chip.Value))
+			chipNodes = append(chipNodes, subagentChipNode(chip.Label, chip.Value))
 		}
 		body = append(body, shared.Toolbar(chipNodes...))
 	}
@@ -160,9 +149,7 @@ func subagentProcessBody(cx *core.Scope, st *State, run *subagentRun) core.Node 
 		body = append(body, subagentFlowStatic(cx, st, nested))
 	} else {
 		body = append(body, core.Text{
-			Content:   "该运行没有留下过程消息。",
-			Style:     ui.TypeBody,
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: "该运行没有留下过程消息。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 		})
 	}
 	return core.View{
@@ -171,11 +158,9 @@ func subagentProcessBody(cx *core.Scope, st *State, run *subagentRun) core.Node 
 	}
 }
 
-func subagentChipNode(colors ui.Colors, label, value string) core.Node {
+func subagentChipNode(label, value string) core.Node {
 	return chipNode("", label, core.Text{
-		Content:   value,
-		Style:     ui.TypeCaption,
-		StyleFunc: ui.Colored(colors.Text),
+		Content: value, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 	})
 }
 
@@ -201,11 +186,9 @@ func subagentGroupRowNode(cx *core.Scope, st *State, item func() timelineItem) c
 		Children: []core.Node{
 			shared.Badge("子代理", shared.ToneAccent),
 			core.Text{
-				ContentFunc: func() string { return item().Label },
-				Style:       grow(semiboldLabel()),
-				StyleFunc:   ui.Colored(colors.Text),
+				ContentFunc: func() string { return item().Label }, Style: grow(semiboldLabel()).Merge(core.Style{Color: core.ColorText}),
 			},
-			ui.Icon(lucide.ChevronRight, 16, ui.Inherited),
+			core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}},
 		},
 	}
 	return core.View{
@@ -238,12 +221,9 @@ func subagentGroupDialogNode(st *State) core.Node {
 				if st.subagentPanel.Get() == nil {
 					return core.Group(nil)
 				}
-				colors := ui.ColorsOf(cx)
 				if st.subagentLoading.Get() {
 					return core.Text{
-						Content:   "正在加载子代理内容...",
-						Style:     ui.TypeBody,
-						StyleFunc: ui.Colored(colors.Muted),
+						Content: "正在加载子代理内容...", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 					}
 				}
 				if errMsg := st.subagentError.Get(); errMsg != "" {
@@ -254,18 +234,14 @@ func subagentGroupDialogNode(st *State) core.Node {
 					TestID: "sessions-subagent-content",
 					Children: []core.Node{shared.StackGap(10,
 						core.Text{
-							ContentFunc: func() string { return fmt.Sprintf("%d 条消息", len(st.subagentItems.Get())) },
-							Style:       ui.TypeCaption,
-							StyleFunc:   ui.Colored(colors.Muted),
+							ContentFunc: func() string { return fmt.Sprintf("%d 条消息", len(st.subagentItems.Get())) }, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 						},
 						flow,
 						core.Show{
 							When: func() bool { return len(st.subagentItems.Get()) == 0 },
 							Then: func(cx *core.Scope) core.Node {
 								return core.Text{
-									Content:   "该子代理暂无内容。",
-									Style:     ui.TypeBody,
-									StyleFunc: ui.Colored(colors.Muted),
+									Content: "该子代理暂无内容。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 								}
 							},
 						},

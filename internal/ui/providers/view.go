@@ -17,7 +17,7 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 		"集中管理聚合提供商的模型配置并一键应用到各工具",
 		ui.Button{
 			Text: "工具配置", Variant: ui.ButtonSecondary, TestID: "providers-open-tools",
-			OnPress: func() { w.openToolsDrawer("") },
+			OnPress: func() { w.openToolsDrawer(providerTarget{}) },
 		},
 	)
 	page := core.View{
@@ -29,9 +29,9 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 		},
 	}
 	modals := []core.Node{
-		core.Show{When: func() bool { return w.editOpen.Get() }, Then: func(cx *core.Scope) core.Node { return w.buildEditDialog(cx) }},
+		core.Show{When: func() bool { return w.editOpen.Get() }, Then: func(*core.Scope) core.Node { return w.buildEditDialog() }},
 		core.Show{When: func() bool { return w.fetchOpen.Get() }, Then: func(cx *core.Scope) core.Node { return w.buildFetchModelsDialog(cx) }},
-		core.Show{When: func() bool { return w.manualOpen.Get() }, Then: func(cx *core.Scope) core.Node { return w.buildManualModelDialog(cx) }},
+		core.Show{When: func() bool { return w.manualOpen.Get() }, Then: func(*core.Scope) core.Node { return w.buildManualModelDialog() }},
 		core.Show{When: func() bool { return w.manualDuplicateID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			id := w.manualDuplicateID.Get()
 			return shared.ConfirmDialog(shared.ConfirmProps{
@@ -85,9 +85,9 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return w.toolsOpen.Get() }, Then: func(cx *core.Scope) core.Node { return w.buildToolDrawer(cx) }},
 		core.Show{When: func() bool { return w.removeOpen.Get() }, Then: func(cx *core.Scope) core.Node {
 			external := w.removeExternal.Get()
-			app := domain.ProviderApp(w.removeApp.Get())
+			target := w.removeTarget.Get()
 			entryKey := w.removeEntryKey.Get()
-			label := appLabel(app)
+			label := target.label()
 			title := "移除应用"
 			description := "将从 " + label + " 的配置文件中移除 " + entryKey + " 相关条目（默认模型仍引用时随移除清空）。"
 			if external {
@@ -192,8 +192,7 @@ func (w *workspace) buildProviderTable(cx *core.Scope, providers []domain.Provid
 	colors := ui.ColorsOf(cx)
 	headerCell := func(text string, style core.Style) core.Node {
 		return core.Text{
-			Content: text, Style: ui.TypeCaption.Merge(style),
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: text, Style: ui.TypeCaption.Merge(style).Merge(core.Style{Color: core.ColorTextMuted}),
 		}
 	}
 	headerLabel := ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium})
@@ -252,13 +251,12 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 			return core.Style{
 				Hover:        &core.Style{Background: colors.Hover()},
 				Active:       &core.Style{Background: colors.Pressed()},
-				FocusVisible: ui.FocusRing(cx, -2),
+				FocusVisible: ui.FocusRing(-2),
 				Disabled:     ui.Dimmed(),
 			}
 		},
 		Children: []core.Node{core.Text{
-			Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(colors.Text),
+			Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}).Merge(core.Style{Color: core.ColorText}),
 		}},
 	}
 	titleNode := shared.Tooltip{
@@ -269,9 +267,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 	idNode := shared.Tooltip{
 		Text: idLine, Style: core.Style{Padding: core.Edges{Left: 3}, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Trigger: core.Text{
-			Content: idLine, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: idLine, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 		},
 	}
 	providerCell := core.View{
@@ -286,9 +282,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 		Children: []core.Node{shared.Tooltip{
 			Text: protocolText, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: protocolText, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: protocolText, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		}},
 	}
@@ -299,9 +293,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 		Children: []core.Node{shared.Tooltip{
 			Text: baseURL, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: baseURL, MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: baseURL, MaxLines: 3, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		}},
 	}
@@ -309,8 +301,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 		TestID: "provider-models-" + providerID,
 		Style:  core.Style{MinWidth: core.Pt(0)},
 		Children: []core.Node{core.Text{
-			ContentFunc: func() string { return modelCount }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+			ContentFunc: func() string { return modelCount }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		}},
 	}
 	keyCell := core.View{
@@ -320,17 +311,20 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 			shared.BadgeTestID(keyText, keyTone, "provider-key-badge-"+providerID),
 		},
 	}
-	appliedApps := providerAppliedApps(*state, providerID)
+	appliedApps := providerAppliedTargets(*state, providerID)
 	var appliedCell core.View
 	if len(appliedApps) > 0 {
 		children := make([]core.Node, 0, len(appliedApps))
-		for _, app := range appliedApps {
-			appCopy := app
-			children = append(children, ui.Button{
-				Text: appLabel(appCopy), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-				TestID:  "provider-applied-chip-" + providerID + "-" + string(appCopy),
-				OnPress: func() { w.openToolsDrawer(appCopy) },
-			})
+		for _, applied := range appliedApps {
+			target := applied
+			// DSH profile chip 只显示目标名（含 profile），鲸鱼 logo 仅用于
+			// profile tag 组件。
+			chip := ui.Button{
+				Text: target.label(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+				TestID:  "provider-applied-chip-" + providerID + "-" + target.key(),
+				OnPress: func() { w.openToolsDrawer(target) },
+			}
+			children = append(children, chip)
 		}
 		appliedCell = core.View{
 			TestID:   "provider-applied-" + providerID,
@@ -342,8 +336,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 			TestID: "provider-not-applied-" + providerID,
 			Style:  core.Style{MinWidth: core.Pt(0)},
 			Children: []core.Node{core.Text{
-				Content: "尚未应用到任何工具", MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-				Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+				Content: "尚未应用到任何工具", MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			}},
 		}
 	}

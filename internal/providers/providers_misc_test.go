@@ -61,7 +61,7 @@ func TestAppliedReasoningLevelIsReadBackForEachApp(t *testing.T) {
 	for _, testCase := range cases {
 		home := newIsolated(t)
 		home.seedProvider(t, "p1", testCase.protocol, "https://p1.test/v1")
-		home.apply(t, "p1", testCase.app, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+		home.apply(t, "p1", testCase.app, []string{"model-a"}, "model-a", new(ReasoningHigh))
 
 		state := home.state(t)
 		appState := findAppState(t, state, testCase.app)
@@ -78,7 +78,7 @@ func TestLegacyAppReasoningLevelSeedsMissingConfigReadback(t *testing.T) {
 	seedOpencodeFile(t, home, 0, `{}`)
 	home.seedProvider(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1")
 	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", nil)
-	if err := home.store.SetAppReasoningLevel(agentsOpencode, levelPtr(ReasoningMax)); err != nil {
+	if err := home.store.SetAppReasoningLevel(agentsOpencode, new(ReasoningMax)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -92,7 +92,7 @@ func TestLegacyAppReasoningLevelSeedsMissingConfigReadback(t *testing.T) {
 	}
 
 	// 配置里写入 high 后，旧设置 max 不得覆盖反读结果。
-	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	state = home.state(t)
 	opencode = findAppState(t, state, agentsOpencode)
 	if opencode.DefaultReasoningLevel == nil || *opencode.DefaultReasoningLevel != ReasoningHigh {
@@ -108,7 +108,7 @@ func TestAppStateInnerMatchesFullStateEntry(t *testing.T) {
 
 	full := home.state(t)
 	expected := findAppState(t, full, agentsGrokbuild)
-	single, err := appStateInner(home.store, home.env, agentsGrokbuild)
+	single, err := appStateInner(home.store, home.env, agentsGrokbuild, "")
 	if err != nil {
 		t.Fatalf("app state: %v", err)
 	}
@@ -524,7 +524,7 @@ func TestGrokTOMLReconcilesLegacyReasoningEffortsArrayTables(t *testing.T) {
 		"[[model.reins-p1--model-a.reasoning_efforts]]\n"+
 		"value = 'minimal'\n")
 
-	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningMedium))
+	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningMedium))
 	content := mustRead(t, path)
 	for _, kept := range []string{
 		"# grok top comment",
@@ -549,7 +549,7 @@ func TestGrokTOMLReconcilesLegacyReasoningEffortsArrayTables(t *testing.T) {
 	assertGrokMenuDefault(t, root, "reins-p1--model-a", "medium")
 
 	first := content
-	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", levelPtr(ReasoningMedium))
+	home.apply(t, "p1", agentsGrokbuild, []string{"model-a"}, "model-a", new(ReasoningMedium))
 	if second := mustRead(t, path); second != first {
 		t.Fatalf("数组表同步重复应用应字节幂等：\n--- first ---\n%s\n--- second ---\n%s", first, second)
 	}

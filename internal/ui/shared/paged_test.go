@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-func intPtrValue(v int) *int { return &v }
-
 func testPage(items []int, nextOffset *int, total int) PagedResult[int] {
 	hasMore := nextOffset != nil
 	if total == 0 {
@@ -136,7 +134,7 @@ func TestPagedListControllerRules(t *testing.T) {
 		h := newPagedTestHarness()
 		h.machine.Prime()
 		req := h.machine.LoadMore()
-		req.Complete(testPage([]int{1}, intPtrValue(1), 2), nil)
+		req.Complete(testPage([]int{1}, new(1), 2), nil)
 		if len(h.appliedList()) != 1 || h.appliedList()[0].mode != PagedReplace {
 			t.Fatalf("applied = %+v", h.appliedList())
 		}
@@ -151,7 +149,7 @@ func TestPagedListControllerRules(t *testing.T) {
 	t.Run("append advances offset and clears hasMore", func(t *testing.T) {
 		h := newPagedTestHarness()
 		h.machine.Prime()
-		h.machine.LoadMore().Complete(testPage([]int{1}, intPtrValue(1), 3), nil)
+		h.machine.LoadMore().Complete(testPage([]int{1}, new(1), 3), nil)
 		h.empty = false
 		req := h.machine.LoadMore()
 		if req == nil {
@@ -208,7 +206,7 @@ func TestPagedListControllerRules(t *testing.T) {
 	t.Run("replace invalidates in-flight append", func(t *testing.T) {
 		h := newPagedTestHarness()
 		h.machine.Prime()
-		h.machine.LoadMore().Complete(testPage([]int{1}, intPtrValue(1), 3), nil)
+		h.machine.LoadMore().Complete(testPage([]int{1}, new(1), 3), nil)
 		h.empty = false
 		appendReq := h.machine.LoadMore()
 		if !h.machine.LoadingMore() {
@@ -218,7 +216,7 @@ func TestPagedListControllerRules(t *testing.T) {
 		if !h.machine.Loading() || h.machine.LoadingMore() {
 			t.Fatalf("replace flags loading=%v loadingMore=%v", h.machine.Loading(), h.machine.LoadingMore())
 		}
-		appendReq.Complete(testPage([]int{2}, intPtrValue(2), 3), nil)
+		appendReq.Complete(testPage([]int{2}, new(2), 3), nil)
 		for _, entry := range h.appliedList() {
 			for _, id := range entry.ids {
 				if id == 2 {
@@ -244,7 +242,7 @@ func TestPagedListControllerRules(t *testing.T) {
 		if _, ok := h.machine.NextOffset(); h.machine.Loading() || h.machine.LoadingMore() || ok || h.machine.HasMore() {
 			t.Fatalf("reset state = %+v", h.machine)
 		}
-		req.Complete(testPage([]int{1}, intPtrValue(1), 1), nil)
+		req.Complete(testPage([]int{1}, new(1), 1), nil)
 		if len(h.appliedList()) != 0 {
 			t.Fatalf("reset should discard result: %+v", h.appliedList())
 		}
@@ -269,7 +267,7 @@ func TestPagedListControllerRules(t *testing.T) {
 		if errs := h.errorList(); len(errs) != 1 || errs[0] != (pagedError{"boom-1", PagedReplace}) || h.machine.Loading() {
 			t.Fatalf("errors=%+v loading=%v", errs, h.machine.Loading())
 		}
-		h.machine.Replace().Complete(testPage([]int{1}, intPtrValue(1), 2), nil)
+		h.machine.Replace().Complete(testPage([]int{1}, new(1), 2), nil)
 		h.empty = false
 		req = h.machine.LoadMore()
 		req.Complete(PagedResult[int]{}, errors.New("boom-2"))
@@ -293,7 +291,7 @@ func TestPagedListControllerRules(t *testing.T) {
 	t.Run("takeover begin commit and settle bookkeeping", func(t *testing.T) {
 		h := newPagedTestHarness()
 		h.machine.Prime()
-		h.machine.LoadMore().Complete(testPage([]int{1}, intPtrValue(1), 2), nil)
+		h.machine.LoadMore().Complete(testPage([]int{1}, new(1), 2), nil)
 		request := h.machine.Takeover()
 		if request.IsStale() {
 			t.Fatal("fresh takeover should not be stale")
@@ -327,7 +325,7 @@ func TestPagedListControllerRules(t *testing.T) {
 		if !h.machine.Loading() {
 			t.Fatal("begin sets loading even for stale takeover")
 		}
-		request.Commit(testPage([]int{7}, intPtrValue(5), 7))
+		request.Commit(testPage([]int{7}, new(5), 7))
 		for _, entry := range h.appliedList() {
 			if len(entry.ids) > 0 && entry.ids[0] == 7 {
 				t.Fatal("stale commit applied")

@@ -10,6 +10,7 @@ package testsupport
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -93,8 +94,8 @@ func (g *EnvGuard) SetPiSessionDir(path string) {
 // Restore 逆序还原守卫记录的全部环境量与 home 覆盖；幂等。
 func (g *EnvGuard) Restore() {
 	g.restoreOnce.Do(func() {
-		for i := len(g.saved) - 1; i >= 0; i-- {
-			saved := g.saved[i]
+		for _, saved := range slices.Backward(g.saved) {
+
 			if saved.set {
 				_ = os.Setenv(saved.name, saved.value)
 			} else {

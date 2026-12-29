@@ -23,7 +23,8 @@ type subagentPanelInfo struct {
 	Label     string
 }
 
-// State 在 app root scope 上持有会话工作区状态以跨模式切换保留；
+// State 在会话页挂载 scope 上持有会话工作区状态：离开顶层模式时随 scope 销毁，
+// 重新进入从新状态加载；列表↔详情切换不销毁 State。
 // 所有控制器写入都发生在 engine goroutine，worker 结果经 cx.Post 回写。
 type State struct {
 	cx  *core.Scope
@@ -248,7 +249,7 @@ func (st *State) init() {
 
 }
 
-// Enter 在会话页真正挂载时调用：首次进入才探测来源，旧状态保留时不重复加载。
+// Enter 在会话页挂载时调用：首次进入才探测来源，同一页面生命周期内不重复加载。
 func (st *State) Enter() {
 	if st.active {
 		return
@@ -265,7 +266,7 @@ func (st *State) Enter() {
 	}
 }
 
-// Leave 在会话页卸载时调用：作废在途列表请求，避免迟到结果写回根状态。
+// Leave 在会话页卸载时调用：作废在途列表请求，避免迟到结果写回页面状态。
 func (st *State) Leave() {
 	if !st.active {
 		return

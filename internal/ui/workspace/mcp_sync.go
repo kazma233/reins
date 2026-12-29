@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"sort"
 	"strings"
 
@@ -73,9 +74,7 @@ func cloneChecked(checked mcpCheckedCells) mcpCheckedCells {
 	next := mcpCheckedCells{}
 	for name, paths := range checked {
 		copied := map[string]bool{}
-		for path, value := range paths {
-			copied[path] = value
-		}
+		maps.Copy(copied, paths)
 		next[name] = copied
 	}
 	return next

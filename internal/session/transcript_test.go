@@ -200,7 +200,7 @@ func TestDecodeAllKeepsPartialBlocksOfTruncatedSingleFrame(t *testing.T) {
 	dir := t.TempDir()
 	// 足够大的输入让 zstd 产出多个块，截断才有已解出的内容可保留。
 	var builder strings.Builder
-	for i := 0; i < 8192; i++ {
+	for i := range 8192 {
 		builder.WriteString("{\"line\": \"payload padding to force multiple blocks\", \"i\": ")
 		builder.WriteString(strconv.Itoa(i))
 		builder.WriteString("}\n")

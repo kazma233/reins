@@ -3,6 +3,7 @@ package usage
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -211,7 +212,7 @@ func (p *usagePage) render() core.Node {
 				),
 				core.Show{
 					When: func() bool { return p.loading.Get() && p.stats.Get() == nil },
-					Then: func(cx *core.Scope) core.Node { return p.renderLoading(cx) },
+					Then: func(*core.Scope) core.Node { return p.renderLoading() },
 				},
 				core.Show{
 					When: func() bool { return p.stats.Get() != nil },
@@ -244,11 +245,12 @@ func (p *usagePage) renderToolbar() core.Node {
 		OptionsFunc: func() []ui.Option[string] {
 			return toUIOptions(p.modelOptions.Get())
 		},
-		Value:    func() string { return p.model.Get() },
-		OnChange: p.setModel,
-		Label:    "选择模型",
-		TestID:   "usage-model-select",
-		Style:    selectStyle,
+		Value:      func() string { return p.model.Get() },
+		OnChange:   p.setModel,
+		Label:      "选择模型",
+		TestID:     "usage-model-select",
+		Searchable: true, SearchPlaceholder: "搜索模型", Empty: "没有匹配的模型。",
+		Style: selectStyle,
 	}
 	windows := make([]ui.Option[int], 0, len(usageWindows))
 	for _, option := range usageWindows {
@@ -299,8 +301,7 @@ func filterField(label string, control core.Node) core.Node {
 	return shared.Row(shared.Muted(label), control)
 }
 
-func (p *usagePage) renderLoading(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (p *usagePage) renderLoading() core.Node {
 	return core.View{
 		TestID: "usage-loading",
 		Role:   core.RoleStatus,
@@ -312,9 +313,7 @@ func (p *usagePage) renderLoading(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			centerText(core.Text{
-				Content:   "正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…",
-				Style:     ui.TypeBody,
-				StyleFunc: ui.Colored(colors.Text),
+				Content: "正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText}),
 			}),
 			ui.Progress{
 				Indeterminate: func() bool { return p.loading.Get() },
@@ -334,36 +333,27 @@ func (p *usagePage) renderStats(cx *core.Scope) core.Node {
 }
 
 func (p *usagePage) renderMetrics(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	metricsValue := func() metrics { return p.metrics.Get() }
 	totalCard := p.metricCard("usage-metric-total", 2, 360,
 		mediumCaption(core.Text{
-			ContentFunc: func() string { return totalCardLabel(p.isToday.Get(), p.windowLabel.Get()) },
-			Style:       ui.TypeCaption,
-			StyleFunc:   ui.Colored(colors.Muted),
+			ContentFunc: func() string { return totalCardLabel(p.isToday.Get(), p.windowLabel.Get()) }, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		}),
 		[]core.Node{
 			monoText(core.Text{
 				TestID:      "usage-metric-total-value",
-				ContentFunc: func() string { return shared.FormatTokenCount(float64(metricsValue().TotalTokens)) },
-				Style:       ui.TypeHeading,
-				StyleFunc:   ui.Colored(colors.Text),
+				ContentFunc: func() string { return shared.FormatTokenCount(float64(metricsValue().TotalTokens)) }, Style: ui.TypeHeading.Merge(core.Style{Color: core.ColorText}),
 			}),
 			p.renderComposition(cx),
 		},
 	)
 	dailyCard := p.metricCard("usage-metric-daily", 1, 180,
 		mediumCaption(core.Text{
-			Content:   "日均消耗",
-			Style:     ui.TypeCaption,
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: "日均消耗", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		}),
 		[]core.Node{
 			monoText(core.Text{
 				TestID:      "usage-metric-daily-value",
-				ContentFunc: func() string { return shared.FormatTokenCount(metricsValue().DailyAverage) },
-				Style:       ui.TypeTitle,
-				StyleFunc:   ui.Colored(colors.Text),
+				ContentFunc: func() string { return shared.FormatTokenCount(metricsValue().DailyAverage) }, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}),
 			}),
 			core.Text{
 				TestID: "usage-metric-daily-meta",
@@ -372,29 +362,21 @@ func (p *usagePage) renderMetrics(cx *core.Scope) core.Node {
 						return fmt.Sprintf("按 %d 个自然日平均", count)
 					}
 					return "按窗口内自然日平均"
-				},
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		},
 	)
 	cacheCard := p.metricCard("usage-metric-cache-rate", 1, 180,
 		mediumCaption(core.Text{
-			Content:   "缓存命中率",
-			Style:     ui.TypeCaption,
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: "缓存命中率", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		}),
 		[]core.Node{
 			monoText(core.Text{
 				TestID:      "usage-metric-cache-rate-value",
-				ContentFunc: func() string { return formatMetricsCacheHitRate(metricsValue()) },
-				Style:       ui.TypeTitle,
-				StyleFunc:   ui.Colored(colors.Text),
+				ContentFunc: func() string { return formatMetricsCacheHitRate(metricsValue()) }, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}),
 			}),
 			core.Text{
-				Content:   "缓存读 / (输入 + 缓存读)",
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: "缓存读 / (输入 + 缓存读)", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		},
 	)
@@ -464,7 +446,6 @@ func compositionLookup(parts []compositionPart, key string) compositionPart {
 }
 
 func (p *usagePage) renderComposition(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	segments := make([]core.Node, 0, len(compositionDefinitions))
 	for _, def := range compositionDefinitions {
 		d := def
@@ -484,24 +465,21 @@ func (p *usagePage) renderComposition(cx *core.Scope) core.Node {
 		Role:   core.RoleImage,
 		LabelFunc: func() string {
 			parts := usageComposition(p.metrics.Get())
-			label := ""
+			var label strings.Builder
 			for i, part := range parts {
 				if i > 0 {
-					label += "，"
+					label.WriteString("，")
 				}
-				label += part.Label + " " + shared.FormatTokenCount(float64(part.Value))
+				label.WriteString(part.Label + " " + shared.FormatTokenCount(float64(part.Value)))
 			}
-			return label
-		},
-		Style: core.Style{
+			return label.String()
+		}, Style: core.Style{
 			Direction:    core.Row,
 			Height:       core.Pt(8),
 			CornerRadius: ui.RadiusFull,
 			Overflow:     core.Hidden,
 			Width:        core.Pct(100),
-		},
-		StyleFunc: ui.Filled(colors.Track),
-		Children:  segments,
+		}.Merge(core.Style{Background: ui.ColorTrack}), Children: segments,
 	}
 
 	legendItems := make([]core.Node, 0, len(compositionDefinitions))
@@ -510,17 +488,13 @@ func (p *usagePage) renderComposition(cx *core.Scope) core.Node {
 		legendItems = append(legendItems, shared.RowGap(6,
 			legendDot(func() core.Color { return compositionColor(cx, d.Key) }),
 			fillCaption(core.Text{
-				Content:   d.Label,
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: d.Label, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			}),
 			mediumCaption(core.Text{
 				ContentFunc: func() string {
 					part := compositionLookup(usageComposition(p.metrics.Get()), d.Key)
 					return shared.FormatTokenCount(float64(part.Value))
-				},
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Text),
+				}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 			}),
 		))
 	}
@@ -533,7 +507,6 @@ func (p *usagePage) renderComposition(cx *core.Scope) core.Node {
 
 func (p *usagePage) renderChartCard(cx *core.Scope) core.Node {
 	header := core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		children := []core.Node{
 			core.Text{
 				Role: core.RoleHeader,
@@ -542,20 +515,15 @@ func (p *usagePage) renderChartCard(cx *core.Scope) core.Node {
 						return "各 Agent 每小时消耗"
 					}
 					return "各 Agent 每日消耗"
-				},
-				Style:     ui.TypeTitle,
-				StyleFunc: ui.Colored(colors.Text),
+				}, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}),
 			},
 		}
 		children = append(children, core.Show{
 			When: func() bool { return p.model.Get() != AllModels },
 			Then: func(cx *core.Scope) core.Node {
-				colors := ui.ColorsOf(cx)
 				return core.Text{
 					TestID:      "usage-chart-meta",
-					ContentFunc: func() string { return "仅统计模型 " + p.model.Get() },
-					Style:       ui.TypeCaption,
-					StyleFunc:   ui.Colored(colors.Muted),
+					ContentFunc: func() string { return "仅统计模型 " + p.model.Get() }, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 				}
 			},
 		})
@@ -564,7 +532,6 @@ func (p *usagePage) renderChartCard(cx *core.Scope) core.Node {
 
 	emptyWindow := shared.EmptyState("暂无用量数据", "usage-chart-empty")
 	filteredEmpty := core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		return core.View{
 			TestID: "usage-filtered-empty",
 			Style: core.Style{
@@ -575,9 +542,7 @@ func (p *usagePage) renderChartCard(cx *core.Scope) core.Node {
 			},
 			Children: []core.Node{
 				centerText(core.Text{
-					Content:   "当前筛选条件下没有消耗数据",
-					Style:     ui.TypeBody,
-					StyleFunc: ui.Colored(colors.Muted),
+					Content: "当前筛选条件下没有消耗数据", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 				}),
 				core.Show{
 					When: func() bool { return p.hasActiveFilters() },

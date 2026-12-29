@@ -20,6 +20,7 @@ package providers
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"reins/internal/agents"
@@ -82,9 +83,9 @@ func fileDisplayName(path string) string {
 // effectiveFile：顶层键的生效归属：最后定义该键的文件整键生效（findLast
 // 语义）。
 func effectiveFile(roots []map[string]any, key string) map[string]any {
-	for i := len(roots) - 1; i >= 0; i-- {
-		if _, has := roots[i][key]; has {
-			return roots[i]
+	for _, root := range slices.Backward(roots) {
+		if _, has := root[key]; has {
+			return root
 		}
 	}
 	return nil
@@ -305,7 +306,7 @@ func entryFromProviderValue(
 		if defaultModel != "" {
 			prefix := key + "/"
 			if modelID, found := strings.CutPrefix(defaultModel, prefix); found {
-				entry.DefaultModelID = stringPtr(modelID)
+				entry.DefaultModelID = new(modelID)
 			}
 		}
 		return entry
@@ -359,7 +360,7 @@ func (a *OpencodeAdapter) ID() ProviderApp {
 	return agents.ProviderOpencode
 }
 
-func (a *OpencodeAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
+func (a *OpencodeAdapter) ConfigPaths(env *support.Environment, _ string) ([]string, error) {
 	return opencodeCandidatePaths(env)
 }
 
@@ -401,7 +402,7 @@ func (a *OpencodeAdapter) ProtocolDialect() *ProtocolDialect {
 	return opencodeProtocol
 }
 
-func (a *OpencodeAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
+func (a *OpencodeAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, _ string) (*ProviderAppState, error) {
 	paths, roots, err := loadConfigFiles(env)
 	if err != nil {
 		return nil, err
@@ -421,7 +422,7 @@ func (a *OpencodeAdapter) Inspect(env *support.Environment, providers map[string
 		// 两个候选都不存在时展示默认写入目标。
 		statePaths = []string{candidates[0]}
 	}
-	state := EmptyState(agents.ProviderOpencode, statePaths)
+	state := EmptyState(agents.ProviderOpencode, "", statePaths)
 	anyExists := false
 	for _, path := range paths {
 		if _, err := os.Stat(path); err == nil {
@@ -519,8 +520,8 @@ func (a *OpencodeAdapter) Apply(env *support.Environment, provider *ResolvedProv
 	// 写入目标：已存在的最高优先级文件（与 OpenCode 自身更新器的选择
 	// 一致）；都不存在时创建 opencode.json。
 	targetIndex := 0
-	for index := len(paths) - 1; index >= 0; index-- {
-		if _, err := os.Stat(paths[index]); err == nil {
+	for index, path := range slices.Backward(paths) {
+		if _, err := os.Stat(path); err == nil {
 			targetIndex = index
 			break
 		}
@@ -649,7 +650,7 @@ func (a *OpencodeAdapter) Apply(env *support.Environment, provider *ResolvedProv
 	return outputs, nil
 }
 
-func (a *OpencodeAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *OpencodeAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, _ string) ([]FileOutput, error) {
 	_ = provider
 	registration := RegistrationKey(providerID)
 	paths, roots, err := loadConfigFiles(env)
@@ -704,7 +705,7 @@ func (a *OpencodeAdapter) Remove(env *support.Environment, providerID string, pr
 	return outputs, nil
 }
 
-func (a *OpencodeAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
+func (a *OpencodeAdapter) RemoveExternal(env *support.Environment, entryKey string, _ string) ([]FileOutput, error) {
 	paths, roots, err := loadConfigFiles(env)
 	if err != nil {
 		return nil, err

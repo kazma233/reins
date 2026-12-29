@@ -112,9 +112,12 @@ func TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles(t *testing.T) {
 	opencodeConfig := filepath.Join(home, ".config", "opencode", "opencode.json")
 	grokConfig := filepath.Join(grokRoot, "config.toml")
 	piConfig := filepath.Join(home, ".pi", "agent", "mcp.json")
-	dshConfig := filepath.Join(home, ".dsh", "cordis.patch.yml")
+	// 旧全局 DSH patch 存在也不再自动登记；DSH 只检测各 profile patch 文件。
+	dshGlobalConfig := filepath.Join(home, ".dsh", "cordis.patch.yml")
+	dshDesktopConfig := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
+	dshWebConfig := filepath.Join(home, ".dsh", "profiles", "web", "cordis.patch.yml")
 	hermesConfig := filepath.Join(home, ".hermes", "config.yaml")
-	for _, target := range []string{codexConfig, claudeConfig, opencodeConfig, grokConfig, piConfig, dshConfig, hermesConfig} {
+	for _, target := range []string{codexConfig, claudeConfig, opencodeConfig, grokConfig, piConfig, dshGlobalConfig, dshDesktopConfig, dshWebConfig, hermesConfig} {
 		writeFileT(t, target, "{}\n")
 	}
 	// ZCode 的全局 MCP 落点是目录而不是文件：不应识别。
@@ -146,7 +149,7 @@ mcps: []
 	if err != nil {
 		t.Fatalf("sync detected mcp paths: %v", err)
 	}
-	wantAdded := []string{"OpenCode", "Grok Build", "Pi", "DeepSeek Harness", "HermesAgent"}
+	wantAdded := []string{"OpenCode", "Grok Build", "Pi", "DeepSeek Harness · desktop", "DeepSeek Harness · web", "HermesAgent"}
 	if !reflect.DeepEqual(result.Added, wantAdded) {
 		t.Fatalf("added = %v, want %v", result.Added, wantAdded)
 	}
@@ -175,8 +178,14 @@ mcps: []
 	if p := pathByName("Pi"); p.ConfigPath != support.DisplayPath(piConfig) || p.MCPConfigPrefix != "mcpServers" || p.MCPConfigType != agents.McpConfigCommon {
 		t.Fatalf("pi path = %+v", p)
 	}
-	if p := pathByName("DeepSeek Harness"); p.ConfigPath != support.DisplayPath(dshConfig) || p.MCPConfigPrefix != "" || p.MCPConfigType != agents.McpConfigDsh {
-		t.Fatalf("dsh path = %+v", p)
+	if config.McpPaths["DeepSeek Harness"] != nil {
+		t.Fatal("legacy global dsh patch must not be detected")
+	}
+	if p := pathByName("DeepSeek Harness · desktop"); p.ConfigPath != support.DisplayPath(dshDesktopConfig) || p.MCPConfigPrefix != "" || p.MCPConfigType != agents.McpConfigDsh {
+		t.Fatalf("dsh desktop path = %+v", p)
+	}
+	if p := pathByName("DeepSeek Harness · web"); p.ConfigPath != support.DisplayPath(dshWebConfig) || p.MCPConfigPrefix != "" || p.MCPConfigType != agents.McpConfigDsh {
+		t.Fatalf("dsh web path = %+v", p)
 	}
 	if p := pathByName("HermesAgent"); p.ConfigPath != support.DisplayPath(hermesConfig) || p.MCPConfigPrefix != "mcp_servers" || p.MCPConfigType != agents.McpConfigCommon {
 		t.Fatalf("hermes path = %+v", p)
@@ -195,7 +204,7 @@ mcps: []
 			t.Fatalf("unexpected auto-added MCP path: %s (%+v)", unexpected, config.McpPaths[unexpected])
 		}
 	}
-	if len(config.McpPaths) != 8 {
+	if len(config.McpPaths) != 9 {
 		t.Fatalf("mcp path count = %d: %+v", len(config.McpPaths), config.McpPaths)
 	}
 
@@ -209,6 +218,62 @@ mcps: []
 	}
 	if rawAfter := readFileT(t, store.ConfigPath()); rawAfter != rawBefore {
 		t.Fatalf("no-op sync must not rewrite config:\n%s", rawAfter)
+	}
+}
+
+func TestSyncDetectedMcpPathsIgnoresDshGlobalWithoutProfiles(t *testing.T) {
+	store, dir := newTestStore(t, "sync-detected-dsh-global-only")
+	home := filepath.Join(dir, "home")
+	writeFileT(t, filepath.Join(home, ".dsh", "cordis.patch.yml"), "[]\n")
+	writeFileT(t, store.ConfigPath(), "skill_paths: {}\nmcp_paths: {}\nskill_sources: []\nmcps: []\n")
+	rawBefore := readFileT(t, store.ConfigPath())
+
+	result, err := SyncDetectedMcpPathsInner(store)
+	if err != nil {
+		t.Fatalf("sync detected mcp paths: %v", err)
+	}
+	if len(result.Added) != 0 || len(result.UpdatedPaths) != 0 {
+		t.Fatalf("global dsh patch must not be detected without profile files: %+v", result)
+	}
+	if rawAfter := readFileT(t, store.ConfigPath()); rawAfter != rawBefore {
+		t.Fatalf("no-op sync must not rewrite config: %s", rawAfter)
+	}
+}
+
+func TestSyncDetectedMcpPathsKeepsLegacyDshGlobalAndAddsProfiles(t *testing.T) {
+	store, dir := newTestStore(t, "sync-detected-dsh-legacy")
+	home := filepath.Join(dir, "home")
+	dshGlobal := filepath.Join(home, ".dsh", "cordis.patch.yml")
+	dshWeb := filepath.Join(home, ".dsh", "profiles", "web", "cordis.patch.yml")
+	writeFileT(t, dshGlobal, "[]\n")
+	writeFileT(t, dshWeb, "[]\n")
+	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`skill_paths: {}
+mcp_paths:
+  DeepSeek Harness:
+    config_path: %s
+    config_type: dsh
+skill_sources: []
+mcps: []
+`, dshGlobal))
+
+	result, err := SyncDetectedMcpPathsInner(store)
+	if err != nil {
+		t.Fatalf("sync detected mcp paths: %v", err)
+	}
+	if !reflect.DeepEqual(result.Added, []string{"DeepSeek Harness · web"}) {
+		t.Fatalf("added = %v", result.Added)
+	}
+	config, err := store.Parse()
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	legacy := config.mcpPathByName("DeepSeek Harness")
+	if legacy == nil || legacy.ConfigPath != support.DisplayPath(dshGlobal) || legacy.MCPConfigType != agents.McpConfigDsh {
+		t.Fatalf("legacy global entry must stay untouched: %+v", legacy)
+	}
+	profile := config.mcpPathByName("DeepSeek Harness · web")
+	if profile == nil || profile.ConfigPath != support.DisplayPath(dshWeb) || profile.MCPConfigType != agents.McpConfigDsh {
+		t.Fatalf("profile path = %+v", profile)
 	}
 }
 

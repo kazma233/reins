@@ -7,6 +7,7 @@ package providers
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -221,9 +222,7 @@ func (s *ProviderConfigStore) AppSettings() (map[ProviderApp]ProviderAppSetting,
 		return nil, err
 	}
 	settings := make(map[ProviderApp]ProviderAppSetting, len(document.AppSettings))
-	for app, setting := range document.AppSettings {
-		settings[app] = setting
-	}
+	maps.Copy(settings, document.AppSettings)
 	return settings, nil
 }
 

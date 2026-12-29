@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -212,21 +214,17 @@ func (d *sourceAssociatedDialog) startRead(seq uint64, sourceID string, backgrou
 		}
 		var wg sync.WaitGroup
 		if !skipUpdate {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				preview, err := api.PreviewSourceAssociatedUpdate(sourceID)
 				result.upd = assocUpdateResponse{Preview: preview, Err: err}
-			}()
+			})
 		} else {
 			result.upd = assocUpdateResponse{Skipped: true}
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			preview, err := api.PreviewSourceAssociatedRemoval(sourceID)
 			result.rem = assocRemovalResponse{Preview: preview, Err: err}
-		}()
+		})
 		wg.Wait()
 		return result, nil
 	}, func(result struct {
@@ -500,9 +498,7 @@ func (d *sourceAssociatedDialog) updateRefreshWarning(failures []string) {
 func (d *sourceAssociatedDialog) toggleRow(pathID string) {
 	expanded := d.expanded.GetUntracked()
 	next := map[string]bool{}
-	for key, value := range expanded {
-		next[key] = value
-	}
+	maps.Copy(next, expanded)
 	next[pathID] = !next[pathID]
 	d.expanded.Set(next)
 	if next[pathID] {
@@ -522,9 +518,7 @@ func (d *sourceAssociatedDialog) ensureRowContent(pathID string) {
 	seq := d.rowContentGuard.Next()
 	d.rowTokens[pathID] = seq
 	next := map[string]assocRowContent{}
-	for key, value := range contents {
-		next[key] = value
-	}
+	maps.Copy(next, contents)
 	next[pathID] = assocRowContent{Loading: true}
 	d.rowContent.Set(next)
 	sourceID := d.sourceID.GetUntracked()
@@ -537,9 +531,7 @@ func (d *sourceAssociatedDialog) ensureRowContent(pathID string) {
 		}
 		current := d.rowContent.GetUntracked()
 		updated := map[string]assocRowContent{}
-		for key, value := range current {
-			updated[key] = value
-		}
+		maps.Copy(updated, current)
 		if err != nil {
 			updated[pathID] = assocRowContent{Error: shared.ExtractErrorMessage(err, "读取路径内容失败。")}
 			d.rowContent.Set(updated)
@@ -548,11 +540,8 @@ func (d *sourceAssociatedDialog) ensureRowContent(pathID string) {
 		links := make([]domain.SkillLinkAssociation, 0)
 		if content != nil {
 			for _, link := range content.Links {
-				for _, matched := range link.MatchedSourceIDs {
-					if matched == sourceID {
-						links = append(links, link)
-						break
-					}
+				if slices.Contains(link.MatchedSourceIDs, sourceID) {
+					links = append(links, link)
 				}
 			}
 		}
@@ -862,7 +851,6 @@ func (d *sourceAssociatedDialog) node() core.Node {
 
 func (d *sourceAssociatedDialog) bodyView() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		c := ui.ColorsOf(cx)
 		loading := d.loading.Get()
 		pulling := d.pulling.Get()
 		updatePreview := d.updatePreview.Get()
@@ -890,7 +878,7 @@ func (d *sourceAssociatedDialog) bodyView() core.Node {
 		}
 		if errMessage := d.err.Get(); errMessage != "" {
 			return centeredArea("source-associated-error",
-				core.Text{Content: errMessage, Style: ui.TypeBody, StyleFunc: ui.Colored(c.Danger)},
+				core.Text{Content: errMessage, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorDanger})},
 				ui.Button{Text: "重试", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "source-associated-retry", OnPress: func() { d.loadPreviews("auto", false) }},
 			)
 		}
@@ -907,7 +895,7 @@ func (d *sourceAssociatedDialog) bodyView() core.Node {
 		}
 		if d.degraded() {
 			children = append(children, core.View{TestID: "source-associated-degraded", Children: []core.Node{
-				core.Text{Content: "无法发现来源内容：" + d.degradedReason.Get() + " 已降级为仅可移除，更新动作不可用。", Style: ui.TypeBody, StyleFunc: ui.Colored(c.Danger)},
+				core.Text{Content: "无法发现来源内容：" + d.degradedReason.Get() + " 已降级为仅可移除，更新动作不可用。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorDanger})},
 			}})
 		} else {
 			summary := d.summary()
@@ -931,7 +919,7 @@ func (d *sourceAssociatedDialog) bodyView() core.Node {
 				headerSummary = "将移除 " + itoa(links) + " 个链接，涉及 " + itoa(pathCount) + " 条路径"
 			}
 			children = append(children, withTestID("source-associated-rows-header", shared.Wrap(
-				core.Text{Content: "关联路径 " + itoa(len(rows)) + " 条", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
+				core.Text{Content: "关联路径 " + itoa(len(rows)) + " 条", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 				shared.Muted(headerSummary),
 			)))
 			rowNodes := make([]core.Node, 0, len(rows))
@@ -958,8 +946,7 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 		titleRowChildren := []core.Node{
 			shared.Tooltip{Text: row.PathID, Trigger: core.Text{
 				TestID:  "source-associated-row-title-" + row.PathID,
-				Content: row.PathID, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text),
+				Content: row.PathID, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText}),
 			}},
 			core.Show{When: func() bool { return row.Skipped }, Then: func(*core.Scope) core.Node {
 				return shared.Badge(row.StatusLabel, shared.ToneDanger)
@@ -967,12 +954,12 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 		}
 		headerButtonChildren := []core.Node{
 			fillStack(0, shared.Row(
-				ui.IconOf(func() *core.SVG {
+				core.Icon{SVGFunc: func() *core.SVG {
 					if d.isExpanded(row.PathID) {
 						return lucide.ChevronDown()
 					}
 					return lucide.ChevronRight()
-				}, 14, c.Muted),
+				}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
 				fillStack(2,
 					shared.Wrap(titleRowChildren...),
 					truncatedCodeLine(row.Dir, c.Muted),
@@ -1011,7 +998,7 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 				bodyChildren = append(bodyChildren, shared.Muted("正在读取路径内容..."))
 			case ok && content.Error != "":
 				bodyChildren = append(bodyChildren, withTestID("source-associated-row-content-error", shared.Row(
-					core.Text{Content: content.Error, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)},
+					core.Text{Content: content.Error, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})},
 					ui.Button{Text: "重试", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "source-associated-row-content-retry", OnPress: func() { d.ensureRowContent(row.PathID) }},
 				)))
 			case ok && content.Loaded:
@@ -1024,9 +1011,7 @@ func (d *sourceAssociatedDialog) rowView(row assocRow) core.Node {
 						info := skillLinkStateLabel(link.State)
 						linkNodes = append(linkNodes, withTestID("source-associated-row-link", shared.Row(
 							shared.Tooltip{Text: link.SkillName, Trigger: core.Text{
-								Content: link.SkillName, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-								Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-								StyleFunc: ui.Colored(c.Text),
+								Content: link.SkillName, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 							}},
 							shared.Badge(info.Label, shared.ToneNeutral),
 							fillStack(0, truncatedCodeLine(link.SourcePath, c.Muted)),

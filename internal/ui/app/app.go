@@ -4,9 +4,13 @@
 package app
 
 import (
+	"net/http"
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/systemproxy"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"reins/internal/agents"
@@ -32,6 +36,9 @@ type Deps struct {
 // DefaultDeps builds production services rooted at the app's scope. The
 // workspace picker needs the NSGo scope for native dialogs.
 func DefaultDeps(cx *core.Scope) *Deps {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// 系统代理跟随 macOS/Windows/Linux 系统设置；环境变量在桌面端优先（见 NSGo systemproxy）。
+	transport.Proxy = systemproxy.ForRequest
 	return &Deps{
 		Sessions: session.NewSessionService(session.NewSessionIndexState()),
 		Workspace: domainws.NewWorkspaceService(
@@ -40,7 +47,8 @@ func DefaultDeps(cx *core.Scope) *Deps {
 			&domainws.SkillSourceFetchCancelState{},
 			NewDialogPort(cx),
 		),
-		Providers: providers.NewProvidersService(providers.NewProviderConfigStore()),
+		Providers: providers.NewProvidersService(providers.NewProviderConfigStore()).
+			WithHTTPClient(&http.Client{Transport: transport}),
 	}
 }
 
@@ -60,7 +68,6 @@ const railWidth core.Points = 184
 type appState struct {
 	deps       *Deps
 	mode       *core.Signal[Mode]
-	sessions   *sessions.State
 	usagePrefs *usage.Prefs
 }
 
@@ -73,7 +80,6 @@ func Root(cx *core.Scope, deps *Deps) core.Node {
 	st := &appState{
 		deps:       deps,
 		mode:       core.NewSignal(cx, ModeSkills),
-		sessions:   sessions.NewState(cx, deps.Sessions),
 		usagePrefs: usage.NewPrefs(),
 	}
 	notifications := shared.NewNotifier(cx)
@@ -126,7 +132,7 @@ func titleBar(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			core.Text{Content: WindowTitle, Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: WindowTitle, Role: core.RoleHeader, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
 		},
 	}
 }
@@ -154,7 +160,7 @@ func railButton(st *appState, mode Mode, text, testID string, icon func() *core.
 						Background: tint, BorderColor: c.Accent(),
 						Hover:        &core.Style{Background: tint, BorderColor: c.Accent()},
 						Active:       &core.Style{Background: tint, BorderColor: c.Accent()},
-						FocusVisible: ui.FocusRing(cx, -2),
+						FocusVisible: ui.FocusRing(-2),
 					}
 				}
 				return core.Style{
@@ -162,16 +168,16 @@ func railButton(st *appState, mode Mode, text, testID string, icon func() *core.
 					BorderColor:  core.Transparent,
 					Hover:        &core.Style{Background: c.Hover()},
 					Active:       &core.Style{Background: c.Pressed()},
-					FocusVisible: ui.FocusRing(cx, -2),
+					FocusVisible: ui.FocusRing(-2),
 				}
 			},
 			Children: []core.Node{
-				ui.IconOf(icon, 16, func() core.Color {
+				core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}, StyleFunc: func() core.Style {
 					if selected() {
-						return ui.ColorsOf(cx).Accent()
+						return core.Style{Color: ui.ColorsOf(cx).Accent()}
 					}
-					return ui.ColorsOf(cx).Muted()
-				}),
+					return core.Style{Color: ui.ColorsOf(cx).Muted()}
+				}},
 				core.Text{
 					Content: text, MaxLines: 1,
 					Style: ui.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
@@ -234,12 +240,8 @@ func (st *appState) setMode(next Mode) {
 }
 
 func mainPane(cx *core.Scope, st *appState, notifications *shared.Notifier) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.View{
-		TestID:    "main-pane",
-		Style:     ui.FillRest.Merge(core.Style{Direction: core.Column}),
-		StyleFunc: ui.Filled(colors.Background),
-		Children: []core.Node{
+		TestID: "main-pane", Style: (ui.FillRest.Merge(core.Style{Direction: core.Column})).Merge(core.Style{Background: core.ColorBackground}), Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				switch st.mode.Get() {
 				case ModeMCP:
@@ -247,7 +249,8 @@ func mainPane(cx *core.Scope, st *appState, notifications *shared.Notifier) core
 				case ModeProviders:
 					return providersui.View(cx, st.deps.Providers, notifications)
 				case ModeSessions:
-					return sessions.View(cx, st.sessions)
+					// 会话页状态随当前模式分支 scope 生命周期：离开模式即销毁，重进重建并重新加载。
+					return sessions.View(cx, sessions.NewState(cx, st.deps.Sessions))
 				case ModeUsage:
 					return usage.View(cx, st.deps.Sessions, st.usagePrefs)
 				case ModeAbout:
@@ -271,12 +274,12 @@ func aboutView(cx *core.Scope, clearCaches func() error, notifier *shared.Notifi
 	}
 	open := core.NewSignal(cx, false)
 	clearing := core.NewSignal(cx, false)
-	names := ""
+	var names strings.Builder
 	for i, spec := range agents.AgentSpecs {
 		if i > 0 {
-			names += " / "
+			names.WriteString(" / ")
 		}
-		names += spec.Label
+		names.WriteString(spec.Label)
 	}
 	colors := ui.ColorsOf(cx)
 	const clearSuccessMessage = "缓存已清空，下次加载会话时将全量重建。"
@@ -287,25 +290,21 @@ func aboutView(cx *core.Scope, clearCaches func() error, notifier *shared.Notifi
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.Text{Content: "应用信息", Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
-					core.Text{TestID: "about-version", Content: "版本 " + version, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{Content: "应用信息", Role: core.RoleHeader, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
+					core.Text{TestID: "about-version", Content: "版本 " + version, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 				},
 			},
 			core.Text{
-				Content:   "本地桌面工具：浏览各 AI 编码工具的历史会话、把 Skills 与 MCP 配置分发到各个工具、集中管理聚合提供商的模型配置并一键应用。",
-				Style:     ui.TypeBody,
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: "本地桌面工具：浏览各 AI 编码工具的历史会话、把 Skills 与 MCP 配置分发到各个工具、集中管理聚合提供商的模型配置并一键应用。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 			core.View{
 				TestID: "about-tools",
 				Style:  core.Style{Gap: 4, MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.Text{
-						Content:   "支持的工具",
-						Style:     ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-						StyleFunc: ui.Colored(colors.Muted),
+						Content: "支持的工具", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: core.ColorTextMuted}),
 					},
-					core.Text{Content: names, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Text)},
+					core.Text{Content: names.String(), Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText})},
 				},
 			},
 		},
@@ -314,11 +313,9 @@ func aboutView(cx *core.Scope, clearCaches func() error, notifier *shared.Notifi
 		TestID: "about-cache-card",
 		Style:  core.Style{Gap: 12, MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.Text{Content: "本地缓存", Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: "本地缓存", Role: core.RoleHeader, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
 			core.Text{
-				Content:   "会话列表与会话统计依赖本地缓存加速。怀疑缓存结果不对时可以强制清空：下次加载会全量重建，转录多的话需要等待一段时间。",
-				Style:     ui.TypeBody,
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: "会话列表与会话统计依赖本地缓存加速。怀疑缓存结果不对时可以强制清空：下次加载会全量重建，转录多的话需要等待一段时间。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},

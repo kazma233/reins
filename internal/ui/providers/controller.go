@@ -2,6 +2,7 @@ package providers
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -26,18 +27,18 @@ type workspace struct {
 	notifier      *shared.Notifier
 	state         *core.Signal[*domain.ProvidersState]
 	errorMsg      *core.Signal[string]
-	appErrors     *core.Signal[map[domain.ProviderApp]string]
+	appErrors     *core.Signal[map[providerTarget]string]
 	loadingState  *core.Signal[bool]
 	runningAction *core.Signal[bool]
 	searchQuery   *core.Signal[string]
 
 	toolsOpen        *core.Signal[bool]
-	toolsFocusApp    *core.Signal[string]
+	toolsFocus       *core.Signal[providerTarget]
 	toolsQuery       *core.Signal[string]
 	toolsStatus      *core.Signal[string]
 	removeOpen       *core.Signal[bool]
 	removeExternal   *core.Signal[bool]
-	removeApp        *core.Signal[string]
+	removeTarget     *core.Signal[providerTarget]
 	removeProviderID *core.Signal[string]
 	removeEntryKey   *core.Signal[string]
 
@@ -78,10 +79,10 @@ type workspace struct {
 	modelsDevSeq        shared.Guard
 	targetOpen          *core.Signal[bool]
 	targetProviderID    *core.Signal[string]
-	targetSelected      *core.Signal[[]domain.ProviderApp]
+	targetSelected      *core.Signal[[]providerTarget]
 	applyOpen           *core.Signal[bool]
 	applyProviderID     *core.Signal[string]
-	applyApp            *core.Signal[string]
+	applyTarget         *core.Signal[providerTarget]
 	applySelected       *core.Signal[[]string]
 	applyDefaultModel   *core.Signal[string]
 	applyDefaultLevel   *core.Signal[string]
@@ -93,7 +94,7 @@ type workspace struct {
 	syncOpen            *core.Signal[bool]
 	syncProviderID      *core.Signal[string]
 	syncMode            *core.Signal[string]
-	syncTargetApps      *core.Signal[[]domain.ProviderApp]
+	syncTargets         *core.Signal[[]providerTarget]
 	syncSkipLines       *core.Signal[[]string]
 	syncSelected        *core.Signal[[]string]
 	syncModelLevels     *core.Signal[map[string]domain.ReasoningLevel]
@@ -116,18 +117,18 @@ func newWorkspace(cx *core.Scope, api API, notifier *shared.Notifier) *workspace
 	w := &workspace{cx: cx, api: api, notifier: notifier}
 	w.state = core.NewSignal(cx, (*domain.ProvidersState)(nil))
 	w.errorMsg = core.NewSignal(cx, "")
-	w.appErrors = newMapSignal(cx, map[domain.ProviderApp]string{})
+	w.appErrors = newMapSignal(cx, map[providerTarget]string{})
 	w.loadingState = core.NewSignal(cx, true)
 	w.runningAction = core.NewSignal(cx, false)
 	w.searchQuery = core.NewSignal(cx, "")
 
 	w.toolsOpen = core.NewSignal(cx, false)
-	w.toolsFocusApp = core.NewSignal(cx, "")
+	w.toolsFocus = core.NewSignal(cx, providerTarget{})
 	w.toolsQuery = core.NewSignal(cx, "")
 	w.toolsStatus = core.NewSignal(cx, "all")
 	w.removeOpen = core.NewSignal(cx, false)
 	w.removeExternal = core.NewSignal(cx, false)
-	w.removeApp = core.NewSignal(cx, "")
+	w.removeTarget = core.NewSignal(cx, providerTarget{})
 	w.removeProviderID = core.NewSignal(cx, "")
 	w.removeEntryKey = core.NewSignal(cx, "")
 
@@ -168,10 +169,10 @@ func newWorkspace(cx *core.Scope, api API, notifier *shared.Notifier) *workspace
 	w.modelsDevSelected = core.NewSignal(cx, 0)
 	w.targetOpen = core.NewSignal(cx, false)
 	w.targetProviderID = core.NewSignal(cx, "")
-	w.targetSelected = newSliceSignal(cx, []domain.ProviderApp{})
+	w.targetSelected = newSliceSignal(cx, []providerTarget{})
 	w.applyOpen = core.NewSignal(cx, false)
 	w.applyProviderID = core.NewSignal(cx, "")
-	w.applyApp = core.NewSignal(cx, "")
+	w.applyTarget = core.NewSignal(cx, providerTarget{})
 	w.applySelected = newSliceSignal(cx, []string{})
 	w.applyDefaultModel = core.NewSignal(cx, "")
 	w.applyDefaultLevel = core.NewSignal(cx, "")
@@ -182,7 +183,7 @@ func newWorkspace(cx *core.Scope, api API, notifier *shared.Notifier) *workspace
 	w.syncOpen = core.NewSignal(cx, false)
 	w.syncProviderID = core.NewSignal(cx, "")
 	w.syncMode = core.NewSignal(cx, "sync")
-	w.syncTargetApps = newSliceSignal(cx, []domain.ProviderApp{})
+	w.syncTargets = newSliceSignal(cx, []providerTarget{})
 	w.syncSkipLines = newSliceSignal(cx, []string{})
 	w.syncSelected = newSliceSignal(cx, []string{})
 	w.syncModelLevels = newMapSignal(cx, map[string]domain.ReasoningLevel{})
@@ -201,16 +202,14 @@ func (w *workspace) setState(next *domain.ProvidersState) {
 	w.errorMsg.Set("")
 }
 
-func (w *workspace) setAppError(app domain.ProviderApp, message string) {
+func (w *workspace) setAppError(target providerTarget, message string) {
 	current := w.appErrors.GetUntracked()
-	next := make(map[domain.ProviderApp]string, len(current)+1)
-	for k, v := range current {
-		next[k] = v
-	}
+	next := make(map[providerTarget]string, len(current)+1)
+	maps.Copy(next, current)
 	if message == "" {
-		delete(next, app)
+		delete(next, target)
 	} else {
-		next[app] = message
+		next[target] = message
 	}
 	w.appErrors.Set(next)
 }
@@ -226,9 +225,10 @@ func (w *workspace) patchAppState(appState *domain.ProviderAppState) {
 	next := *current
 	next.Apps = make([]domain.ProviderAppState, len(current.Apps))
 	copy(next.Apps, current.Apps)
+	target := targetOfState(*appState)
 	replaced := false
 	for i := range next.Apps {
-		if next.Apps[i].App == appState.App {
+		if targetOfState(next.Apps[i]) == target {
 			next.Apps[i] = *appState
 			replaced = true
 			break
@@ -238,7 +238,7 @@ func (w *workspace) patchAppState(appState *domain.ProviderAppState) {
 		return
 	}
 	w.state.Set(&next)
-	w.setAppError(appState.App, "")
+	w.setAppError(target, "")
 }
 
 func (w *workspace) reloadProvidersState() {
@@ -277,12 +277,12 @@ func (w *workspace) refreshProvidersStateSilentAsync(done func()) {
 	}()
 }
 
-func (w *workspace) reloadProviderAppStateAsync(app domain.ProviderApp, done func()) {
+func (w *workspace) reloadProviderTargetStateAsync(target providerTarget, done func()) {
 	go func() {
-		next, err := w.api.GetProviderAppState(string(app))
+		next, err := w.api.GetProviderAppState(string(target.App), target.Profile)
 		w.cx.Post(func() {
 			if err != nil {
-				w.setAppError(app, shared.ExtractErrorMessage(err, "读取模型配置失败。"))
+				w.setAppError(target, shared.ExtractErrorMessage(err, "读取模型配置失败。"))
 			} else {
 				w.patchAppState(next)
 			}
@@ -293,17 +293,17 @@ func (w *workspace) reloadProviderAppStateAsync(app domain.ProviderApp, done fun
 	}()
 }
 
-func (w *workspace) reloadProviderAppState(app domain.ProviderApp) {
-	w.reloadProviderAppStateAsync(app, nil)
+func (w *workspace) reloadProviderTargetState(target providerTarget) {
+	w.reloadProviderTargetStateAsync(target, nil)
 }
 
 type actionOptions[T any] struct {
-	Action    func() (T, error)
-	Error     string
-	OnError   func(string)
-	OnSuccess func(T)
-	Reload    bool
-	ReloadApp domain.ProviderApp
+	Action       func() (T, error)
+	Error        string
+	OnError      func(string)
+	OnSuccess    func(T)
+	Reload       bool
+	ReloadTarget providerTarget
 }
 
 func runProvidersAction[T any](w *workspace, opts actionOptions[T]) {
@@ -341,8 +341,8 @@ func runProvidersAction[T any](w *workspace, opts actionOptions[T]) {
 				}
 				w.runningAction.Set(false)
 			}
-			if opts.ReloadApp != "" {
-				w.reloadProviderAppStateAsync(opts.ReloadApp, finish)
+			if opts.ReloadTarget.App != "" {
+				w.reloadProviderTargetStateAsync(opts.ReloadTarget, finish)
 				return
 			}
 			if opts.Reload {
@@ -438,9 +438,7 @@ func (w *workspace) addModelRows(rows []ProviderModelForm) {
 func (w *workspace) toggleModelRowExpanded(rowKey string) {
 	current := w.editExpanded.GetUntracked()
 	next := make(map[string]bool, len(current)+1)
-	for k, v := range current {
-		next[k] = v
-	}
+	maps.Copy(next, current)
 	next[rowKey] = !next[rowKey]
 	w.editExpanded.Set(next)
 }
@@ -1028,14 +1026,14 @@ func (w *workspace) openApplyTargets(providerID string) {
 	if w.syncOpen.GetUntracked() {
 		w.closeSyncDialog()
 	}
-	w.targetSelected.Set([]domain.ProviderApp{})
+	w.targetSelected.Set([]providerTarget{})
 	w.targetProviderID.Set(providerID)
 	w.targetOpen.Set(true)
 }
 
 func (w *workspace) closeApplyTargetsDialog() {
 	w.targetOpen.Set(false)
-	w.targetSelected.Set([]domain.ProviderApp{})
+	w.targetSelected.Set([]providerTarget{})
 	if w.applyOpen.GetUntracked() {
 		w.closeApplyDialog()
 	}
@@ -1059,21 +1057,21 @@ func (w *workspace) applyTargetProvider() *domain.ProviderView {
 	return nil
 }
 
-func (w *workspace) toggleTargetApp(app domain.ProviderApp, checked bool) {
+func (w *workspace) toggleTarget(target providerTarget, checked bool) {
 	state := w.state.GetUntracked()
 	provider := w.applyTargetProvider()
 	if state == nil || provider == nil {
 		return
 	}
 	current := w.targetSelected.GetUntracked()
-	set := map[domain.ProviderApp]bool{}
+	set := map[providerTarget]bool{}
 	for _, item := range current {
 		set[item] = true
 	}
 	if checked {
 		allowed := false
-		for _, target := range providerApplyTargets(*state, *provider) {
-			if target.AppState.App == app && len(target.Blockers) == 0 {
+		for _, row := range providerApplyTargets(*state, *provider) {
+			if targetOfState(row.AppState) == target && len(row.Blockers) == 0 {
 				allowed = true
 				break
 			}
@@ -1081,45 +1079,45 @@ func (w *workspace) toggleTargetApp(app domain.ProviderApp, checked bool) {
 		if !allowed {
 			return
 		}
-		set[app] = true
+		set[target] = true
 	} else {
-		delete(set, app)
+		delete(set, target)
 	}
-	next := make([]domain.ProviderApp, 0, len(set))
+	next := make([]providerTarget, 0, len(set))
 	for _, appState := range state.Apps {
-		if set[appState.App] {
-			next = append(next, appState.App)
+		if target := targetOfState(appState); set[target] {
+			next = append(next, target)
 		}
 	}
 	w.targetSelected.Set(next)
 }
 
-func (w *workspace) batchSelectedTargetApps() []domain.ProviderApp {
+func (w *workspace) batchSelectedTargets() []providerTarget {
 	state := w.state.Get()
 	provider := w.applyTargetProvider()
 	if state == nil || provider == nil {
-		return []domain.ProviderApp{}
+		return []providerTarget{}
 	}
 	selected := w.targetSelected.Get()
-	set := map[domain.ProviderApp]bool{}
-	for _, app := range selected {
-		set[app] = true
+	set := map[providerTarget]bool{}
+	for _, target := range selected {
+		set[target] = true
 	}
-	out := make([]domain.ProviderApp, 0)
-	for _, target := range providerApplyTargets(*state, *provider) {
-		if len(target.Blockers) == 0 && set[target.AppState.App] {
-			out = append(out, target.AppState.App)
+	out := make([]providerTarget, 0)
+	for _, row := range providerApplyTargets(*state, *provider) {
+		if target := targetOfState(row.AppState); len(row.Blockers) == 0 && set[target] {
+			out = append(out, target)
 		}
 	}
 	return out
 }
 
 func (w *workspace) openBatchApplyFromTargets() {
-	apps := w.batchSelectedTargetApps()
-	if len(apps) == 0 {
+	targets := w.batchSelectedTargets()
+	if len(targets) == 0 {
 		return
 	}
-	w.openBatchApply(w.targetProviderID.GetUntracked(), apps)
+	w.openBatchApply(w.targetProviderID.GetUntracked(), targets)
 }
 
 // ---------------------------------------------------------------------------
@@ -1139,7 +1137,7 @@ func providerById(state *domain.ProvidersState, providerID string) *domain.Provi
 	return nil
 }
 
-func (w *workspace) openApplyDialog(app domain.ProviderApp, providerID string) {
+func (w *workspace) openApplyDialog(target providerTarget, providerID string) {
 	if w.runningAction.GetUntracked() {
 		return
 	}
@@ -1151,11 +1149,11 @@ func (w *workspace) openApplyDialog(app domain.ProviderApp, providerID string) {
 	if provider == nil {
 		return
 	}
-	appState := findAppState(state, app)
+	appState := findAppState(state, target.App, target.Profile)
 	selection := initialApplySelection(appState, *provider)
 	w.syncSeq.Invalidate()
 	w.applyProviderID.Set(providerID)
-	w.applyApp.Set(string(app))
+	w.applyTarget.Set(target)
 	w.showWarningNotice("provider-apply-warnings", nil)
 	w.applyPreview.Set(nil)
 	w.applyPreviewError.Set("")
@@ -1205,15 +1203,15 @@ func (w *workspace) currentApplyInputSnapshot() (domain.ApplyProviderInput, bool
 	if state == nil || provider == nil {
 		return domain.ApplyProviderInput{}, false
 	}
-	app := domain.ProviderApp(w.applyApp.GetUntracked())
-	appState := findAppState(state, app)
+	target := w.applyTarget.GetUntracked()
+	appState := findAppState(state, target.App, target.Profile)
 	selection := applySelection{
 		ModelIDs:              w.applySelected.GetUntracked(),
 		DefaultModelID:        w.applyDefaultModel.GetUntracked(),
 		DefaultReasoningLevel: levelFromString(w.applyDefaultLevel.GetUntracked()),
 		ModelReasoningLevels:  w.applyModelLevels.GetUntracked(),
 	}
-	return providerApplyInput(appState, *provider, app, selection), true
+	return providerApplyInput(appState, *provider, target, selection), true
 }
 
 func (w *workspace) runApplyPreview() {
@@ -1270,9 +1268,7 @@ func (w *workspace) setApplySelection(ids []string) {
 
 func setModelReasoningLevelValue(levels *core.Signal[map[string]domain.ReasoningLevel], modelID, value string) {
 	next := map[string]domain.ReasoningLevel{}
-	for key, level := range levels.GetUntracked() {
-		next[key] = level
-	}
+	maps.Copy(next, levels.GetUntracked())
 	next[modelID] = domain.ReasoningLevel(value)
 	levels.Set(next)
 }
@@ -1291,7 +1287,8 @@ func (w *workspace) applyCurrentBlockers() []string {
 	if state == nil || provider == nil {
 		return []string{}
 	}
-	appState := findAppState(state, domain.ProviderApp(w.applyApp.Get()))
+	target := w.applyTarget.Get()
+	appState := findAppState(state, target.App, target.Profile)
 	if appState == nil {
 		return []string{}
 	}
@@ -1313,15 +1310,15 @@ func (w *workspace) confirmApply() {
 	if !ok {
 		return
 	}
-	app := input.App
+	target := providerTarget{App: input.App, Profile: input.Profile}
 	previewWarnings := []string{}
 	if preview := w.applyPreview.GetUntracked(); preview != nil {
 		previewWarnings = preview.Warnings
 	}
 	runProvidersAction(w, actionOptions[domain.ProviderMutationResult]{
-		Action:    func() (domain.ProviderMutationResult, error) { return w.api.ApplyProviderToApp(input) },
-		ReloadApp: app,
-		Error:     "应用失败。",
+		Action:       func() (domain.ProviderMutationResult, error) { return w.api.ApplyProviderToApp(input) },
+		ReloadTarget: target,
+		Error:        "应用失败。",
 		OnSuccess: func(result domain.ProviderMutationResult) {
 			merged := mergeWarningLines(previewWarnings, result.Warnings)
 			w.closeApplyDialog()
@@ -1355,7 +1352,7 @@ func (w *workspace) openSyncForProvider(providerID string) {
 	w.openSyncDialog(providerID, "sync", targets.Targets, targets.SkipLines, initial)
 }
 
-func (w *workspace) openBatchApply(providerID string, apps []domain.ProviderApp) {
+func (w *workspace) openBatchApply(providerID string, targets []providerTarget) {
 	if w.runningAction.GetUntracked() {
 		return
 	}
@@ -1364,23 +1361,23 @@ func (w *workspace) openBatchApply(providerID string, apps []domain.ProviderApp)
 		return
 	}
 	provider := providerById(state, providerID)
-	if provider == nil || len(apps) == 0 {
+	if provider == nil || len(targets) == 0 {
 		return
 	}
 	initial := make([]string, 0, len(provider.Models))
 	for _, model := range provider.Models {
 		initial = append(initial, model.ID)
 	}
-	w.openSyncDialog(providerID, "apply", apps, []string{}, initial)
+	w.openSyncDialog(providerID, "apply", targets, []string{}, initial)
 }
 
-func (w *workspace) openSyncDialog(providerID, mode string, targetApps []domain.ProviderApp, skipLines, initial []string) {
+func (w *workspace) openSyncDialog(providerID, mode string, targets []providerTarget, skipLines, initial []string) {
 	w.syncSeq.Invalidate()
 	w.syncProviderID.Set(providerID)
 	w.syncMode.Set(mode)
-	targetsCopy := make([]domain.ProviderApp, len(targetApps))
-	copy(targetsCopy, targetApps)
-	w.syncTargetApps.Set(targetsCopy)
+	targetsCopy := make([]providerTarget, len(targets))
+	copy(targetsCopy, targets)
+	w.syncTargets.Set(targetsCopy)
 	skipCopy := make([]string, len(skipLines))
 	copy(skipCopy, skipLines)
 	w.syncSkipLines.Set(skipCopy)
@@ -1389,7 +1386,7 @@ func (w *workspace) openSyncDialog(providerID, mode string, targetApps []domain.
 	w.syncSelected.Set(selectedCopy)
 	state := w.state.GetUntracked()
 	if provider := providerById(state, providerID); provider != nil {
-		w.syncModelLevels.Set(initialModelReasoningLevels(*provider, appStatesForTargets(state, targetApps)))
+		w.syncModelLevels.Set(initialModelReasoningLevels(*provider, appStatesForTargets(state, targets)))
 	} else {
 		w.syncModelLevels.Set(map[string]domain.ReasoningLevel{})
 	}
@@ -1421,7 +1418,7 @@ func (w *workspace) runSyncPreview() {
 	}
 	state := w.state.GetUntracked()
 	provider := providerById(state, w.syncProviderID.GetUntracked())
-	targets := w.syncTargetApps.GetUntracked()
+	targets := w.syncTargets.GetUntracked()
 	selected := w.syncSelected.GetUntracked()
 	if state == nil || provider == nil || len(targets) == 0 || len(selected) == 0 {
 		w.syncSeq.Invalidate()
@@ -1433,8 +1430,8 @@ func (w *workspace) runSyncPreview() {
 	}
 	modelLevels := w.syncModelLevels.GetUntracked()
 	inputs := make([]domain.ApplyProviderInput, 0, len(targets))
-	for _, app := range targets {
-		inputs = append(inputs, providerSyncInput(*state, *provider, app, selected, modelLevels))
+	for _, target := range targets {
+		inputs = append(inputs, providerSyncInput(*state, *provider, target, selected, modelLevels))
 	}
 	resultWarnings := append([]string(nil), w.syncResultWarnings...)
 	seq := w.syncSeq.Next()
@@ -1490,11 +1487,12 @@ func mergeWarningLines(groups ...[]string) []string {
 
 func previewWarningLines(previews []domain.ProviderApplyPreview) []string {
 	lines := make([]string, 0)
-	prefixApp := len(previews) > 1
+	prefixTarget := len(previews) > 1
 	for _, preview := range previews {
+		label := targetOfPreview(preview).label()
 		for _, warning := range preview.Warnings {
-			if prefixApp {
-				lines = append(lines, appLabel(preview.App)+"："+warning)
+			if prefixTarget {
+				lines = append(lines, label+"："+warning)
 			} else {
 				lines = append(lines, warning)
 			}
@@ -1554,8 +1552,8 @@ func (w *workspace) confirmSync() {
 		return
 	}
 	providerCopy := *provider
-	targets := make([]domain.ProviderApp, len(w.syncTargetApps.GetUntracked()))
-	copy(targets, w.syncTargetApps.GetUntracked())
+	targets := make([]providerTarget, len(w.syncTargets.GetUntracked()))
+	copy(targets, w.syncTargets.GetUntracked())
 	skipLines := make([]string, len(w.syncSkipLines.GetUntracked()))
 	copy(skipLines, w.syncSkipLines.GetUntracked())
 	selected := make([]string, len(w.syncSelected.GetUntracked()))
@@ -1567,8 +1565,8 @@ func (w *workspace) confirmSync() {
 		verb = "应用"
 	}
 	inputs := make([]domain.ApplyProviderInput, 0, len(targets))
-	for _, app := range targets {
-		inputs = append(inputs, providerSyncInput(*state, providerCopy, app, selected, modelLevels))
+	for _, target := range targets {
+		inputs = append(inputs, providerSyncInput(*state, providerCopy, target, selected, modelLevels))
 	}
 	previewLines := previewWarningLines(w.syncPreviews.GetUntracked())
 	multiTarget := len(targets) > 1
@@ -1578,16 +1576,17 @@ func (w *workspace) confirmSync() {
 			failures := make([]string, 0)
 			resultWarnings := make([]string, 0)
 			for i, input := range inputs {
-				app := targets[i]
+				target := targets[i]
+				label := target.label()
 				result, err := w.api.ApplyProviderToApp(input)
 				if err != nil {
-					failures = append(failures, fmt.Sprintf("%s：%s", appLabel(app), shared.ExtractErrorMessage(err, verb+"失败。")))
+					failures = append(failures, fmt.Sprintf("%s：%s", label, shared.ExtractErrorMessage(err, verb+"失败。")))
 					continue
 				}
-				synced = append(synced, appLabel(app))
+				synced = append(synced, label)
 				for _, warning := range result.Warnings {
 					if multiTarget {
-						resultWarnings = append(resultWarnings, appLabel(app)+"："+warning)
+						resultWarnings = append(resultWarnings, label+"："+warning)
 					} else {
 						resultWarnings = append(resultWarnings, warning)
 					}
@@ -1619,26 +1618,26 @@ func (w *workspace) confirmSync() {
 // 工具配置抽屉
 // ---------------------------------------------------------------------------
 
-func (w *workspace) openToolsDrawer(focus domain.ProviderApp) {
+func (w *workspace) openToolsDrawer(focus providerTarget) {
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
 	w.removeOpen.Set(false)
 	w.removeEntryKey.Set("")
 	w.removeProviderID.Set("")
-	w.removeApp.Set("")
-	w.toolsFocusApp.Set(string(focus))
+	w.removeTarget.Set(providerTarget{})
+	w.toolsFocus.Set(focus)
 	w.toolsOpen.Set(true)
 }
 
 func (w *workspace) closeToolsDrawer() {
 	w.toolsOpen.Set(false)
-	w.toolsFocusApp.Set("")
+	w.toolsFocus.Set(providerTarget{})
 	w.toolsQuery.Set("")
 	w.toolsStatus.Set("all")
 	w.removeOpen.Set(false)
 	w.removeEntryKey.Set("")
 	w.removeProviderID.Set("")
-	w.removeApp.Set("")
+	w.removeTarget.Set(providerTarget{})
 }
 
 func (w *workspace) setToolsQuery(value string) {
@@ -1649,50 +1648,51 @@ func (w *workspace) setToolsStatus(value string) {
 	w.toolsStatus.Set(value)
 }
 
-func (w *workspace) saveToolDefault(app domain.ProviderApp, input toolDefaultInput) {
+func (w *workspace) saveToolDefault(target providerTarget, input toolDefaultInput) {
 	full := domain.ApplyProviderInput{
-		ProviderID: input.ProviderID, App: app, ModelIDs: input.ModelIDs,
+		ProviderID: input.ProviderID, App: target.App, Profile: target.Profile, ModelIDs: input.ModelIDs,
 		DefaultModelID: input.DefaultModelID, DefaultReasoningLevel: input.DefaultReasoningLevel,
 	}
+	key := target.key()
 	runProvidersAction(w, actionOptions[domain.ProviderMutationResult]{
-		Action:    func() (domain.ProviderMutationResult, error) { return w.api.ApplyProviderToApp(full) },
-		ReloadApp: app,
-		Error:     "保存失败。",
+		Action:       func() (domain.ProviderMutationResult, error) { return w.api.ApplyProviderToApp(full) },
+		ReloadTarget: target,
+		Error:        "保存失败。",
 		OnSuccess: func(result domain.ProviderMutationResult) {
 			if len(result.Warnings) > 0 {
-				w.notifier.Warning("provider-tool-default-warnings-"+string(app), strings.Join(result.Warnings, "\n"))
+				w.notifier.Warning("provider-tool-default-warnings-"+key, strings.Join(result.Warnings, "\n"))
 			}
 		},
 		OnError: func(message string) {
-			w.notifier.Error("provider-tool-default-error-"+string(app), message)
+			w.notifier.Error("provider-tool-default-error-"+key, message)
 		},
 	})
 }
 
-func (w *workspace) setToolDefaultModel(app domain.ProviderApp, value string) {
+func (w *workspace) setToolDefaultModel(target providerTarget, value string) {
 	state := w.state.GetUntracked()
 	if state == nil {
 		return
 	}
-	appState := findAppState(state, app)
+	appState := findAppState(state, target.App, target.Profile)
 	if appState == nil {
 		return
 	}
 	options := toolDefaultModelOptions(*appState, state.Providers)
 	for _, option := range options {
 		if option.Value == value {
-			w.saveToolDefault(app, toolDefaultModelInput(*appState, option))
+			w.saveToolDefault(target, toolDefaultModelInput(*appState, option))
 			return
 		}
 	}
 }
 
-func (w *workspace) setToolDefaultReasoning(app domain.ProviderApp, value string) {
+func (w *workspace) setToolDefaultReasoning(target providerTarget, value string) {
 	state := w.state.GetUntracked()
 	if state == nil {
 		return
 	}
-	appState := findAppState(state, app)
+	appState := findAppState(state, target.App, target.Profile)
 	if appState == nil {
 		return
 	}
@@ -1700,20 +1700,20 @@ func (w *workspace) setToolDefaultReasoning(app domain.ProviderApp, value string
 	if input == nil {
 		return
 	}
-	w.saveToolDefault(app, *input)
+	w.saveToolDefault(target, *input)
 }
 
-func (w *workspace) requestRemoveManaged(app domain.ProviderApp, providerID, entryKey string) {
+func (w *workspace) requestRemoveManaged(target providerTarget, providerID, entryKey string) {
 	w.removeExternal.Set(false)
-	w.removeApp.Set(string(app))
+	w.removeTarget.Set(target)
 	w.removeProviderID.Set(providerID)
 	w.removeEntryKey.Set(entryKey)
 	w.removeOpen.Set(true)
 }
 
-func (w *workspace) requestRemoveExternal(app domain.ProviderApp, entryKey string) {
+func (w *workspace) requestRemoveExternal(target providerTarget, entryKey string) {
 	w.removeExternal.Set(true)
-	w.removeApp.Set(string(app))
+	w.removeTarget.Set(target)
 	w.removeProviderID.Set("")
 	w.removeEntryKey.Set(entryKey)
 	w.removeOpen.Set(true)
@@ -1723,7 +1723,7 @@ func (w *workspace) closeRemoveDialog() {
 	w.removeOpen.Set(false)
 	w.removeEntryKey.Set("")
 	w.removeProviderID.Set("")
-	w.removeApp.Set("")
+	w.removeTarget.Set(providerTarget{})
 	w.removeExternal.Set(false)
 }
 
@@ -1732,21 +1732,21 @@ func (w *workspace) confirmRemove() {
 		return
 	}
 	external := w.removeExternal.GetUntracked()
-	app := domain.ProviderApp(w.removeApp.GetUntracked())
+	target := w.removeTarget.GetUntracked()
 	providerID := w.removeProviderID.GetUntracked()
 	entryKey := w.removeEntryKey.GetUntracked()
 	action := func() (domain.ProviderMutationResult, error) {
 		if external {
-			return w.api.RemoveExternalEntry(string(app), entryKey)
+			return w.api.RemoveExternalEntry(string(target.App), target.Profile, entryKey)
 		}
-		return w.api.RemoveProviderFromApp(providerID, string(app))
+		return w.api.RemoveProviderFromApp(providerID, string(target.App), target.Profile)
 	}
 	runProvidersAction(w, actionOptions[domain.ProviderMutationResult]{
-		Action:    action,
-		ReloadApp: app,
-		Error:     "删除失败。",
-		OnError:   func(message string) { w.notifier.Error("provider-remove-error", message) },
-		OnSuccess: func(domain.ProviderMutationResult) { w.closeRemoveDialog() },
+		Action:       action,
+		ReloadTarget: target,
+		Error:        "删除失败。",
+		OnError:      func(message string) { w.notifier.Error("provider-remove-error", message) },
+		OnSuccess:    func(domain.ProviderMutationResult) { w.closeRemoveDialog() },
 	})
 }
 

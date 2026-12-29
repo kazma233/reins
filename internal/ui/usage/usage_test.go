@@ -401,6 +401,39 @@ func TestUSAGE01ReentryDiscardsInFlightLoad(t *testing.T) {
 	}
 }
 
+// 模型下拉支持搜索过滤（Searchable）：输入关键字只保留匹配选项，无匹配显示空态文案。
+func TestUSAGE03ModelSelectSearchable(t *testing.T) {
+	stats := fixtureStats()
+	stats.Sources[0].ModelTodayHours = append(stats.Sources[0].ModelTodayHours,
+		session.UsageModelHourPoint{Model: "claude-sonnet-4", Hour: 11, Usage: usageOf(8, 1, 0, 0)})
+	api := &fakeUsageAPI{}
+	api.SetHandler(func(int) (session.UsageStats, error) { return stats, nil })
+	prefs := NewPrefs()
+	app := startUsage(t, api, prefs)
+	app.WaitFor("id:usage-metrics", 2*time.Second)
+
+	app.Press("id:usage-model-select")
+	app.WaitFor("role:textbox", time.Second)
+	app.Type("role:textbox", "claude")
+	app.WaitUntil(time.Second, func() bool {
+		return app.Exists("role:option /claude-sonnet-4/") && !app.Exists("role:option /gpt-5.3/")
+	})
+	app.Press("role:option /claude-sonnet-4/")
+	if prefs.Model != "claude-sonnet-4" {
+		t.Fatalf("searched model selection prefs=%+v", prefs)
+	}
+
+	app.Press("id:usage-model-select")
+	app.WaitFor("role:textbox", time.Second)
+	app.Type("role:textbox", "zzz")
+	app.WaitUntil(time.Second, func() bool { return app.Exists("text:没有匹配的模型。") })
+	if app.Exists("role:option /claude-sonnet-4/") {
+		t.Fatal("search query should hide non-matching model options")
+	}
+	app.Key("Escape")
+	app.Settle()
+}
+
 func TestUSAGE03FiltersFallbackAndClearFilters(t *testing.T) {
 	api := &fakeUsageAPI{}
 	api.SetHandler(func(int) (session.UsageStats, error) { return fixtureStats(), nil })
@@ -708,9 +741,13 @@ type strokeLine struct {
 
 func drawingTexts(v *nsgotest.View) []string {
 	texts := make([]string, 0)
-	for _, op := range v.Ops {
+	if v == nil || v.Drawing == nil {
+		return texts
+	}
+	for i := range v.Ops {
+		op := &v.Ops[i]
 		if op.Kind == core.DrawFillText {
-			texts = append(texts, op.Text)
+			texts = append(texts, v.Drawing.OpText(op))
 		}
 	}
 	return texts
@@ -1027,8 +1064,8 @@ type filledArc struct{ x, y, r float64 }
 func filledArcs(v *nsgotest.View, radius float64) []filledArc {
 	var out []filledArc
 	for _, op := range v.Ops {
-		if op.Kind == core.DrawArc && math.Abs(float64(op.R)-radius) < 0.01 {
-			out = append(out, filledArc{x: float64(op.X), y: float64(op.Y), r: float64(op.R)})
+		if op.Kind == core.DrawArc && math.Abs(float64(op.R())-radius) < 0.01 {
+			out = append(out, filledArc{x: float64(op.X), y: float64(op.Y), r: float64(op.R())})
 		}
 	}
 	return out

@@ -51,7 +51,6 @@ func selectionItemLabel(item selectionItem) string {
 }
 
 func (l modelSelectionList) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	query := core.NewSignal(cx, "")
 	loading := func() bool { return l.Loading != nil && l.Loading() }
 	emptyText := l.EmptyText
@@ -177,7 +176,8 @@ func (l modelSelectionList) Render(cx *core.Scope) core.Node {
 		},
 		core.Text{TestID: "model-selection-count", ContentFunc: func() string {
 			return "已选 " + itoa(selectedCount()) + " / " + itoa(selectableCount())
-		}, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+		}, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+		},
 		ui.Button{
 			Text: "全选", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "model-selection-select-all",
 			Disabled: func() bool { return loading() || len(enabledVisible()) == 0 || allVisibleSelected() },

@@ -66,10 +66,7 @@ func writeLog(level string, message string) {
 	}
 	defer file.Close()
 
-	timestamp := time.Now().Unix()
-	if timestamp < 0 {
-		timestamp = 0
-	}
+	timestamp := max(time.Now().Unix(), 0)
 	// 写失败（磁盘满等）静默吞掉：与 Rust writeln! 结果被忽略一致。
 	_, _ = fmt.Fprintf(file, "[%d] %s %s\n", timestamp, level, message)
 }

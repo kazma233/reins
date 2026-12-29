@@ -7,6 +7,7 @@ package workspace
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -136,9 +137,7 @@ func readFileEntries(dialect mcpFileDialect, prefix string, configPath string) (
 			return map[string]any{}, nil
 		}
 		entries := make(map[string]any, len(table))
-		for name, value := range table {
-			entries[name] = value
-		}
+		maps.Copy(entries, table)
 		return entries, nil
 	case mcpFormatYAML:
 		// YAML 载体走 yaml.Node 手术读写（保留注释与无关键），不走 map
@@ -169,9 +168,7 @@ func readFileEntries(dialect mcpFileDialect, prefix string, configPath string) (
 			return map[string]any{}, nil
 		}
 		entries := make(map[string]any, len(table))
-		for name, value := range table {
-			entries[name] = value
-		}
+		maps.Copy(entries, table)
 		return entries, nil
 	}
 }
@@ -448,7 +445,7 @@ func readYAMLMappingRoot(configPath string) (*yaml.Node, error) {
 // getYAMLMappingPath：只读下钻点分前缀，任何一段缺失或不是映射返回 nil。
 func getYAMLMappingPath(root *yaml.Node, path string) *yaml.Node {
 	current := root
-	for _, key := range strings.Split(path, ".") {
+	for key := range strings.SplitSeq(path, ".") {
 		if strings.TrimSpace(key) == "" {
 			continue
 		}
@@ -664,7 +661,7 @@ func getTOMLTablePath(root map[string]any, path string) map[string]any {
 // splitConfigPath：点分前缀拆段；空白段过滤，全空报错。
 func splitConfigPath(path string) ([]string, error) {
 	var keys []string
-	for _, segment := range strings.Split(path, ".") {
+	for segment := range strings.SplitSeq(path, ".") {
 		if trimmed := strings.TrimSpace(segment); trimmed != "" {
 			keys = append(keys, trimmed)
 		}

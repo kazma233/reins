@@ -14,7 +14,7 @@ func TestProvidersServiceShell(t *testing.T) {
 	svc := NewProvidersService(NewProviderConfigStoreAt(dir))
 
 	// 正常路径：合法 wire 串解析通过并委托 inner（空 store 也给得出工具状态）。
-	if _, err := svc.GetProviderAppState("codex"); err != nil {
+	if _, err := svc.GetProviderAppState("codex", ""); err != nil {
 		t.Fatalf("GetProviderAppState(codex): %v", err)
 	}
 
@@ -25,9 +25,13 @@ func TestProvidersServiceShell(t *testing.T) {
 		want string
 	}{
 		{"unknown app", func() error {
-			_, err := svc.GetProviderAppState("ghost")
+			_, err := svc.GetProviderAppState("ghost", "")
 			return err
 		}, "未知的工具：ghost"},
+		{"profile on non-dsh app", func() error {
+			_, err := svc.GetProviderAppState("codex", "web")
+			return err
+		}, "工具 Codex 不支持 profile：web。"},
 		{"unknown protocol", func() error {
 			_, err := svc.FetchProviderModelsDirect("bogus", "https://example.invalid", "key")
 			return err

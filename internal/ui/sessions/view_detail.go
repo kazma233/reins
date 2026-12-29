@@ -33,17 +33,13 @@ func sessionDetailView(cx *core.Scope, st *State) core.Node {
 			AccessibilityLevel: func() int { return 1 },
 			ContentFunc:        titleFunc,
 			MaxLines:           1,
-			EllipsizeMode:      core.EllipsizeTail,
-			Style:              ui.TypeHeading,
-			StyleFunc:          ui.Colored(ui.ColorsOf(cx).Text),
+			EllipsizeMode:      core.EllipsizeTail, Style: ui.TypeHeading.Merge(core.Style{Color: core.ColorText}),
 		}}},
 		core.View{Tooltip: core.Text{ContentFunc: idFunc, Style: ui.TypeCaption}, Children: []core.Node{core.Text{
 			TestID:        "session-detail-session-id",
 			ContentFunc:   idFunc,
 			MaxLines:      1,
-			EllipsizeMode: core.EllipsizeTail,
-			Style:         ui.TypeCode,
-			StyleFunc:     ui.Colored(ui.ColorsOf(cx).Muted),
+			EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{Color: core.ColorTextMuted}),
 		}}},
 	)
 
@@ -150,7 +146,6 @@ func detailPanel(cx *core.Scope, st *State) core.Node {
 			core.Show{
 				When: func() bool { return st.loadingDetail.Get() },
 				Then: func(cx *core.Scope) core.Node {
-					colors := ui.ColorsOf(cx)
 					return core.View{
 						TestID: "sessions-detail-loading",
 						Role:   core.RoleStatus,
@@ -164,7 +159,7 @@ func detailPanel(cx *core.Scope, st *State) core.Node {
 									},
 									Children: []core.Node{
 										ui.Spinner{},
-										core.Text{Content: "正在加载会话详情...", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+										core.Text{Content: "正在加载会话详情...", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 									},
 								},
 							}, ""),
@@ -177,7 +172,6 @@ func detailPanel(cx *core.Scope, st *State) core.Node {
 }
 
 func overviewSection(cx *core.Scope, st *State) core.Node {
-	colors := ui.ColorsOf(cx)
 	summaryOf := func() (session.SessionSummary, bool) {
 		ov := st.overview.Get()
 		if ov == nil {
@@ -190,7 +184,7 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 	field := func(label string, value func() string) core.Node {
 		return shared.ToolbarRow(
 			shared.Muted(label),
-			core.Text{ContentFunc: value, Style: valueStyle, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: value, Style: (valueStyle).Merge(core.Style{Color: core.ColorText})},
 		)
 	}
 	wideField := func(label string, value core.Node) core.Node {
@@ -237,9 +231,7 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 				return optionalStringOrUnknown(s.Cwd)
 			}
 			return "未知"
-		},
-		Style:     shrink(ui.TypeCode),
-		StyleFunc: ui.Colored(colors.Text),
+		}, Style: shrink(ui.TypeCode).Merge(core.Style{Color: core.ColorText}),
 	}
 	cwdRow := wideField("工作目录", cwdValue)
 
@@ -255,9 +247,7 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 						return formatSessionModels(s.Models)
 					}
 					return ""
-				},
-				Style:     shrink(ui.TypeCode),
-				StyleFunc: ui.Colored(colors.Text),
+				}, Style: shrink(ui.TypeCode).Merge(core.Style{Color: core.ColorText}),
 			})
 		},
 	}
@@ -289,9 +279,7 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 			}
 			mutedText := func(fn func() string) core.Node {
 				return core.Text{
-					ContentFunc: fn,
-					Style:       ui.TypeCode,
-					StyleFunc:   ui.Colored(colors.Muted),
+					ContentFunc: fn, Style: ui.TypeCode.Merge(core.Style{Color: core.ColorTextMuted}),
 				}
 			}
 			tokenValues := core.View{
@@ -321,9 +309,7 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 			TestID:        "sessions-transcript-path",
 			ContentFunc:   transcriptPath,
 			MaxLines:      1,
-			EllipsizeMode: core.EllipsizeTail,
-			Style:         ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-			StyleFunc:     ui.Colored(colors.Muted),
+			EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 		},
 	})
 

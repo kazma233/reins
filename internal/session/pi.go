@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -725,8 +726,8 @@ func piParseRunSummary(row piRow, transcript string) (SessionSummary, error) {
 	}
 
 	return BuildSummary(SourcePi, transcript, SummaryAccumulator{
-		SessionID:  someStr(row.id),
-		Title:      someStr(piMemberTitle(row)),
+		SessionID:  new(row.id),
+		Title:      new(piMemberTitle(row)),
 		CreatedAt:  createdAt,
 		UpdatedAt:  &updatedAt,
 		TokenUsage: tokenUsage,
@@ -805,8 +806,8 @@ func (b *piReaderInstance) ParseOverview(sourceSessionID string) (SessionOvervie
 	return SessionOverview{
 		Summary:      summary,
 		SourcePaths:  family.SourcePaths(),
-		MessageCount: intPointer(len(messages)),
-		EventCount:   intPointer(len(events)),
+		MessageCount: new(len(messages)),
+		EventCount:   new(len(events)),
 		Agents: FamilyAgents(family, func(row piRow) FamilyAgentLabel {
 			if piIsAgentMember(family, row) {
 				return FamilyAgentLabel{Kind: AgentLabelChild, Name: piMemberTitle(row)}
@@ -1043,9 +1044,9 @@ func piParseFullSummary(path string) (SessionSummary, error) {
 
 	latestName := ""
 	hasName := false
-	for i := len(document.entries) - 1; i >= 0; i-- {
-		if kind, _ := jsonType(document.entries[i].value); kind == "session_info" {
-			if name, ok := jsonString(document.entries[i].value, "name"); ok && strings.TrimSpace(name) != "" {
+	for _, v := range slices.Backward(document.entries) {
+		if kind, _ := jsonType(v.value); kind == "session_info" {
+			if name, ok := jsonString(v.value, "name"); ok && strings.TrimSpace(name) != "" {
 				latestName = name
 				hasName = true
 			}
@@ -1071,8 +1072,8 @@ func piParseFullSummary(path string) (SessionSummary, error) {
 	}
 
 	summary := SummaryAccumulator{
-		SessionID: someStr(document.header.id),
-		Title:     someStr(NormalizeTitle(title)),
+		SessionID: new(document.header.id),
+		Title:     new(NormalizeTitle(title)),
 		CreatedAt: nil,
 		UpdatedAt: &updatedAt,
 	}
@@ -1080,7 +1081,7 @@ func piParseFullSummary(path string) (SessionSummary, error) {
 		summary.CreatedAt = &createdAt
 	}
 	if document.header.cwd != "" {
-		summary.Cwd = someStr(document.header.cwd)
+		summary.Cwd = new(document.header.cwd)
 	}
 	// pi 无归档也无压缩：会话列表就是 sessions 根下的全部 .jsonl，上下文压
 	// 缩只追加 compaction 条目，不动文件。
@@ -1428,7 +1429,7 @@ func piExpandCompactionMessages(entry piEntry, sessionID string, messages *[]Ses
 			Text:    &summary,
 			Payload: entry.value,
 		}},
-		SessionID: someStr(sessionID),
+		SessionID: new(sessionID),
 	})
 
 	tail, ok := jsonArray(entry.value, "retainedTail")
@@ -1470,7 +1471,7 @@ func piParentSessionEvents(header piHeader) []SessionEvent {
 			"parentSession": *header.parentSession,
 			"header":        header.value,
 		},
-		SessionID: someStr(header.id),
+		SessionID: new(header.id),
 	}}
 }
 
@@ -1481,7 +1482,7 @@ func piParseEvent(entry piEntry, kind string, sessionID string) SessionEvent {
 		Timestamp: entry.timestamp,
 		Summary:   SummarizeEvent(kind, entry.value),
 		Payload:   entry.value,
-		SessionID: someStr(sessionID),
+		SessionID: new(sessionID),
 	}
 }
 
@@ -1494,7 +1495,7 @@ func piParseMessageEntry(entry piEntry, sessionID string) SessionMessage {
 			Role:      "unknown",
 			Timestamp: entry.timestamp,
 			Blocks:    []ContentBlock{UnsupportedContentBlock("Pi", entry.value)},
-			SessionID: someStr(sessionID),
+			SessionID: new(sessionID),
 		}
 	}
 	role := "unknown"
@@ -1521,7 +1522,7 @@ func piParseMessageEntry(entry piEntry, sessionID string) SessionMessage {
 		toolName := "bash"
 		blocks = []ContentBlock{{
 			Kind:     "bash_execution",
-			Text:     someStr(strings.Join(texts, "\n")),
+			Text:     new(strings.Join(texts, "\n")),
 			ToolName: &toolName,
 			Payload:  message,
 		}}
@@ -1605,7 +1606,7 @@ func piParseMessageEntry(entry piEntry, sessionID string) SessionMessage {
 		Timestamp: timestamp,
 		Blocks:    blocks,
 		Model:     model,
-		SessionID: someStr(sessionID),
+		SessionID: new(sessionID),
 	}
 }
 
@@ -1680,7 +1681,7 @@ func piParseCustomMessageEntry(entry piEntry, sessionID string) SessionMessage {
 		Role:      "custom",
 		Timestamp: entry.timestamp,
 		Blocks:    blocks,
-		SessionID: someStr(sessionID),
+		SessionID: new(sessionID),
 	}
 }
 

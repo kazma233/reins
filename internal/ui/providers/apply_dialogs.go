@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -11,7 +12,6 @@ import (
 )
 
 func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	titleFunc := func() string {
 		state := w.state.Get()
 		label := w.targetProviderID.Get()
@@ -39,9 +39,10 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 			return shared.EmptyState("还没有可应用的工具。", "provider-target-empty")
 		}
 		nodes := make([]core.Node, 0, len(targets))
-		for _, target := range targets {
-			t := target
-			app := t.AppState.App
+		for _, rowTarget := range targets {
+			t := rowTarget
+			target := targetOfState(t.AppState)
+			app := target.App
 			appName := appLabel(app)
 			actionLabel := "应用"
 			statusLabel := "未应用"
@@ -55,26 +56,24 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 			blockerText := strings.Join(t.Blockers, " ")
 			headChildren := []core.Node{
 				ui.Checkbox{
-					Text: appName, Label: "选择 " + appName,
+					Text: appName, Label: "选择 " + target.label(),
 					Checked: func() bool {
-						for _, selected := range w.targetSelected.Get() {
-							if selected == app {
-								return true
-							}
-						}
-						return false
+						return slices.Contains(w.targetSelected.Get(), target)
 					},
 					Disabled: func() bool { return w.runningAction.Get() || len(t.Blockers) > 0 },
-					OnChange: func(checked bool) { w.toggleTargetApp(app, checked) },
-					TestID:   "apply-target-check-" + string(app),
+					OnChange: func(checked bool) { w.toggleTarget(target, checked) },
+					TestID:   "apply-target-check-" + target.key(),
 				},
-				shared.Badge(targetModeLabel(t.AppState.Additive), shared.ToneNeutral),
 			}
+			if target.Profile != "" {
+				headChildren = append(headChildren, profileTag(target, "apply-target-profile-tag-"+target.key()))
+			}
+			headChildren = append(headChildren, shared.Badge(targetModeLabel(t.AppState.Additive), shared.ToneNeutral))
 			if len(t.ReplacedProviderLabels) > 0 {
 				headChildren = append(headChildren, shared.Tooltip{
 					Text:    "当前提供商：" + strings.Join(t.ReplacedProviderLabels, "、"),
 					Trigger: shared.Badge("将替换", shared.ToneWarn),
-					TestID:  "apply-target-replace-" + string(app),
+					TestID:  "apply-target-replace-" + target.key(),
 				})
 			}
 			headChildren = append(headChildren,
@@ -95,16 +94,15 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 							return ""
 						},
 						Disabled: func() bool { return w.runningAction.Get() || len(t.Blockers) > 0 },
-						OnPress:  func() { w.openApplyDialog(app, provider.ID) },
-						TestID:   "apply-target-action-" + string(app),
+						OnPress:  func() { w.openApplyDialog(target, provider.ID) },
+						TestID:   "apply-target-action-" + target.key(),
 					},
 				},
 			)
 			rowChildren := []core.Node{shared.Toolbar(headChildren...)}
 			metaChildren := make([]core.Node, 0)
 			if t.Entry != nil && t.Entry.DefaultModelID != nil && *t.Entry.DefaultModelID != "" {
-				metaChildren = append(metaChildren, core.Text{Content: "默认 " + *t.Entry.DefaultModelID,
-					Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
+				metaChildren = append(metaChildren, core.Text{Content: "默认 " + *t.Entry.DefaultModelID, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
 			}
 			if len(t.AppState.ConfigPaths) > 0 {
 				metaChildren = append(metaChildren, core.View{
@@ -115,9 +113,7 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 							Text:  strings.Join(t.AppState.ConfigPaths, " · "),
 							Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 							Trigger: core.Text{
-								Content: t.AppState.ConfigPaths[0], MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-								Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-								StyleFunc: ui.Colored(colors.Muted),
+								Content: t.AppState.ConfigPaths[0], MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 							},
 						},
 					},
@@ -136,14 +132,14 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 			} else {
 				protocolText += "—"
 			}
-			rowChildren = append(rowChildren, core.Text{Content: protocolText, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
-			row := shared.FlatCard([]core.Node{shared.StackGap(6, rowChildren...)}, "apply-target-row-"+string(app))
+			rowChildren = append(rowChildren, core.Text{Content: protocolText, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
+			row := shared.FlatCard([]core.Node{shared.StackGap(6, rowChildren...)}, "apply-target-row-"+target.key())
 			nodes = append(nodes, row)
 		}
 		return core.View{TestID: "provider-target-list", Children: []core.Node{shared.Stack(nodes...)}}
 	})
 	closeDialog := func() { w.closeApplyTargetsDialog() }
-	batchCount := func() int { return len(w.batchSelectedTargetApps()) }
+	batchCount := func() int { return len(w.batchSelectedTargets()) }
 	footer := []core.Node{
 		ui.Button{Text: "取消", Variant: ui.ButtonSecondary, OnPress: closeDialog, TestID: "provider-target-cancel"},
 		ui.Button{
@@ -173,11 +169,10 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 }
 
 func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	state := w.state.GetUntracked()
 	provider := providerById(state, w.applyProviderID.GetUntracked())
-	app := domain.ProviderApp(w.applyApp.GetUntracked())
-	if state == nil || provider == nil {
+	target := w.applyTarget.GetUntracked()
+	if state == nil || provider == nil || target.App == "" {
 		return shared.Dialog(shared.DialogProps{
 			Open: func() bool { return w.applyOpen.Get() },
 			OnOpenChange: func(open bool) {
@@ -191,14 +186,14 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 		})
 	}
 	providerCopy := *provider
-	appState := findAppState(state, app)
+	appState := findAppState(state, target.App, target.Profile)
 	loading := func() bool { return w.runningAction.Get() }
 	closeDialog := func() {
 		if !loading() {
 			w.closeApplyDialog()
 		}
 	}
-	title := "应用 " + providerCopy.Label + " 到 " + appLabel(app)
+	title := "应用 " + providerCopy.Label + " 到 " + target.label()
 	isAdditive := appState != nil && appState.Additive
 	scopeHint := "该工具只保留一个活动聚合提供商，本次应用会替换旧提供商的配置。"
 	if isAdditive {
@@ -220,7 +215,7 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 		}
 		items := make([]core.Node, 0, len(list))
 		for _, blocker := range list {
-			items = append(items, core.Text{Content: "• " + blocker, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Danger)})
+			items = append(items, core.Text{Content: "• " + blocker, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})})
 		}
 		return core.View{TestID: "provider-apply-blockers", Children: []core.Node{shared.StackGap(2, items...)}}
 	})
@@ -268,6 +263,25 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 	if supported, _ := perModelReasoningAppLabels(targetStates); len(supported) > 0 {
 		fixedNote = "本次更新模型选择与各模型的默认思考等级，不改默认模型；需要切换默认模型请到「工具配置」。"
 	}
+	body := []core.Node{}
+	if target.Profile != "" {
+		body = append(body, profileTag(target, "apply-dialog-profile-tag-"+target.key()))
+	}
+	body = append(body,
+		shared.StackGap(6, hints...),
+		blockers,
+		modelSelectionList{
+			Items:     items,
+			Selected:  func() []string { return w.applySelected.Get() },
+			OnChange:  w.setApplySelection,
+			Loading:   func() bool { return w.runningAction.Get() },
+			EmptyText: "该提供商还没有模型。",
+			TestID:    "provider-apply-model-list",
+		},
+		perModelReasoningHint("provider-apply-model-reasoning", targetStates),
+		shared.Muted(fixedNote),
+		previewArea,
+	)
 	footer := []core.Node{
 		shared.Spacer(),
 		ui.Button{
@@ -287,33 +301,18 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		TestID:  "provider-apply-dialog",
-		Title:   title,
-		Eyebrow: "应用到工具",
-		Busy:    loading,
-		Width:   shared.DialogWidthWide,
-		Body: []core.Node{
-			shared.StackGap(6, hints...),
-			blockers,
-			modelSelectionList{
-				Items:     items,
-				Selected:  func() []string { return w.applySelected.Get() },
-				OnChange:  w.setApplySelection,
-				Loading:   func() bool { return w.runningAction.Get() },
-				EmptyText: "该提供商还没有模型。",
-				TestID:    "provider-apply-model-list",
-			},
-			perModelReasoningHint("provider-apply-model-reasoning", targetStates),
-			shared.Muted(fixedNote),
-			previewArea,
-		},
+		TestID:      "provider-apply-dialog",
+		Title:       title,
+		Eyebrow:     "应用到工具",
+		Busy:        loading,
+		Width:       shared.DialogWidthWide,
+		Body:        body,
 		Footer:      footer,
 		CloseTestID: "provider-apply-close",
 	})
 }
 
 func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	state := w.state.GetUntracked()
 	provider := providerById(state, w.syncProviderID.GetUntracked())
 	if state == nil || provider == nil {
@@ -331,7 +330,7 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 	}
 	providerCopy := *provider
 	mode := w.syncMode.GetUntracked()
-	targetApps := append([]domain.ProviderApp{}, w.syncTargetApps.GetUntracked()...)
+	targets := append([]providerTarget{}, w.syncTargets.GetUntracked()...)
 	skipLines := append([]string{}, w.syncSkipLines.GetUntracked()...)
 	loading := func() bool { return w.runningAction.Get() }
 	closeDialog := func() {
@@ -352,11 +351,11 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 		confirmLabel = "确认应用"
 		busyLabel = "应用中…"
 	}
-	targetsText := make([]string, 0, len(targetApps))
-	for _, app := range targetApps {
-		targetsText = append(targetsText, appLabel(app))
+	targetsText := make([]string, 0, len(targets))
+	for _, target := range targets {
+		targetsText = append(targetsText, target.label())
 	}
-	targetStates := appStatesForTargets(state, targetApps)
+	targetStates := appStatesForTargets(state, targets)
 	perModelSupported, _ := perModelReasoningAppLabels(targetStates)
 	scope := "各工具"
 	if isApply {
@@ -372,8 +371,8 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 		skipText := "未" + modeLabel + "：" + strings.Join(skipLines, "；") + "。"
 		hints = append(hints, shared.Muted(skipText))
 	}
-	for _, app := range targetApps {
-		if appState := findAppState(state, app); appState != nil {
+	for _, target := range targets {
+		if appState := findAppState(state, target.App, target.Profile); appState != nil {
 			for _, note := range appState.ApplyNotes {
 				hints = append(hints, shared.Muted(note))
 			}
@@ -384,7 +383,7 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 		When: func() bool { return len(w.syncSelected.Get()) == 0 },
 		Then: func(*core.Scope) core.Node {
 			return core.View{TestID: "provider-sync-blockers", Children: []core.Node{
-				core.Text{Content: "• 至少选择一个模型。", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Danger)},
+				core.Text{Content: "• 至少选择一个模型。", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})},
 			}}
 		},
 	}

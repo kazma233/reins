@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -118,9 +119,7 @@ func (d *mcpServerDialog) close() {
 
 func cloneFieldErrors(errors fieldErrors) fieldErrors {
 	out := fieldErrors{}
-	for key, value := range errors {
-		out[key] = value
-	}
+	maps.Copy(out, errors)
 	return out
 }
 
@@ -338,7 +337,7 @@ func (d *mcpServerDialog) timeoutInput() core.Node {
 		label := core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 			Children: []core.Node{
-				core.Text{Content: "Timeout", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: "Timeout", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 				shared.InfoTip("选填，单位毫秒。留空则不写入。"),
 			},
 		}
@@ -403,8 +402,8 @@ func (d *mcpServerDialog) timeoutInput() core.Node {
 			ControlsRight:        true,
 			IncrementLabel:       "增加 100 毫秒",
 			DecrementLabel:       "减少 100 毫秒",
-			IncrementButton:      ui.IconOf(lucide.ChevronUp, 12, ui.Inherited),
-			DecrementButton:      ui.IconOf(lucide.ChevronDown, 12, ui.Inherited),
+			IncrementButton:      core.Icon{SVGFunc: lucide.ChevronUp, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}},
+			DecrementButton:      core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}},
 			IncrementButtonStyle: halfButton,
 			DecrementButtonStyle: halfButton.Merge(core.Style{Borders: core.Edges{Left: 1, Top: 1}}),
 			ButtonLook: func() core.Style {
@@ -413,7 +412,7 @@ func (d *mcpServerDialog) timeoutInput() core.Node {
 					Color: c.Muted(), BorderColors: core.EdgeColors{Left: c.Line(), Top: c.Line()},
 					Hover:        &core.Style{Background: c.Hover(), Color: c.Text()},
 					Active:       &core.Style{Background: c.Pressed()},
-					FocusVisible: ui.FocusRing(cx, -2),
+					FocusVisible: ui.FocusRing(-2),
 					Disabled:     &core.Style{Color: c.Faint(), Background: core.Transparent},
 				}
 			},
@@ -462,14 +461,12 @@ func (d *mcpServerDialog) unmanagedNameButton(cx *core.Scope, candidate unmanage
 				return core.Style{
 					Hover:        &core.Style{Background: colors.Hover()},
 					Active:       &core.Style{Background: colors.Pressed()},
-					FocusVisible: ui.FocusRing(cx, 2),
+					FocusVisible: ui.FocusRing(2),
 					Disabled:     ui.Dimmed(),
 				}
 			},
 			Children: []core.Node{core.Text{
-				Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-				StyleFunc: ui.Colored(colors.Accent),
+				Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorAccent}),
 			}},
 		},
 	}
@@ -489,10 +486,9 @@ func (d *mcpServerDialog) unmanagedRow() core.Node {
 		if len(candidates) == 0 {
 			return core.Group(nil)
 		}
-		colors := ui.ColorsOf(cx)
 		children := make([]core.Node, 0, len(candidates)+1)
 		children = append(children, core.Text{
-			Content: "未受管控：", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted),
+			Content: "未受管控：", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 		})
 		for _, candidate := range candidates {
 			children = append(children, d.unmanagedNameButton(cx, candidate))
@@ -532,11 +528,10 @@ func (d *mcpServerDialog) node() core.Node {
 		),
 	)
 	transportLabel := core.Func(func(cx *core.Scope) core.Node {
-		c := ui.ColorsOf(cx)
-		return ui.HStack{Gap: 6, Children: []core.Node{
-			core.Text{Content: "传输方式", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
+		return core.HStack(core.Style{Gap: 6},
+			core.Text{Content: "传输方式", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 			shared.InfoTip("`stdio` 使用本地命令启动，`http` 和 `sse` 使用远程连接。"),
-		}}
+		)
 	})
 	nameField := shared.Field(shared.FieldProps{
 		Label: "名称 *", Tip: "唯一标识。会作为配置里的 MCP 名称，只能包含字母、数字、- 和 _。",

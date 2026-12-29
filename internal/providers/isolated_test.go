@@ -6,6 +6,7 @@ package providers
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -39,6 +40,11 @@ func newIsolated(t *testing.T) *isolated {
 	dataDir := testsupport.TestDir(t, "providers-data")
 	homeDir := testsupport.TestDir(t, "providers-home")
 	testsupport.SetHome(t, homeDir)
+	// 既有 DSH 用例默认针对 desktop profile；夹具预置一个已存在 profile
+	// 目录（与真实 DSH 初始化后一致），需要验证无 profile 的用例自行清空。
+	if err := os.MkdirAll(filepath.Join(homeDir, ".dsh", "profiles", "desktop"), 0o755); err != nil {
+		t.Fatalf("seed dsh desktop profile: %v", err)
+	}
 	return &isolated{
 		store:   NewProviderConfigStoreAt(dataDir),
 		env:     support.FromEnv(agents.Redirects()),
@@ -125,20 +131,47 @@ func (i *isolated) clearKey(t *testing.T, providerID string) {
 
 func (i *isolated) apply(t *testing.T, providerID string, app ProviderApp, models []string, defaultModel string, level *ReasoningLevel) {
 	t.Helper()
-	if _, err := applyProviderInner(i.store, i.env, plan(providerID, app, models, defaultModel, level)); err != nil {
-		t.Fatalf("apply %s → %s: %v", providerID, app, err)
+	profile := ""
+	if app == agentsDsh {
+		profile = "desktop"
+	}
+	i.applyProfile(t, providerID, app, profile, models, defaultModel, level)
+}
+
+func (i *isolated) applyProfile(t *testing.T, providerID string, app ProviderApp, profile string, models []string, defaultModel string, level *ReasoningLevel) {
+	t.Helper()
+	if _, err := applyProviderInner(i.store, i.env, planWithProfile(providerID, app, profile, models, defaultModel, level)); err != nil {
+		t.Fatalf("apply %s → %s/%s: %v", providerID, app, profile, err)
 	}
 }
 
 func (i *isolated) removeFrom(t *testing.T, providerID string, app ProviderApp) error {
 	t.Helper()
-	_, err := removeProviderFromAppInner(i.store, i.env, providerID, app)
+	profile := ""
+	if app == agentsDsh {
+		profile = "desktop"
+	}
+	return i.removeFromProfile(t, providerID, app, profile)
+}
+
+func (i *isolated) removeFromProfile(t *testing.T, providerID string, app ProviderApp, profile string) error {
+	t.Helper()
+	_, err := removeProviderFromAppInner(i.store, i.env, providerID, app, profile)
 	return err
 }
 
 func (i *isolated) removeExternal(t *testing.T, app ProviderApp, entryKey string) error {
 	t.Helper()
-	_, err := removeExternalEntryInner(i.env, app, entryKey)
+	profile := ""
+	if app == agentsDsh {
+		profile = "desktop"
+	}
+	return i.removeExternalProfile(t, app, profile, entryKey)
+}
+
+func (i *isolated) removeExternalProfile(t *testing.T, app ProviderApp, profile string, entryKey string) error {
+	t.Helper()
+	_, err := removeExternalEntryInner(i.env, app, profile, entryKey)
 	return err
 }
 
@@ -166,17 +199,22 @@ func providerInput(id string, protocol ProviderProtocol, baseURL string) Provide
 }
 
 func plan(providerID string, app ProviderApp, models []string, defaultModel string, level *ReasoningLevel) *ApplyProviderInput {
+	profile := ""
+	if app == agents.ProviderDsh {
+		profile = "desktop"
+	}
+	return planWithProfile(providerID, app, profile, models, defaultModel, level)
+}
+
+func planWithProfile(providerID string, app ProviderApp, profile string, models []string, defaultModel string, level *ReasoningLevel) *ApplyProviderInput {
 	return &ApplyProviderInput{
 		ProviderID:            providerID,
 		App:                   app,
+		Profile:               profile,
 		ModelIDs:              models,
 		DefaultModelID:        defaultModel,
 		DefaultReasoningLevel: level,
 	}
-}
-
-func levelPtr(level ReasoningLevel) *ReasoningLevel {
-	return &level
 }
 
 // ---------------------------------------------------------------------------
@@ -222,15 +260,20 @@ func mustWriteTOML(t *testing.T, path string, value map[string]any) {
 	mustWrite(t, path, string(serialized))
 }
 
-// findAppState：按工具键取状态卡片。
-func findAppState(t *testing.T, state *ProvidersState, app ProviderApp) *ProviderAppState {
+// findAppState：按工具键取状态卡片；带 profile 时精确匹配目标，否则取该
+// 工具的第一条（供非 DSH 与预置 desktop profile 的旧 DSH 测试使用）。
+func findAppState(t *testing.T, state *ProvidersState, app ProviderApp, profile ...string) *ProviderAppState {
 	t.Helper()
 	for i := range state.Apps {
-		if state.Apps[i].App == app {
-			return &state.Apps[i]
+		if state.Apps[i].App != app {
+			continue
 		}
+		if len(profile) > 0 && state.Apps[i].Profile != profile[0] {
+			continue
+		}
+		return &state.Apps[i]
 	}
-	t.Fatalf("状态里没有 %s 卡片", app)
+	t.Fatalf("状态里没有 %s/%v 卡片", app, profile)
 	return nil
 }
 

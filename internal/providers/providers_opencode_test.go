@@ -91,7 +91,7 @@ func TestOpencodeReapplyKeepsReasoningSettings(t *testing.T) {
 	path := seedOpencodeFile(t, home, 0, `{}`)
 	home.seedProviderWithModels(t, "p1", ProtocolOpenaiChatCompletions, "https://p1.test/v1", []string{"model-a"})
 
-	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	// 反读按同一字段还原等级。
 	state := home.state(t)
 	opencode := findAppState(t, state, agentsOpencode)
@@ -113,7 +113,7 @@ func TestOpencodeReadsBackThinkingBudgetLevel(t *testing.T) {
 	path := seedOpencodeFile(t, home, 0, `{}`)
 	home.seedProviderWithModels(t, "p1", ProtocolAnthropicMessages, "https://p1.test/anthropic", []string{"model-a"})
 
-	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	applied := mustJSON(t, mustRead(t, path))
 	if jnum(t, applied, "providers", "reins-p1", "models", "model-a", "settings", "thinking", "budgetTokens") != 16384 {
 		t.Fatalf("thinking budget: %v",
@@ -207,14 +207,14 @@ func TestOpencodeApplyWritesReasoningEffortOrThinkingBudget(t *testing.T) {
 	path := seedOpencodeFile(t, home, 0, `{}`)
 
 	home.seedProviderWithModels(t, "oai", ProtocolOpenaiChatCompletions, "https://oai.test/v1", []string{"model-a"})
-	home.apply(t, "oai", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "oai", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	applied := mustJSON(t, mustRead(t, path))
 	if jstr(t, applied, "providers", "reins-oai", "models", "model-a", "settings", "reasoningEffort") != "high" {
 		t.Fatalf("openai 系应写 reasoningEffort：%v",
 			jopt(applied, "providers", "reins-oai", "models", "model-a", "settings"))
 	}
 	// max 是 OpenAI ReasoningEffort 的独立档，openai 系必须原样直写。
-	home.apply(t, "oai", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	home.apply(t, "oai", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningMax))
 	applied = mustJSON(t, mustRead(t, path))
 	if jstr(t, applied, "providers", "reins-oai", "models", "model-a", "settings", "reasoningEffort") != "max" {
 		t.Fatalf("max 应直写 reasoningEffort：%v",
@@ -222,14 +222,14 @@ func TestOpencodeApplyWritesReasoningEffortOrThinkingBudget(t *testing.T) {
 	}
 
 	home.seedProviderWithModels(t, "ant", ProtocolAnthropicMessages, "https://ant.test/anthropic", []string{"model-a"})
-	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	applied = mustJSON(t, mustRead(t, path))
 	thinking := jpath(t, applied, "providers", "reins-ant", "models", "model-a", "settings", "thinking").(map[string]any)
 	if jstr(t, thinking, "type") != "enabled" || jnum(t, thinking, "budgetTokens") != 16_384 {
 		t.Fatalf("anthropic 包应写 thinking 预算：%v", thinking)
 	}
 	// anthropic 侧没有独立 max 预算档，max 与 xhigh 共用最高预算。
-	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningMax))
 	applied = mustJSON(t, mustRead(t, path))
 	thinking = jpath(t, applied, "providers", "reins-ant", "models", "model-a", "settings", "thinking").(map[string]any)
 	if jstr(t, thinking, "type") != "enabled" || jnum(t, thinking, "budgetTokens") != 32_768 {
@@ -237,7 +237,7 @@ func TestOpencodeApplyWritesReasoningEffortOrThinkingBudget(t *testing.T) {
 	}
 
 	// 「无」档写入 disabled，不臆造预算。
-	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", levelPtr(ReasoningOff))
+	home.apply(t, "ant", agentsOpencode, []string{"model-a"}, "model-a", new(ReasoningOff))
 	applied = mustJSON(t, mustRead(t, path))
 	thinking = jpath(t, applied, "providers", "reins-ant", "models", "model-a", "settings", "thinking").(map[string]any)
 	if jstr(t, thinking, "type") != "disabled" {

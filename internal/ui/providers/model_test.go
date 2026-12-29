@@ -9,13 +9,11 @@ import (
 	domain "reins/internal/providers"
 )
 
-func boolPointer(v bool) *bool    { return &v }
-func int64Pointer(v int64) *int64 { return &v }
-func stringPointer(v string) *string {
-	return &v
-}
+//go:fix inline
+func int64Pointer(v int64) *int64 { return new(v) }
 
-func levelPointer(v domain.ReasoningLevel) *domain.ReasoningLevel { return &v }
+//go:fix inline
+func levelPointer(v domain.ReasoningLevel) *domain.ReasoningLevel { return new(v) }
 
 func appState(mut ...func(*domain.ProviderAppState)) domain.ProviderAppState {
 	s := domain.ProviderAppState{
@@ -35,7 +33,7 @@ func appState(mut ...func(*domain.ProviderAppState)) domain.ProviderAppState {
 func testProvider(mut ...func(*domain.ProviderView)) domain.ProviderView {
 	p := domain.ProviderView{
 		ID: "openrouter", Label: "OpenRouter", Protocol: domain.ProtocolOpenaiResponses,
-		BaseURL: "https://openrouter.test/v1", APIKey: stringPointer("sk-test-secret"), Models: []domain.ProviderModelView{},
+		BaseURL: "https://openrouter.test/v1", APIKey: new("sk-test-secret"), Models: []domain.ProviderModelView{},
 	}
 	for _, fn := range mut {
 		fn(&p)
@@ -53,7 +51,7 @@ func testModel(id string, mut ...func(*domain.ProviderModelView)) domain.Provide
 
 func testEntry(providerID string, mut ...func(*domain.ProviderAppEntry)) domain.ProviderAppEntry {
 	e := domain.ProviderAppEntry{
-		Key: "reins-" + providerID, Status: domain.EntryStatusApplied, ProviderID: stringPointer(providerID),
+		Key: "reins-" + providerID, Status: domain.EntryStatusApplied, ProviderID: new(providerID),
 		ModelIDs: []string{}, Notes: []string{},
 	}
 	for _, fn := range mut {
@@ -178,8 +176,8 @@ func TestTriStateCapabilityValues(t *testing.T) {
 		back *bool
 	}{
 		{nil, "", nil},
-		{boolPointer(true), "true", boolPointer(true)},
-		{boolPointer(false), "false", boolPointer(false)},
+		{new(true), "true", new(true)},
+		{new(false), "false", new(false)},
 	}
 	for _, tc := range cases {
 		if got := triStateValue(tc.in); got != tc.str {
@@ -241,10 +239,10 @@ func TestEntriesForProviderAndAppliedApps(t *testing.T) {
 		}),
 		appState(func(s *domain.ProviderAppState) { s.App = agents.ProviderPi }),
 	}, []domain.ProviderView{testProvider()})
-	if got := providerAppliedApps(state, "openrouter"); !slices.Equal(got, []domain.ProviderApp{agents.ProviderCodex}) {
+	if got := providerAppliedTargets(state, "openrouter"); !slices.Equal(got, []providerTarget{{App: agents.ProviderCodex}}) {
 		t.Fatalf("applied apps = %v", got)
 	}
-	if got := providerAppliedApps(stateOf([]domain.ProviderAppState{appState()}, []domain.ProviderView{testProvider()}), "openrouter"); len(got) != 0 {
+	if got := providerAppliedTargets(stateOf([]domain.ProviderAppState{appState()}, []domain.ProviderView{testProvider()}), "openrouter"); len(got) != 0 {
 		t.Fatalf("not applied = %v", got)
 	}
 }
@@ -271,7 +269,7 @@ func TestProviderApplyTargets(t *testing.T) {
 	}
 
 	blocked := testProvider(func(p *domain.ProviderView) {
-		p.APIKey = stringPointer("")
+		p.APIKey = new("")
 		p.Protocol = domain.ProtocolAnthropicMessages
 		p.Models = nil
 	})
@@ -348,7 +346,7 @@ func TestInitialApplySelection(t *testing.T) {
 	}
 
 	appStateValue := appState(func(s *domain.ProviderAppState) {
-		s.Entries = []domain.ProviderAppEntry{appliedEntry([]string{"model-b", "model-a"}, stringPointer("model-b"))}
+		s.Entries = []domain.ProviderAppEntry{appliedEntry([]string{"model-b", "model-a"}, new("model-b"))}
 	})
 	got := initialApplySelection(&appStateValue, catalog)
 	if !slices.Equal(got.ModelIDs, []string{"model-b", "model-a"}) || got.DefaultModelID != "model-b" || got.DefaultReasoningLevel != nil {
@@ -356,7 +354,7 @@ func TestInitialApplySelection(t *testing.T) {
 	}
 
 	app := appState(func(s *domain.ProviderAppState) {
-		s.Entries = []domain.ProviderAppEntry{appliedEntry([]string{"model-a", "removed"}, stringPointer("removed"))}
+		s.Entries = []domain.ProviderAppEntry{appliedEntry([]string{"model-a", "removed"}, new("removed"))}
 	})
 	got = initialApplySelection(&app, catalog)
 	if !slices.Equal(got.ModelIDs, []string{"model-a"}) || got.DefaultModelID != "model-a" || got.DefaultReasoningLevel != nil {
@@ -449,7 +447,7 @@ func TestToolLevelOptions(t *testing.T) {
 				m.ReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}
 			}),
 			testModel("model-b", func(m *domain.ProviderModelView) {
-				m.Reasoning = boolPointer(false)
+				m.Reasoning = new(false)
 			}),
 		}
 	})
@@ -457,7 +455,7 @@ func TestToolLevelOptions(t *testing.T) {
 		s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}
 		s.Entries = []domain.ProviderAppEntry{testEntry("openrouter", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-a"}
-			e.DefaultModelID = stringPointer("model-a")
+			e.DefaultModelID = new("model-a")
 		})}
 	})
 	want = []levelOption{
@@ -474,7 +472,7 @@ func TestToolLevelOptions(t *testing.T) {
 		s.SupportedReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}
 		s.Entries = []domain.ProviderAppEntry{testEntry("openrouter", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-b"}
-			e.DefaultModelID = stringPointer("model-b")
+			e.DefaultModelID = new("model-b")
 		})}
 	})
 	want = []levelOption{
@@ -521,8 +519,8 @@ func TestMergeFetchedModels(t *testing.T) {
 		return row
 	}()}
 	added, skipped := mergeFetchedModels(existing, []domain.FetchedModel{
-		{ID: "glm-4.5", Name: stringPointer("GLM 4.5")},
-		{ID: "glm-4.6", Name: stringPointer("GLM 4.6")},
+		{ID: "glm-4.5", Name: new("GLM 4.5")},
+		{ID: "glm-4.6", Name: new("GLM 4.6")},
 	})
 	if len(skipped) != 1 || skipped[0].ID != "glm-4.5" {
 		t.Fatalf("skipped = %+v", skipped)
@@ -554,7 +552,7 @@ func TestMergeFetchedModels(t *testing.T) {
 
 func TestProviderApplyInput(t *testing.T) {
 	baseAppState := appState()
-	input := providerApplyInput(&baseAppState, testProvider(), agents.ProviderCodex, applySelection{
+	input := providerApplyInput(&baseAppState, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5", "glm-4.6"}, DefaultModelID: "glm-4.6", DefaultReasoningLevel: levelPointer(domain.ReasoningHigh),
 	})
 	if input.ProviderID != "openrouter" || input.App != agents.ProviderCodex || !slices.Equal(input.ModelIDs, []string{"glm-4.5", "glm-4.6"}) ||
@@ -562,7 +560,7 @@ func TestProviderApplyInput(t *testing.T) {
 		!input.PreserveDefaultModel || input.ModelReasoningLevels != nil {
 		t.Fatalf("input = %+v", input)
 	}
-	input = providerApplyInput(&baseAppState, testProvider(), agents.ProviderCodex, applySelection{
+	input = providerApplyInput(&baseAppState, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs:       []string{"glm-4.5", "glm-4.6"},
 		DefaultModelID: "glm-4.6",
 		ModelReasoningLevels: map[string]domain.ReasoningLevel{
@@ -579,21 +577,21 @@ func TestProviderApplyInput(t *testing.T) {
 		s.Additive = true
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningLow)
 	})
-	input = providerApplyInput(&additive, testProvider(), agents.ProviderCodex, applySelection{
+	input = providerApplyInput(&additive, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5"}, DefaultModelID: "glm-4.5", DefaultReasoningLevel: levelPointer(domain.ReasoningHigh),
 	})
 	if input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningLow {
 		t.Fatalf("additive level = %v", input.DefaultReasoningLevel)
 	}
 	additive = appState(func(s *domain.ProviderAppState) { s.Additive = true })
-	input = providerApplyInput(&additive, testProvider(), agents.ProviderCodex, applySelection{
+	input = providerApplyInput(&additive, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5"}, DefaultModelID: "glm-4.5", DefaultReasoningLevel: levelPointer(domain.ReasoningHigh),
 	})
 	if input.DefaultReasoningLevel != nil {
 		t.Fatalf("additive no default = %v", *input.DefaultReasoningLevel)
 	}
 	app := appState()
-	input = providerApplyInput(&app, testProvider(), agents.ProviderCodex, applySelection{
+	input = providerApplyInput(&app, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5"}, DefaultModelID: "glm-4.5", DefaultReasoningLevel: levelPointer(domain.ReasoningMedium),
 	})
 	if input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningMedium {
@@ -603,19 +601,19 @@ func TestProviderApplyInput(t *testing.T) {
 		p.Models = []domain.ProviderModelView{testModel("glm-4.5", func(m *domain.ProviderModelView) {
 			m.ReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow}
 		})}
-	}), agents.ProviderCodex, applySelection{
+	}), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5"}, DefaultModelID: "glm-4.5", DefaultReasoningLevel: levelPointer(domain.ReasoningHigh),
 	})
 	if input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningHigh {
 		t.Fatalf("narrowed catalog should keep current = %v", input.DefaultReasoningLevel)
 	}
-	input = providerApplyInput(&app, testProvider(), agents.ProviderCodex, applySelection{
+	input = providerApplyInput(&app, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5"}, DefaultModelID: "glm-4.5",
 	})
 	if input.DefaultReasoningLevel != nil {
 		t.Fatal("nil chosen level expected")
 	}
-	input = providerApplyInput(nil, testProvider(), agents.ProviderCodex, applySelection{
+	input = providerApplyInput(nil, testProvider(), targetOfApp(agents.ProviderCodex), applySelection{
 		ModelIDs: []string{"glm-4.5"}, DefaultModelID: "glm-4.5", DefaultReasoningLevel: levelPointer(domain.ReasoningHigh),
 	})
 	if input.DefaultReasoningLevel != nil || !slices.Equal(input.ModelIDs, []string{"glm-4.5"}) {
@@ -633,7 +631,7 @@ func TestPerModelReasoningOptionsAndDefaults(t *testing.T) {
 				m.ReasoningLevels = nil
 			}),
 			testModel("model-c", func(m *domain.ProviderModelView) {
-				m.Reasoning = boolPointer(false)
+				m.Reasoning = new(false)
 				m.ReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}
 			}),
 			testModel("model-d", func(m *domain.ProviderModelView) {
@@ -719,11 +717,11 @@ func TestProviderSyncInputModelReasoningLevels(t *testing.T) {
 	baseApps := []domain.ProviderAppState{appState(func(s *domain.ProviderAppState) {
 		s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"glm-4.5", "glm-4.6"}
-			e.DefaultModelID = stringPointer("glm-4.5")
+			e.DefaultModelID = new("glm-4.5")
 		})}
 	})}
 	input := providerSyncInput(
-		stateOf(baseApps, []domain.ProviderView{target}), target, agents.ProviderCodex,
+		stateOf(baseApps, []domain.ProviderView{target}), target, targetOfApp(agents.ProviderCodex),
 		[]string{"glm-4.5", "glm-4.6"},
 		map[string]domain.ReasoningLevel{"glm-4.5": domain.ReasoningHigh, "glm-4.6": domain.ReasoningLow, "other": domain.ReasoningMax},
 	)
@@ -731,7 +729,7 @@ func TestProviderSyncInputModelReasoningLevels(t *testing.T) {
 		input.ModelReasoningLevels["glm-4.6"] != domain.ReasoningLow {
 		t.Fatalf("sync model reasoning levels = %v", input.ModelReasoningLevels)
 	}
-	if legacy := providerSyncInput(stateOf(baseApps, []domain.ProviderView{target}), target, agents.ProviderCodex, []string{"glm-4.5"}, nil); legacy.ModelReasoningLevels != nil {
+	if legacy := providerSyncInput(stateOf(baseApps, []domain.ProviderView{target}), target, targetOfApp(agents.ProviderCodex), []string{"glm-4.5"}, nil); legacy.ModelReasoningLevels != nil {
 		t.Fatalf("legacy sync input should not carry model levels: %v", legacy.ModelReasoningLevels)
 	}
 }
@@ -756,7 +754,7 @@ func TestProviderSyncApps(t *testing.T) {
 		}),
 	}, []domain.ProviderView{target})
 	apps := providerSyncApps(state, target)
-	if len(apps) != 2 || apps[0].App != agents.ProviderCodex || apps[1].App != agents.ProviderClaude {
+	if len(apps) != 2 || apps[0].Target.App != agents.ProviderCodex || apps[1].Target.App != agents.ProviderClaude {
 		t.Fatalf("sync apps = %+v", apps)
 	}
 	if len(apps[0].Blockers) != 0 || len(apps[1].Blockers) != 0 {
@@ -765,7 +763,7 @@ func TestProviderSyncApps(t *testing.T) {
 
 	blockedTarget := testProvider(func(p *domain.ProviderView) {
 		p.ID = "glm"
-		p.APIKey = stringPointer("")
+		p.APIKey = new("")
 		p.Models = []domain.ProviderModelView{testModel("glm-4.5")}
 	})
 	blockedApps := providerSyncApps(stateOf([]domain.ProviderAppState{
@@ -804,7 +802,7 @@ func TestInitialSyncSelection(t *testing.T) {
 			s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) { e.ModelIDs = []string{"glm-4.6"} })}
 		}),
 	}
-	got := initialSyncSelection(stateOf(apps, []domain.ProviderView{target}), target, []domain.ProviderApp{agents.ProviderCodex, agents.ProviderClaude})
+	got := initialSyncSelection(stateOf(apps, []domain.ProviderView{target}), target, []providerTarget{targetOfApp(agents.ProviderCodex), targetOfApp(agents.ProviderClaude)})
 	if !slices.Equal(got, []string{"glm-4.5", "glm-4.6"}) {
 		t.Fatalf("selection = %v", got)
 	}
@@ -815,7 +813,7 @@ func TestInitialSyncSelection(t *testing.T) {
 	fallbackApps := []domain.ProviderAppState{appState(func(s *domain.ProviderAppState) {
 		s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) { e.ModelIDs = []string{"glm-legacy"} })}
 	})}
-	got = initialSyncSelection(stateOf(fallbackApps, []domain.ProviderView{fallbackTarget}), fallbackTarget, []domain.ProviderApp{agents.ProviderCodex})
+	got = initialSyncSelection(stateOf(fallbackApps, []domain.ProviderView{fallbackTarget}), fallbackTarget, []providerTarget{targetOfApp(agents.ProviderCodex)})
 	if !slices.Equal(got, []string{"glm-4.6"}) {
 		t.Fatalf("fallback = %v", got)
 	}
@@ -831,16 +829,16 @@ func TestProviderSyncInput(t *testing.T) {
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
 		s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"glm-4.5", "glm-4.6"}
-			e.DefaultModelID = stringPointer("glm-4.5")
+			e.DefaultModelID = new("glm-4.5")
 		})}
 	})}
-	input := providerSyncInput(stateOf(baseApps, []domain.ProviderView{target}), target, agents.ProviderCodex, []string{"glm-4.6"}, nil)
+	input := providerSyncInput(stateOf(baseApps, []domain.ProviderView{target}), target, targetOfApp(agents.ProviderCodex), []string{"glm-4.6"}, nil)
 	if input.ProviderID != "glm" || input.App != agents.ProviderCodex || !slices.Equal(input.ModelIDs, []string{"glm-4.6"}) ||
 		input.DefaultModelID != "glm-4.6" || input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningHigh ||
 		!input.PreserveDefaultModel {
 		t.Fatalf("fallback default = %+v", input)
 	}
-	input = providerSyncInput(stateOf(baseApps, []domain.ProviderView{target}), target, agents.ProviderCodex, []string{"glm-4.5", "glm-4.6"}, nil)
+	input = providerSyncInput(stateOf(baseApps, []domain.ProviderView{target}), target, targetOfApp(agents.ProviderCodex), []string{"glm-4.5", "glm-4.6"}, nil)
 	if input.DefaultModelID != "glm-4.5" || input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningHigh {
 		t.Fatalf("keep default = %+v", input)
 	}
@@ -856,10 +854,10 @@ func TestProviderSyncInput(t *testing.T) {
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
 		s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"glm-4.5"}
-			e.DefaultModelID = stringPointer("glm-4.5")
+			e.DefaultModelID = new("glm-4.5")
 		})}
 	})}
-	input = providerSyncInput(stateOf(narrowApps, []domain.ProviderView{narrow}), narrow, agents.ProviderCodex, []string{"glm-4.5"}, nil)
+	input = providerSyncInput(stateOf(narrowApps, []domain.ProviderView{narrow}), narrow, targetOfApp(agents.ProviderCodex), []string{"glm-4.5"}, nil)
 	if input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningHigh || input.DefaultModelID != "glm-4.5" {
 		t.Fatalf("narrowed = %+v", input)
 	}
@@ -869,10 +867,10 @@ func TestProviderSyncInput(t *testing.T) {
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
 		s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"glm-4.5"}
-			e.DefaultModelID = stringPointer("glm-4.5")
+			e.DefaultModelID = new("glm-4.5")
 		})}
 	})}
-	input = providerSyncInput(stateOf(unsupported, []domain.ProviderView{target}), target, agents.ProviderCodex, []string{"glm-4.5"}, nil)
+	input = providerSyncInput(stateOf(unsupported, []domain.ProviderView{target}), target, targetOfApp(agents.ProviderCodex), []string{"glm-4.5"}, nil)
 	if input.DefaultReasoningLevel != nil {
 		t.Fatalf("unsupported level should drop, got %v", *input.DefaultReasoningLevel)
 	}
@@ -883,10 +881,10 @@ func TestProviderSyncInput(t *testing.T) {
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningHigh)
 		s.Entries = []domain.ProviderAppEntry{testEntry("glm", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"glm-4.5"}
-			e.DefaultModelID = stringPointer("glm-4.5")
+			e.DefaultModelID = new("glm-4.5")
 		})}
 	})}
-	input = providerSyncInput(stateOf(additiveApps, []domain.ProviderView{target}), target, agents.ProviderCodex, []string{"glm-4.5"}, nil)
+	input = providerSyncInput(stateOf(additiveApps, []domain.ProviderView{target}), target, targetOfApp(agents.ProviderCodex), []string{"glm-4.5"}, nil)
 	if input.DefaultReasoningLevel == nil || *input.DefaultReasoningLevel != domain.ReasoningHigh {
 		t.Fatalf("additive level = %+v", input)
 	}
@@ -897,8 +895,8 @@ func TestProviderSyncTargets(t *testing.T) {
 		t.Fatalf("empty = %+v", got)
 	}
 	apps := []providerSyncApp{
-		{App: agents.ProviderCodex, Blockers: []string{"协议不兼容。"}},
-		{App: agents.ProviderClaude, Blockers: []string{"未设 API Key。", "协议不兼容。"}},
+		{Target: targetOfApp(agents.ProviderCodex), Blockers: []string{"协议不兼容。"}},
+		{Target: targetOfApp(agents.ProviderClaude), Blockers: []string{"未设 API Key。", "协议不兼容。"}},
 	}
 	got := providerSyncTargets(apps)
 	if len(got.Targets) != 0 {
@@ -911,10 +909,10 @@ func TestProviderSyncTargets(t *testing.T) {
 		t.Fatalf("button title = %q", got.ButtonTitle)
 	}
 	partial := providerSyncTargets([]providerSyncApp{
-		{App: agents.ProviderCodex, Blockers: []string{}},
-		{App: agents.ProviderClaude, Blockers: []string{"未设 API Key。"}},
+		{Target: targetOfApp(agents.ProviderCodex), Blockers: []string{}},
+		{Target: targetOfApp(agents.ProviderClaude), Blockers: []string{"未设 API Key。"}},
 	})
-	if !slices.Equal(partial.Targets, []domain.ProviderApp{agents.ProviderCodex}) || !slices.Equal(partial.SkipLines, []string{"Claude Code（未设 API Key）"}) || partial.ButtonTitle != "" {
+	if !slices.Equal(partial.Targets, []providerTarget{targetOfApp(agents.ProviderCodex)}) || !slices.Equal(partial.SkipLines, []string{"Claude Code（未设 API Key）"}) || partial.ButtonTitle != "" {
 		t.Fatalf("partial = %+v", partial)
 	}
 }
@@ -1004,8 +1002,8 @@ func TestFormToInput(t *testing.T) {
 	row.ID = "m1"
 	row.ContextWindow = int64Pointer(128000)
 	row.MaxOutputTokens = nil
-	row.SupportsImages = boolPointer(false)
-	row.Reasoning = boolPointer(true)
+	row.SupportsImages = new(false)
+	row.Reasoning = new(true)
 	row.ReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow}
 	state.Models = []ProviderModelForm{row}
 	input := formToInput(state, domain.WriteModeUpdate)
@@ -1053,7 +1051,7 @@ func TestToolDefaultInputs(t *testing.T) {
 		s.Entries = []domain.ProviderAppEntry{
 			testEntry("openrouter", func(e *domain.ProviderAppEntry) {
 				e.ModelIDs = []string{"model-a", "model-b"}
-				e.DefaultModelID = stringPointer("model-a")
+				e.DefaultModelID = new("model-a")
 			}),
 			testEntry("other-provider", func(e *domain.ProviderAppEntry) {
 				e.ModelIDs = []string{"model-x"}
@@ -1079,7 +1077,7 @@ func TestToolDefaultInputs(t *testing.T) {
 	app = appState(func(s *domain.ProviderAppState) {
 		s.Entries = []domain.ProviderAppEntry{testEntry("openrouter", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-a", "model-b"}
-			e.DefaultModelID = stringPointer("model-b")
+			e.DefaultModelID = new("model-b")
 		})}
 		s.DefaultReasoningLevel = levelPointer(domain.ReasoningLow)
 	})
@@ -1097,7 +1095,7 @@ func TestToolDefaultInputs(t *testing.T) {
 	option := toolDefaultModelOptions(appState(func(s *domain.ProviderAppState) {
 		s.Entries = []domain.ProviderAppEntry{testEntry("openrouter", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-a", "model-b"}
-			e.DefaultModelID = stringPointer("model-a")
+			e.DefaultModelID = new("model-a")
 		})}
 	}), providers)[1]
 	input := toolDefaultModelInput(appWithDefault, option)
@@ -1109,7 +1107,7 @@ func TestToolDefaultInputs(t *testing.T) {
 	app = appState(func(s *domain.ProviderAppState) {
 		s.Entries = []domain.ProviderAppEntry{testEntry("openrouter", func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-a"}
-			e.DefaultModelID = stringPointer("model-a")
+			e.DefaultModelID = new("model-a")
 		})}
 	})
 	in := toolDefaultReasoningInput(app, "high")
@@ -1129,8 +1127,8 @@ func TestModelRowTristateAndChips(t *testing.T) {
 	row := emptyModelForm("m")
 	row.ContextWindow = int64Pointer(128000)
 	row.MaxOutputTokens = int64Pointer(1500)
-	row.SupportsImages = boolPointer(true)
-	row.Reasoning = boolPointer(true)
+	row.SupportsImages = new(true)
+	row.Reasoning = new(true)
 	row.ReasoningLevels = []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}
 	chips := modelCapabilityChips(row)
 	want := []string{"上下文 128K", "输出 1.5K", "图像", "思考 低/高"}
@@ -1139,19 +1137,19 @@ func TestModelRowTristateAndChips(t *testing.T) {
 	}
 
 	// 已有非空等级保持不补默认
-	applyReasoningTriState(&row, boolPointer(true))
+	applyReasoningTriState(&row, new(true))
 	if !slices.Equal(row.ReasoningLevels, []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}) {
 		t.Fatalf("existing levels preserved = %v", row.ReasoningLevels)
 	}
 	// 空数组保留，不补默认
 	emptyRow := emptyModelForm("e")
 	emptyRow.ReasoningLevels = []domain.ReasoningLevel{}
-	applyReasoningTriState(&emptyRow, boolPointer(true))
+	applyReasoningTriState(&emptyRow, new(true))
 	if emptyRow.ReasoningLevels == nil || len(emptyRow.ReasoningLevels) != 0 {
 		t.Fatalf("empty slice should be preserved non-nil, got %#v", emptyRow.ReasoningLevels)
 	}
 	fresh := emptyModelForm("f")
-	applyReasoningTriState(&fresh, boolPointer(true))
+	applyReasoningTriState(&fresh, new(true))
 	if !slices.Equal(fresh.ReasoningLevels, []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningMedium, domain.ReasoningHigh}) {
 		t.Fatalf("default levels = %v", fresh.ReasoningLevels)
 	}
@@ -1161,8 +1159,8 @@ func TestModelRowTristateAndChips(t *testing.T) {
 		t.Fatalf("supports -> undefined = %+v", fresh)
 	}
 	// 支持 -> 不支持 清空等级
-	fresh.Reasoning = boolPointer(true)
-	applyReasoningTriState(&fresh, boolPointer(false))
+	fresh.Reasoning = new(true)
+	applyReasoningTriState(&fresh, new(false))
 	if fresh.Reasoning == nil || *fresh.Reasoning || fresh.ReasoningLevels != nil {
 		t.Fatalf("supports -> no = %+v", fresh)
 	}
@@ -1221,8 +1219,8 @@ func TestApplyModelsDevMetaOnlyFillsBlanks(t *testing.T) {
 	meta := domain.ModelsDevMeta{
 		ContextWindow:   int64Pointer(9999),
 		MaxOutputTokens: int64Pointer(8192),
-		SupportsImages:  boolPointer(true),
-		Reasoning:       boolPointer(true),
+		SupportsImages:  new(true),
+		Reasoning:       new(true),
 		ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow},
 	}
 	applyModelsDevMeta(&target, meta)

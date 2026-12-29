@@ -62,7 +62,6 @@ func chartAriaLabel(hourMode bool) string {
 }
 
 func trendChart(cx *core.Scope, input chartInput) core.Node {
-	colors := ui.ColorsOf(cx)
 	hover := core.NewSignal(cx, -1)
 	width := core.NewSignal(cx, 0.0)
 	tooltipWidth := core.NewSignal(cx, 0.0)
@@ -100,14 +99,10 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 					core.Text{
 						Content:       r.Label,
 						MaxLines:      1,
-						EllipsizeMode: core.EllipsizeTail,
-						Style:         ui.TypeCaption,
-						StyleFunc:     ui.Colored(colors.Text),
+						EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 					},
 					strongValue(core.Text{
-						Content:   shared.FormatTokenCount(r.Total),
-						Style:     ui.TypeCaption,
-						StyleFunc: ui.Colored(colors.Text),
+						Content: shared.FormatTokenCount(r.Total), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 					}),
 				},
 			})
@@ -131,10 +126,7 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 		if current < 0 {
 			current = last
 		}
-		next := current + delta
-		if next < 0 {
-			next = 0
-		}
+		next := max(current+delta, 0)
 		if next > last {
 			next = last
 		}
@@ -318,17 +310,13 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 								TestID:        "usage-chart-tooltip-title",
 								Content:       chartTooltipTitle(bucket, hourMode),
 								MaxLines:      1,
-								EllipsizeMode: core.EllipsizeTail,
-								Style:         ui.TypeCaption,
-								StyleFunc:     ui.Colored(colors.Text),
+								EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 							}),
 						}
 						if len(rows) == 0 {
 							children = append(children, core.Text{
-								TestID:    "usage-chart-tooltip-empty",
-								Content:   "无消耗",
-								Style:     ui.TypeCaption,
-								StyleFunc: ui.Colored(colors.Muted),
+								TestID:  "usage-chart-tooltip-empty",
+								Content: "无消耗", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 							})
 							return shared.StackGap(3, children...)
 						}
@@ -339,14 +327,10 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 								fillCaption(core.Text{
 									Content:       r.Label,
 									MaxLines:      1,
-									EllipsizeMode: core.EllipsizeTail,
-									Style:         ui.TypeCaption,
-									StyleFunc:     ui.Colored(colors.Text),
+									EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 								}),
 								strongValue(core.Text{
-									Content:   shared.FormatTokenCount(r.Value),
-									Style:     ui.TypeCaption,
-									StyleFunc: ui.Colored(colors.Text),
+									Content: shared.FormatTokenCount(r.Value), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 								}),
 							))
 						}
@@ -357,15 +341,11 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 								Children: []core.Node{
 									shared.Row(
 										semiboldCaption(core.Text{
-											Content:   "合计",
-											Style:     ui.TypeCaption,
-											StyleFunc: ui.Colored(colors.Text),
+											Content: "合计", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 										}),
 										shared.Spacer(),
 										strongValue(core.Text{
-											Content:   shared.FormatTokenCount(tooltipRowsTotal(rows)),
-											Style:     ui.TypeCaption,
-											StyleFunc: ui.Colored(colors.Text),
+											Content: shared.FormatTokenCount(tooltipRowsTotal(rows)), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 										}),
 									),
 								},
@@ -389,7 +369,7 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 			Height: core.Pt(chartHeight),
 		},
 		StyleFunc: func() core.Style {
-			return core.Style{FocusVisible: ui.FocusRing(cx, 2)}
+			return core.Style{FocusVisible: ui.FocusRing(2)}
 		},
 		OnLayout: func(bounds core.Bounds) {
 			width.Set(float64(bounds.Size.Width))

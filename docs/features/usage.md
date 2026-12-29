@@ -30,7 +30,7 @@
   - **模块级/跨进入保留的筛选偏好**：`windowDays`（默认 1/今日）、`selectedSource`（默认 `"all"`）、`selectedModel`（默认 `"all"`）；离开会话统计再回来保留上次筛选偏好（页面数据每次进入重拉；统计内容状态实例级）。
   - 实例级：`stats`、`loading`、`error`；首次 `onMounted(loadUsageStats)`；`loadUsageStats`：loading=true、error=null、成功 `stats=GetUsageStats()`、失败 `error=extractErrorMessage(err,"用量数据加载失败")`（注意旧 fallback 无尾句号）、finally loading=false；**失败不清空旧 stats**（已有数据显示中保留并顶部显示错误条）。
   - `setWindowDays(days)` 直接设置；`setSelectedSource(source)` 即使同值也写入来源并**总把 selectedModel 重置为 `"all"`**（也是 `clearFilters()` 的唯一入口）；`setSelectedModel(model)` 直接设置。
-- 工具栏（页头下方独立一行，左对齐）：Agent 下拉（label「Agent」/aria-label「选择 Agent 工具」；选项标题：all→「全部」，否则 product name；原生 title 长模型/来源可读）；模型下拉（label「模型」/aria-label「选择模型」；选项 title：all→「全部模型」否则模型名）；时间窗口分段按钮组（role=group aria-label「时间窗口」；每个按钮选中态 `is-active` 当 `option.days===windowDays`；点击 setWindowDays）；刷新按钮（`aria-busy=loading`、disabled=loading、文案 `loading ? "刷新中" : "刷新"`、固定 min-width 防位移）。
+- 工具栏（页头下方独立一行，左对齐）：Agent 下拉（label「Agent」/aria-label「选择 Agent 工具」；选项标题：all→「全部」，否则 product name；原生 title 长模型/来源可读）；模型下拉（label「模型」/aria-label「选择模型」；选项 title：all→「全部模型」否则模型名；支持搜索过滤，搜索框 placeholder「搜索模型」、无匹配「没有匹配的模型。」）；时间窗口分段按钮组（role=group aria-label「时间窗口」；每个按钮选中态 `is-active` 当 `option.days===windowDays`；点击 setWindowDays）；刷新按钮（`aria-busy=loading`、disabled=loading、文案 `loading ? "刷新中" : "刷新"`、固定 min-width 防位移）。
 - 错误条：`error` 非空显示在内容顶部（红色文案 +「重试」按钮，点击 loadUsageStats 重新加载并显示 loading）；常驻直到下一次加载开始/成功（`loadUsageStats` 启动清 error）。
 - 首次加载态（`loading && !stats`）：文案 `正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…` + 进度条（reduced-motion 静态），不显示耗时数字；有 stats 时刷新不显示此块，只禁用刷新按钮显示「刷新中」。
 - 无 stats 且非首次加载（无数据/失败后无数据）→ 空态「暂无用量数据」；数据存在时渲染指标行 + 图表卡。

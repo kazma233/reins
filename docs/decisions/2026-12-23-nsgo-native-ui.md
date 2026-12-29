@@ -28,7 +28,7 @@
 
 - 主窗口沿用产品契约：标题 `Reins`，初始与最小内容尺寸 1200×800（`nsgo.WindowSize` + `nsgo.WindowConstraints`），关闭主窗口退出应用；按 NSGo 默认 app ID 单实例通道聚焦已有窗口（不再新增多开语义）。
 - 左侧模式栏与页面保持功能；2026-12-24 起将「配置与分发」拆为 **Skills**、**MCP** 两个平级顶层页（见 [Skills/MCP 顶层页信息架构](2026-12-24-skills-mcp-toplevel-information-architecture.md)），模型配置、历史会话、会话统计以及底部关于页保持。
-- 会话工作区切模式后再回来保持原有状态（搜索词、排序、已加载页、列表数据、滚动位置）；由根 scope 持有对应状态/控制器实现，不依赖旧 Vue `KeepAlive`。
+- 会话工作区：离开历史会话模式即销毁页面状态、重进重新加载；页面内进入详情时列表视图保持挂载并保留滚动位置，返回列表不丢滚动与行视图，同会话重开恢复详情滚动；不依赖旧 Vue `KeepAlive`。
 - 主题使用 NSGo `core.Theme` 的 light/dark 两套 palette，跟随系统（不设置 `appearance` 固定值）；现有 Reins 设计语言令牌映射进单一 Go 主题定义；Canvas 图表（会话统计）通过主题相关信号/`cx.ResolveColor` 随深浅色重绘。
 - 不保留旧界面 DOM/CSS 的精确布局、CSS 变量、WebView 字体栈实现；中文字体回退在 NSGo 主题字体配置与平台验证中重新确认。
 

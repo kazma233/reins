@@ -40,11 +40,11 @@
 
 - **同心圆角**：`outerRadius = innerRadius + padding + borderWidth`。全出血色带按 `外圆角 - 1px 边框`（卡片 12→11，弹窗 16→15）；嵌套 Inset/控件用 `ui.RadiusInset`/`ui.RadiusControl`（8），小标记用 `ui.RadiusSmall`（4）；确有均匀 padding 的独立嵌套面按公式检查，padding 超过 24 或刻意不对称时按独立表面处理。当前实现要审计同级嵌套圆角是否相同。
 - **光学对齐**：带前后图标的自定义按钮，图标侧 padding 比文字侧少约 2px；播放三角、星形等不对称 glyph 在 SVG/包装层微调；列表展开区、正文、徽标左缘按标题文字同轴而非容器左缘（见 §5）。
-- **阴影表达提层，边框表达结构**：仅用于区分深度的边界改透明 1px border + 透明黑白 alpha 分层阴影环（浅色 `ui.Black(0.06/0.06/0.04)`，深色 `ui.White(0.08)` ring）；分隔线、表格线、选中态、表单输入仍保留真实 border；焦点环由 `ui.FocusRing(cx, …)` 承担。透明 border 保证 forced-colors 下仍有边缘。不写十六进制/oklch 字面量，统一用 `ui.Black/White` 透明 alpha。
+- **阴影表达提层，边框表达结构**：仅用于区分深度的边界改透明 1px border + 透明黑白 alpha 分层阴影环（浅色 `ui.Black(0.06/0.06/0.04)`，深色 `ui.White(0.08)` ring）；分隔线、表格线、选中态、表单输入仍保留真实 border；焦点环由 `ui.FocusRing(…)` 承担。透明 border 保证 forced-colors 下仍有边缘。不写十六进制/oklch 字面量，统一用 `ui.Black/White` 透明 alpha。
 - **内容图片描边**：会话内 data URI 图片等真实内容图片加 1px 内缩 `outline` 感：浅色纯黑 10% alpha、深色纯白 10% alpha；不用调色板近黑、带色 neutral 或 Accent 描边；透明 logo/插画不加。
-- **Hover 只给有悬停能力指针**：NSGo `ui.Hovered(cx)` 与状态样式只在真实 hover 上报；不在触屏目标保留挂起选中态。
+- **Hover 只给有悬停能力指针**：NSGo `ui.Hovered()` 与状态样式只在真实 hover 上报；不在触屏目标保留挂起选中态。
 - **滚动不穿透**：弹窗/抽屉/弹层滚动区设置 NSGo 的 overscroll contain 等价物；若框架控件当前能力不足按缺口记录，不让滚动传给背景页面。
-- **图标**：统一 `icons/lucide`，`currentColor`/`ui.IconOf` 继承语义色，不写死 `fill`/`stroke` hex；默认轮廓、填充只表示激活/选中态（若图标集提供成对形态）。描边随相邻文字字重：400→1.5px、500/600→2px、700 或强调独立图标→2.5px（渲染像素，24 网格缩放需补偿）；行内图标 1em–1.25em；图标按钮必须有可访问名称；RTL 只镜像方向性图标（返回/前进、导航 chevron、列表缩进），不镜像 logo、勾选、媒体播放。当前不做 RTL，但保留 NSGo `LayoutDirection` 空间。
+- **图标**：统一 `icons/lucide`，`currentColor`/`core.Icon` 继承语义色，不写死 `fill`/`stroke` hex；默认轮廓、填充只表示激活/选中态（若图标集提供成对形态）。描边随相邻文字字重：400→1.5px、500/600→2px、700 或强调独立图标→2.5px（渲染像素，24 网格缩放需补偿）；行内图标 1em–1.25em；图标按钮必须有可访问名称；RTL 只镜像方向性图标（返回/前进、导航 chevron、列表缩进），不镜像 logo、勾选、媒体播放。当前不做 RTL，但保留 NSGo `LayoutDirection` 空间。
 - **动效边界**：转场/进入/退出/图标切换归 `better-motion`；高频 hover/页签不做动画；浮层只做必要 fade/pop；状态更新不得重挂弹窗重播入场动画（见 `shared.Dialog` 稳定挂载契约）。
 - **验证**：无浏览器时逐项从代码核对状态（hover/pressed/selected/loading/empty/disabled）与浅/深语义；可运行 `nsgotest` 做几何/交互断言与隔离 HOME 截图；视觉验证缺口在报告中标注 Not verified，不伪造截图结论。
 
@@ -60,8 +60,8 @@
 | 动作与选中 | `Accent()` / `OnAccent()` / `AccentFill()`；tint 用 `ui.TintsOf(cx).Accent()` | 实心 Accent 仅主按钮/真正 CTA；选中态一律 tint + 描边 + Accent/600 文字 |
 | 状态色 | `Up()` / `Warn()` / `Danger()` / `Info()` + `TintsOf(cx).Up/Warn/Danger/Info` | 徽标 = tint 底 + 对应语义边 + 语义字；错误/警告按钮用描边式；颜色不是唯一信号 |
 | 代码/机器值 | `Code()` / `Text()` + `ui.TypeCode` | 代码井用 `Surface` + `Line` 边 + 圆角，不裸铺段落 |
-| 焦点 / 浮层 | `ui.FocusRing(cx, offset)`；`ui.FinOf(cx).Menu()` / `Dialog()` | 2px 焦点环；浮层阴影沿用 NSGo 提层配方的 alpha，不自定义 palette |
-| 唯一数据色例外 | usage 图表 8 个来源固定色 | 仅图表数据系列；其余一律禁止颜色字面量/hex |
+| 焦点 / 浮层 | `ui.FocusRing(offset)`；`ui.FinOf(cx).Menu()` / `Dialog()` | 2px 焦点环；浮层阴影沿用 NSGo 提层配方的 alpha，不自定义 palette |
+| 唯一数据色例外 | usage 图表 8 个来源固定色；DSH profile tag 的 DeepSeek 官方文档站 favicon（`#4D6BFE` 品牌色，见 `docs/decisions/2026-12-28-dsh-profile-targets.md`） | 仅图表数据系列与 DSH favicon 资产（`internal/ui/providers/dsh_favicon.svg`）；其余一律禁止颜色字面量/hex |
 
 遵循 better-colors：普通文本至少 4.5:1、大号粗体 3:1、控件或边界图形 3:1；浅/深两套主题用同一组语义角色，不自建主题 palette。
 
@@ -112,12 +112,12 @@
 - **动效**：只给真正进入/退出的浮层/dialog 做 fade/pop；状态/内容变化不得重挂容器或重播动画；高频切换瞬时变色。
 - **遮挡**：弹窗/抽屉/弹层滚动 不穿透背景（overscroll contain 等价物）；Esc 优先关气泡再关弹窗；busy 禁关；叠放按打开顺序。
 - **图片**：内容图片 1px 黑/白 10% 内描边（outline 感、不改尺寸、随圆角）；透明 logo/插画不加。
-- **图标**：Lucide 单一来源、currentColor、轮廓默认/填充激活、描边 1.5/2/2.5 随字重、行内 1em–1.25em、方向性图标 RTL 镜像；不写死 hex fill/stroke。
+- **图标**：Lucide 单一来源、currentColor、轮廓默认/填充激活、描边 1.5/2/2.5 随字重、行内 1em–1.25em、方向性图标 RTL 镜像；不写死 hex fill/stroke。唯一例外是 DSH profile tag 的 DeepSeek 官方文档站 favicon（原样嵌入 SVG 资产，固定品牌色 `#4D6BFE`，不随主题重着色）。
 
 ## 7. 历史与落地审计
 
-- 旧 Wails/Vue CSS token 表、SAP 分析、`#0052ff` 等旧 CSS 数值已退役，只作历史参考；色彩以 NSGo 语义角色为准（唯一数据色例外：usage 图表 8 源色）。
-- 遵循本项目结构边界：颜色/圆角/字体只来自 NSGo 语义令牌与 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`ui.Type*`/`ui.Radius*`/`ui.CardStyle`（不维护自定义主题或 `theme.go`，不用 CSS/WebView/JS 样式、不写死 hex）；不引入 i18n。
+- 旧 Wails/Vue CSS token 表、SAP 分析、`#0052ff` 等旧 CSS 数值已退役，只作历史参考；色彩以 NSGo 语义角色为准（唯一数据色例外：usage 图表 8 源色与 DSH profile tag 的 DeepSeek 官方 favicon）。
+- 遵循本项目结构边界：颜色/圆角/字体只来自 NSGo 语义令牌与 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`ui.Type*`/`ui.Radius*`/`ui.CardStyle`（NSGo 0.8 起为 `core.Style` 值；语义颜色可直接写 `core.Color*`/`ui.Color*`，不维护自定义主题或 `theme.go`，不用 CSS/WebView/JS 样式、不写死 hex）；不引入 i18n。
 - 后续改 UI 时按本规范逐项审计并按页落地（文档先行，改行为同步 features/BDD/矩阵并跑 `gofmt` + `nsgo check` + `nsgo test` + `nsgo build`）：
   1. `shared` 层：Card/SectionCard/Inset/Dialog 的同心圆角、透明 border + alpha 阴影环、FlatCard 无阴影、色带与间距一致；
   2. 控件：选中态避免实心 Accent、choice chip（tint/边框/实心点 + Pressed）、大面积选项组 Inset、代码井与 machine 值等宽/可复制/截断；

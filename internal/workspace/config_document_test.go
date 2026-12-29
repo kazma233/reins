@@ -513,7 +513,7 @@ mcps:
 	_, err = UpdateWorkspaceMCPInner(store, "srv", RawMcpConfig{
 		Name:      "renamed",
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 	})
 	if err == nil || !strings.Contains(err.Error(), "技能路径 broken 的 dir 不能为空。") {
 		t.Fatalf("rename：%v", err)
@@ -523,7 +523,7 @@ mcps:
 	if _, err := UpdateWorkspaceMCPInner(store, "srv", RawMcpConfig{
 		Name:      "srv",
 		Transport: TransportStdio,
-		Command:   strPtr("node2"),
+		Command:   new("node2"),
 	}); err != nil {
 		t.Fatalf("只改登记的更新不该被问题条目挡住：%v", err)
 	}

@@ -257,7 +257,7 @@ func TestPROV10AdditiveHintsAndSyncPreviewRetry(t *testing.T) {
 				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiChatCompletions, domain.ProtocolOpenaiResponses, domain.ProtocolAnthropicMessages}
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-a"}
-					e.DefaultModelID = stringPointer("model-a")
+					e.DefaultModelID = new("model-a")
 				})}
 			}),
 		},

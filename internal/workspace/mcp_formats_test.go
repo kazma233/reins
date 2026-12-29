@@ -25,7 +25,7 @@ func stdioServer(name string) *ResolvedMcpConfig {
 	return &ResolvedMcpConfig{
 		Name:      name,
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 		Args:      []string{"server.js"},
 		Env:       map[string]string{"VALUE": "1"},
 		Timeout:   ptrUint64(2000),
@@ -534,7 +534,7 @@ func TestDshPatchRemoteEntryUsesStreamableHTTPShape(t *testing.T) {
 	server := &ResolvedMcpConfig{
 		Name:      "probe",
 		Transport: TransportHTTP,
-		URL:       strPtr("https://example.com/mcp"),
+		URL:       new("https://example.com/mcp"),
 		Headers:   map[string]string{"X-Key": "value"},
 	}
 

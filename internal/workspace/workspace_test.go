@@ -47,6 +47,15 @@ func envOf(t *testing.T) *support.Environment {
 	return support.FromEnv(agents.Redirects())
 }
 
+func mustMcpPathPresets(t *testing.T, env *support.Environment) []McpPathPreset {
+	t.Helper()
+	presets, err := GetMcpPathPresetsInner(env)
+	if err != nil {
+		t.Fatalf("get mcp path presets: %v", err)
+	}
+	return presets
+}
+
 // mustParseT：测试里取已解析配置的统一入口（矩阵同步的格子操作以解析形态
 // 为入参，不再各自 store.Parse）。
 func mustParseT(t *testing.T, store *WorkspaceConfigStore) *ResolvedManagerConfig {
@@ -859,13 +868,13 @@ func TestPartitionExcludedReturnsSkillsNotKept(t *testing.T) {
 			Name:          "beeper",
 			RelativePath:  "skills/beeper",
 			SkillFilePath: "/tmp/source/skills/beeper/SKILL.md",
-			SourcePath:    strPtr("/tmp/source/skills/beeper"),
+			SourcePath:    new("/tmp/source/skills/beeper"),
 		},
 		{
 			Name:          "agent-helper",
 			RelativePath:  "skills/agent-helper",
 			SkillFilePath: "/tmp/source/skills/agent-helper/SKILL.md",
-			SourcePath:    strPtr("/tmp/source/skills/agent-helper"),
+			SourcePath:    new("/tmp/source/skills/agent-helper"),
 		},
 	}
 	kept := []DiscoveredSkill{all[1]}
@@ -948,6 +957,38 @@ func TestEmptyMcpPathConfigFallsBackToBuiltinDefaultsByName(t *testing.T) {
 	if _, err := parseManagerConfig("mcp_paths:\n  ghost: {}\n", configPath, envOf(t)); err == nil {
 		t.Fatal("非内置名字的空 MCP 路径必须报错")
 	}
+
+	// profile 条目名只在实际存在的 profile 下回落对应 patch 路径与 dsh 格式。
+	home, ok := support.UserHomeDir()
+	if !ok {
+		t.Fatal("测试环境缺少 HOME")
+	}
+	if _, err := parseManagerConfig("mcp_paths:\n  \"DeepSeek Harness · desktop\": {}\n", configPath, envOf(t)); err == nil {
+		t.Fatal("没有 profile 目录时不得回落 profile 默认配置")
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".dsh", "profiles", "desktop"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	config, err = parseManagerConfig("mcp_paths:\n  \"DeepSeek Harness · desktop\": {}\n", configPath, envOf(t))
+	if err != nil {
+		t.Fatalf("parse dsh profile fallback: %v", err)
+	}
+	profile := config.mcpPathByName("DeepSeek Harness · desktop")
+	if profile == nil || profile.ConfigPath != joinPath(joinPath(home, ".dsh"), "profiles/desktop/cordis.patch.yml") ||
+		profile.MCPConfigType != agents.McpConfigDsh || profile.MCPConfigPrefix != "" {
+		t.Fatalf("dsh profile fallback = %+v", profile)
+	}
+
+	// 旧键名 dsh 的既有解析回落保留：空 config_path 回落全局 cordis.patch.yml。
+	config, err = parseManagerConfig("mcp_paths:\n  dsh: {}\n", configPath, envOf(t))
+	if err != nil {
+		t.Fatalf("parse legacy dsh fallback: %v", err)
+	}
+	legacy := config.mcpPathByName("dsh")
+	if legacy == nil || legacy.ConfigPath != joinPath(joinPath(home, ".dsh"), "cordis.patch.yml") ||
+		legacy.MCPConfigType != agents.McpConfigDsh || legacy.MCPConfigPrefix != "" {
+		t.Fatalf("legacy dsh fallback = %+v", legacy)
+	}
 }
 
 func TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths(t *testing.T) {
@@ -963,6 +1004,10 @@ func TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths(t *testing.T) {
 	}
 	t.Setenv("GROK_HOME", grokRoot)
 	t.Setenv("PI_CODING_AGENT_DIR", piRoot)
+	home, ok := support.UserHomeDir()
+	if !ok {
+		t.Fatal("测试环境缺少 HOME")
+	}
 
 	presets := GetSkillPathPresetsInner(envOf(t))
 	if len(presets) != 8 {
@@ -978,10 +1023,6 @@ func TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths(t *testing.T) {
 		return nil
 	}
 
-	home, ok := support.UserHomeDir()
-	if !ok {
-		t.Fatal("测试环境缺少 HOME")
-	}
 	codex := byName("Codex")
 	if codex.Dir != filepath.Join(home, ".agents/skills") {
 		t.Fatalf("codex preset：%+v", codex)
@@ -1100,9 +1141,16 @@ func TestMcpPathPresetsCarryFormatKnowledge(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("PI_CODING_AGENT_DIR", piRoot)
+	home, ok := support.UserHomeDir()
+	if !ok {
+		t.Fatal("测试环境缺少 HOME")
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".dsh", "profiles", "desktop"), 0o777); err != nil {
+		t.Fatalf("mkdir dsh profile: %v", err)
+	}
 	env := envOf(t)
 
-	presets := GetMcpPathPresetsInner(env)
+	presets := mustMcpPathPresets(t, env)
 	if len(presets) != 8 {
 		t.Fatalf("八个工具各一条 MCP 预设：%d", len(presets))
 	}
@@ -1116,10 +1164,6 @@ func TestMcpPathPresetsCarryFormatKnowledge(t *testing.T) {
 		return nil
 	}
 
-	home, ok := support.UserHomeDir()
-	if !ok {
-		t.Fatal("测试环境缺少 HOME")
-	}
 	codex := byName("Codex")
 	if codex.ConfigPath != filepath.Join(home, ".codex/config.toml") || codex.ConfigPrefix != "mcp_servers" || codex.ConfigType != "common" {
 		t.Fatalf("codex preset：%+v", codex)
@@ -1128,9 +1172,14 @@ func TestMcpPathPresetsCarryFormatKnowledge(t *testing.T) {
 	if pi.ConfigPath != joinPath(piRoot, "mcp.json") || pi.ConfigPrefix != "mcpServers" {
 		t.Fatalf("pi preset：%+v", pi)
 	}
-	dsh := byName("DeepSeek Harness")
-	if dsh.ConfigPath != filepath.Join(home, ".dsh/cordis.patch.yml") || dsh.ConfigPrefix != "" || dsh.ConfigType != "dsh" {
+	dsh := byName("DeepSeek Harness · desktop")
+	if dsh.ConfigPath != filepath.Join(home, ".dsh/profiles/desktop/cordis.patch.yml") || dsh.ConfigPrefix != "" || dsh.ConfigType != "dsh" {
 		t.Fatalf("dsh preset：%+v", dsh)
+	}
+	for i := range presets {
+		if presets[i].ConfigType == "dsh" && presets[i].ConfigPath == filepath.Join(home, ".dsh/cordis.patch.yml") {
+			t.Fatalf("must not expose legacy global dsh preset: %+v", presets[i])
+		}
 	}
 	hermes := byName("HermesAgent")
 	// hermes 的 MCP 条目方言已并入 common（YAML 载体由扩展名决定）。
@@ -1294,7 +1343,7 @@ func TestPiMcpPathPresetFollowsPiCodingAgentDir(t *testing.T) {
 	}
 	t.Setenv("PI_CODING_AGENT_DIR", redirected)
 
-	presets := GetMcpPathPresetsInner(envOf(t))
+	presets := mustMcpPathPresets(t, envOf(t))
 	var preset *McpPathPreset
 	for i := range presets {
 		if presets[i].Name == "Pi" {
@@ -1674,7 +1723,7 @@ func TestOpencodeMcpEntryWritesTransportAndTimeoutWithoutEnabled(t *testing.T) {
 	server := &ResolvedMcpConfig{
 		Name:      "probe-server",
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 		Args:      []string{"server.js"},
 		Env:       map[string]string{},
 		Timeout:   ptrUint64(3000),
@@ -1774,23 +1823,23 @@ func TestGitCacheRefreshRespects24HourInterval(t *testing.T) {
 	recent := now.Add(-24*time.Hour + time.Second)
 	expired := now.Add(-24 * time.Hour)
 
-	if GitCacheRefreshIsDue(strPtr("main"), strPtr("main"), &recent, now) {
+	if GitCacheRefreshIsDue(new("main"), new("main"), &recent, now) {
 		t.Fatal("未到期不应刷新")
 	}
-	if !GitCacheRefreshIsDue(strPtr("main"), strPtr("main"), &expired, now) {
+	if !GitCacheRefreshIsDue(new("main"), new("main"), &expired, now) {
 		t.Fatal("到期应刷新")
 	}
-	if !GitCacheRefreshIsDue(strPtr("main"), strPtr("release"), &recent, now) {
+	if !GitCacheRefreshIsDue(new("main"), new("release"), &recent, now) {
 		t.Fatal("ref 失配应刷新")
 	}
-	if !GitCacheRefreshIsDue(nil, strPtr("main"), &recent, now) {
+	if !GitCacheRefreshIsDue(nil, new("main"), &recent, now) {
 		t.Fatal("无 marker 应刷新")
 	}
-	if !GitCacheRefreshIsDue(strPtr("main"), strPtr("main"), nil, now) {
+	if !GitCacheRefreshIsDue(new("main"), new("main"), nil, now) {
 		t.Fatal("无时间戳应刷新")
 	}
 	future := now.Add(time.Second)
-	if !GitCacheRefreshIsDue(strPtr("main"), strPtr("main"), &future, now) {
+	if !GitCacheRefreshIsDue(new("main"), new("main"), &future, now) {
 		t.Fatal("时钟回拨应刷新")
 	}
 }
@@ -1832,7 +1881,7 @@ func (d *fakeDialog) PickFile(options DialogOptions) (string, bool) {
 func TestDialogPortPowersFolderPickers(t *testing.T) {
 	dir := t.TempDir()
 	dialog := &fakeDialog{folderValue: filepath.Join(dir, "picked"), folderOK: true}
-	selection, err := SelectSkillPathDirectoryInner(dialog, strPtr("~/sub"))
+	selection, err := SelectSkillPathDirectoryInner(dialog, new("~/sub"))
 	if err != nil {
 		t.Fatalf("select: %v", err)
 	}
@@ -1892,7 +1941,7 @@ func TestDialogPortPowersMCPConfigFilePicker(t *testing.T) {
 	writeFileT(t, configFile, "{}")
 
 	dialog := &fakeDialog{file: configFile, fileOK: true}
-	selection, err := SelectMcpPathConfigFileInner(dialog, strPtr(configFile))
+	selection, err := SelectMcpPathConfigFileInner(dialog, new(configFile))
 	if err != nil {
 		t.Fatalf("select: %v", err)
 	}
@@ -1961,7 +2010,8 @@ func anyToStrings(value any) []string {
 	return result
 }
 
-func ptrUint64(value uint64) *uint64 { return &value }
+//go:fix inline
+func ptrUint64(value uint64) *uint64 { return new(value) }
 
 // testsupportTestDir：grokbuild/dsh 测试的 TestDir 别名（保持与 Rust 测试同
 // 命名节奏，避免与既有局部变量 dir 混淆）。

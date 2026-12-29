@@ -1,7 +1,7 @@
 # MCP 顶层页
 
 - 功能域：workspace MCP 顶层页（模式 `mcp` / `rail-mcp`；MCP 服务登记、MCP 路径、矩阵同步与预演确认）
-- 历史参考（旧 Wails/Vue 前端已于 2026-12-24 删除，仅作背景）：`frontend/src/features/workspace/components/panels/McpPanel.vue`、`McpCard.vue`、`ConfigProblemCard.vue`、`ProjectPathPresets.vue`、`dialogs/{McpCreateDialog,McpPathCreateDialog,McpSyncDialog}.vue`、`composables/{useMcpMutations,useMcpPathMutations,useMcpSync,useProjectPathPresets}.ts`、`mcpForm.ts`、`mcpSync.ts`、`model.ts`、`types.ts`、`api.ts` 及相关测试；文档依据 `docs/decisions/2026-11-28-mcp-matrix-sync.md`、`2026-11-19-mcp-format-detection-by-extension.md`、`2026-12-05-workspace-panel-entry-and-display.md`、`2026-12-09-provider...` 不适用，`2026-12-12-config-entry-problems.md`、`2026-12-13-mcp-matrix-cell-actions.md`、`2026-12-13-mcp-writer-interface-narrowing.md`、`2026-12-21-mcp-name-charset.md`、`2026-12-12-delete-cleans-disk-before-registration.md`、`docs/context/2026-09-15-mcp-config-mapping.md`
+- 历史参考（旧 Wails/Vue 前端已于 2026-12-24 删除，仅作背景）：`frontend/src/features/workspace/components/panels/McpPanel.vue`、`McpCard.vue`、`ConfigProblemCard.vue`、`ProjectPathPresets.vue`、`dialogs/{McpCreateDialog,McpPathCreateDialog,McpSyncDialog}.vue`、`composables/{useMcpMutations,useMcpPathMutations,useMcpSync,useProjectPathPresets}.ts`、`mcpForm.ts`、`mcpSync.ts`、`model.ts`、`types.ts`、`api.ts` 及相关测试；文档依据 `docs/decisions/2026-11-28-mcp-matrix-sync.md`、`2026-11-19-mcp-format-detection-by-extension.md`、`2026-12-05-workspace-panel-entry-and-display.md`、`2026-12-09-provider...` 不适用，`2026-12-12-config-entry-problems.md`、`2026-12-13-mcp-matrix-cell-actions.md`、`2026-12-13-mcp-writer-interface-narrowing.md`、`2026-12-21-mcp-name-charset.md`、`2026-12-12-delete-cleans-disk-before-registration.md`、`docs/context/2026-09-15-mcp-config-mapping.md`、`docs/decisions/2026-12-29-dsh-profile-mcp-paths.md`
 - 壳/公共约定：[workspace.md](workspace.md)、[shared-ui.md](shared-ui.md)
 - BDD：[bdd-workspace-mcp](../context/bdd-workspace-mcp.md)
 
@@ -24,8 +24,8 @@
   - `cleanup=false`（或不清理）：只删 raw 登记，不动任何配置文件；问题条目也可删。
   - `cleanup=true`：先清理该路径自己的配置文件（读取该路径并列出/移除 writers 认领的 Reins 已配置 server 条目；按 `config.Mcps` 中每条 server 的 `entryKeyFor` 判断是否已写入）；全部成功后才删登记；清理失败登记保留可重试。`cleanup=true` 且路径解析不了：返回错误 `MCP 路径 {name} 无法解析，不能清理它的配置文件：{problem.Message} 可以不带清理、只删除登记。`（UI 对此类路径自动走 cleanup=false，不暴露清理开关）。
   - 清理预演 `PreviewMcpPathCleanup(name)`：只读；解析不了返回同样的错误；成功返回将一并移除的 server 名清单（排序）。
-- 预设 `GetMcpPathPresets`：按 `AgentSpecs` 顺序为路径非空的工具生成 `{name=Label, configPath=DisplayPath, configPrefix, configType, formatDescription}`（当前含 Codex/Claude Code/OpenCode/ZCode/Grok Build/Pi/DeepSeek Harness/HermesAgent；路径跟随 env 重定向；Hermes 归一 common；dsh prefix 空）。`GetMcpFormatInfos`：按格式首次出现顺序给 `{configType, description, formatExamples, prefixRequired}`（common/opencode/grokbuild/dsh；示例用该格式首个工具约定前缀生成 `my-server` 示例；构造失败返回空示例不报错）。
-- 项目内路径快捷拼接：`GetProjectPathPresets` 只给有项目布局的工具（无 Hermes），字段含 `skillDir/mcpConfigPath/mcpConfigPrefix/mcpConfigType`；见 skills 文档 §7.2 通用 composer 行为。
+- 预设 `GetMcpPathPresets`：按 `AgentSpecs` 顺序为路径非空的工具生成 `{name=Label, configPath=DisplayPath, configPrefix, configType, formatDescription}`（当前含 Codex/Claude Code/OpenCode/ZCode/Grok Build/Pi/DeepSeek Harness 的各 profile/HermesAgent；路径跟随 env 重定向；Hermes 归一 common；dsh prefix 空）。DSH 按 `$DSH_HOME/profiles` 发现每个 profile 单独生成预设，`name` 为 `DeepSeek Harness · <profile>`、`configPath` 指向该 profile 的 `cordis.patch.yml`（无可用 profile 目录时不生成任何 DSH 预设，Reins 不创建 profile；目录读取失败返回错误，不静默当作空）；不再生成单一全局 `DeepSeek Harness` 预设。`GetMcpFormatInfos`：按格式首次出现顺序给 `{configType, description, formatExamples, prefixRequired}`（common/opencode/grokbuild/dsh；示例用该格式首个工具约定前缀生成 `my-server` 示例；构造失败返回空示例不报错）。
+- 项目内路径快捷拼接：`GetProjectPathPresets` 只给有项目布局的工具（无 Hermes），字段含 `skillDir/mcpConfigPath/mcpConfigPrefix/mcpConfigType`；见 skills 文档 §7.2 通用 composer 行为。DSH 项目级仍只分发 skills（无 MCP 项目落点），profile 选择发生在全局 MCP 路径条目层面。
 
 ### 1.3 配置格式 writer 与文件操作（后端，必须保持）
 
@@ -78,6 +78,7 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
   - 整行（`mcp-card-N`）或标题按钮（`mcp-card-edit-{name}`，`aria-label="编辑 MCP 服务：{name}"`，`disabled=runningAction`）点击打开编辑弹窗，hover/active 高亮整行；runningAction 时不可点；行上无编辑/删除按钮。
   - 列显示：服务 = 名称 + 有 `createdAt` 时第二行「新增于 {formatTimestamp(createdAt)}」；传输 = `stdio` / `HTTP` / `SSE`；摘要 = 命令或 URL（stdio 为 `[command, ...args].join(" ").trim()` 空则 `stdio`，远程为 url 空则 `sse`/`http`），有 `homepage` 时第二行「主页 {homepage}」，等宽单行截断 + Tooltip。
 - **MCP 路径行**：
+  - DSH profile 路径作为多条普通 MCP 路径条目展示，名称形如 `DeepSeek Harness · web`，配置文件显示对应的 `profiles/web/cordis.patch.yml`；无专用 profile 字段/标签，独立通过配置文件路径与条目名区分。
   - 整行（`mcp-path-card-N`）或标题按钮（`mcp-path-card-edit-{name}`，`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）点击打开编辑弹窗，hover/active 高亮整行；无删除按钮。
   - 列显示：名称（单行截断 + Tooltip）；配置文件（等宽 `configPath` 最多两行换行截断 + Tooltip）；前缀（`configPrefix` 非空时等宽显示，空时弱化 `—`）；MCP = 只展示该路径配置文件里已存在的条目，不展示未关联：登记的 server 且命中认领键为成功色（绿色）pill `mcp-state-{name}-{pathId}`（tooltip=detail）；存在但不在登记/非 Reins 认领的条目为中性（白色）pill `mcp-state-unmanaged-{name}-{pathId}`（tooltip=「该条目不在 Reins 登记里，非受管。」）；列内**不渲染「已关联 / 未关联 / 非受管」文字标签**，分组只靠 pill 颜色区分；路径读取失败时显示 `读取失败` 危险色提示（tooltip=detail）。登记 server 缺失（`missing`）不展示；没有可展示条目时显示弱化 `—`；不显示 configType/格式说明。
 - 问题条目：MCP 类（kind `mcp`）删除 → 打开删除 MCP 确认，`serverNames=[problem.id]`，`duplicate = config.mcps.some(name===problem.id)`；MCP 路径类（kind `mcpPath`）删除 → 打开路径删除确认，带问题原因作为 `cleanupBlockedReason`（跳过清理预演、只删登记）；无名字不可删；详见 §3、§4。
@@ -168,8 +169,8 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 ### 4.4 同步已存在 MCP 路径（自动识别全局配置文件）
 
 - 入口仅 MCP 首页页头按钮「同步已存在路径」（`mcp-sync-detected`）；启动/刷新/进入页面不自动扫描或改写 config.yaml，删除自动加入的路径后不会自动补回，需要时由用户再次点击按钮。
-- 后端 `SyncDetectedMcpPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的全局 MCP 配置文件（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是文件、不能是目录）：解析失败、不存在或不是文件跳过；只有磁盘上真实存在的配置文件才补齐。
-- 去重与命名：新条目名取工具产品名 `spec.Label`（Codex / Claude Code / OpenCode / Grok Build / Pi / DeepSeek Harness / HermesAgent 等），`config_path` 写 `DisplayPath(resolved)`，`config_type` 与 `config_prefix` 取清单 `spec.Mcp`（始终显式写入 config_type；prefix 非空写字符串、为空（dsh/hermes）写 null 由格式自身判定）；已有条目名与产品名或内置键同名（忽略大小写）跳过；已有条目（任意名字）解析/规范化后的 config_path 与候选相同也跳过；已有条目一律保留不覆盖/不删除。
+- 后端 `SyncDetectedMcpPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的 MCP 配置文件（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是文件、不能是目录）：普通工具检测全局路径，DSH 逐个检测各 profile 的 `profiles/<profile>/cordis.patch.yml`；解析失败、不存在或不是文件跳过；profile 目录读取失败（非不存在）返回错误；只有磁盘上真实存在的配置文件才补齐。
+- 去重与命名：非 profile 工具的新条目名取工具产品名 `spec.Label`（Codex / Claude Code / OpenCode / Grok Build / Pi / HermesAgent 等），DSH 按发现的每个 profile 生成独立候选名 `DeepSeek Harness · <profile>`（profile 排序；无可用 profile 目录时不生成候选，且只在该 profile patch 文件真实存在时加入），`config_path` 写 `DisplayPath(resolved)`，`config_type` 与 `config_prefix` 取清单 `spec.Mcp`（始终显式写入 config_type；prefix 非空写字符串、为空（dsh/hermes）写 null 由格式自身判定）；已有条目名与候选名或内置键同名（忽略大小写）跳过（旧全局 `DeepSeek Harness` 登记不阻止新增 profile 条目），已有条目（任意名字）解析/规范化后的 config_path 与候选相同也跳过；已有条目一律保留不覆盖/不删除；DSH 不再检测全局 `$DSH_HOME/cordis.patch.yml`。
 - 单次扫描后一次性 `Commit` 写回；无新增不写盘。返回 `{added, updatedPaths}`（`added` 按清单顺序；`updatedPaths` 为 config.yaml，空新增时为空数组）。写盘失败整份不生效，UI 发应用内错误通知 `mcp-sync-detected-error`（常驻手动关闭，fallback `同步已存在 MCP 路径失败。`）；成功由后台 reload 后的路径表表达。操作幂等。
 
 ## 5. 矩阵同步弹窗（McpSyncDialog）与确认执行
@@ -236,6 +237,7 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 
 - 错误文案契约（原文/语义保留）：`未知 transport：…`、`stdio MCP 必须提供 command。`、`远程 MCP 必须提供 mcp 链接。`、`mcp name 不能为空。`、`mcp name 只能包含字母、数字、- 和 _：…`、`mcp name 已存在：…`、`MCP not found: …`、`路径条目名不能为空。`、`MCP 路径 {name} 的 config_path 不能为空。`、`未知 config_type：…`、`MCP 路径 {name} 的 config_prefix 不能为空。`、`MCP 路径已存在：…`、`MCP 路径不存在：…`、`MCP 路径 {name} 无法解析，不能清理它的配置文件：… 可以不带清理、只删除登记。`、各 writer 错误（仅支持 TOML/整秒/必须是 object/table/map/无法从文件名推断格式/JSON/TOML/YAML 解析失败/写入失败/JSON 根 object 等）；前端 fallback：`读取预设失败。`、`读取配置格式失败。`、`选择 MCP 配置文件失败。`、`读取清理预演失败。`、`添加 MCP 服务失败。`、`更新 MCP 服务失败。`、`更新 MCP 服务并同步已安装路径失败。`、`删除 MCP 服务失败。`、`添加/更新/删除 MCP 路径失败。`、`预演同步失败。`、`同步失败。`、字段校验文案见 §3.1/§4.1；`timeout 需要是大于等于 0 的数字。`、`Env/Headers 第「…」行缺少 “=”，每行需要写成 KEY=VALUE。`、`请填写 MCP 名称。`、`MCP 名称只能包含字母、数字、- 和 _。`、`stdio 模式需要填写 command。`、`远程模式需要填写 MCP 链接。`、`请填写条目名。`、`请填写 MCP 配置文件路径，或先选一个预设。`、`请选择 MCP 配置格式。`、`请填写 configPrefix。`。
 - `enabled` 废弃：不展示开关，不写回工具配置；旧配置含 enabled 被忽略/丢弃。
+- DSH MCP profile 路径：每个 profile 是独立 `mcp_paths` 条目（`DeepSeek Harness · <profile>`，指向 `profiles/<profile>/cordis.patch.yml`，`config_type=dsh`、空 prefix）；预设与“同步已存在路径”按与 providers 相同的 `$DSH_HOME/profiles` 实际目录规则发现（隐藏/`node_modules` 跳过、无可用目录不生成 DSH 预设/候选，Reins 不创建 profile）；旧全局 `DeepSeek Harness` 条目保留不自动迁移/删除；同步矩阵按列独立收敛，删除服务清理全部已登记 profile 路径。
 - 别名路径/SSE 防呆/格式只看扩展名/未知 config_type 整份拒绝/问题条目删除只删登记/删除先清理后提交/改名失败登记保留旧名/同步严格配置拒绝/勾选空集移除行为/默认纯刷新/构造失败不执行且不标格/失败/构造失败/预演与执行 warnings 汇总到应用内通知/单失败不中断/成功靠矩阵刷新。
 - 现有实现遗留待重写修正（记录，不作为旧行为强制复刻的缺陷）：
   1. 前端 timeout 已改为数字输入框（整数毫秒 >=0、留空非法不写入），与 Go wire `*uint64` 对齐；`buildMcpErrors` 的 `timeout 需要是大于等于 0 的数字。` 仅作为逻辑/非 UI 状态兜底。

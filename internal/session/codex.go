@@ -431,7 +431,9 @@ func mustPayload(value any) any {
 func strField(text string, ok bool) *string { return optionalString(text, ok) }
 
 // someStr：无条件 Some 包装。
-func someStr(text string) *string { return &text }
+//
+//go:fix inline
+func someStr(text string) *string { return new(text) }
 
 // cloneSessionModel：消息级模型指针逐消息复制（共享指针会让下游对单条消息
 // 的局部改动波及其余消息）。
@@ -744,7 +746,7 @@ func codexSubagentLifecycleEvents(rootPath string, members []CodexSessionRow) []
 							Timestamp: timestamp,
 							Summary:   fmt.Sprintf("Sub-agent spawned: %s", codexFamilyMemberDisplayName(*row)),
 							Payload:   RecordPayload(value),
-							SessionID: someStr(row.Summary.SourceSessionID),
+							SessionID: new(row.Summary.SourceSessionID),
 						})
 					}
 				}
@@ -759,7 +761,7 @@ func codexSubagentLifecycleEvents(rootPath string, members []CodexSessionRow) []
 							Timestamp: timestamp,
 							Summary:   fmt.Sprintf("Sub-agent closed: %s", codexFamilyMemberDisplayName(*row)),
 							Payload:   RecordPayload(value),
-							SessionID: someStr(row.Summary.SourceSessionID),
+							SessionID: new(row.Summary.SourceSessionID),
 						})
 					}
 				}
@@ -818,7 +820,7 @@ func codexSubagentLifecycleEvents(rootPath string, members []CodexSessionRow) []
 					Timestamp: timestamp,
 					Summary:   fmt.Sprintf("Sub-agent notification: %s", codexFamilyMemberDisplayName(*row)),
 					Payload:   RecordPayload(value),
-					SessionID: someStr(row.Summary.SourceSessionID),
+					SessionID: new(row.Summary.SourceSessionID),
 				})
 			}
 		}

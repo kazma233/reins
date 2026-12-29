@@ -13,19 +13,19 @@ func centerText(t core.Text) core.Text {
 }
 
 func monoText(t core.Text) core.Text {
-	t = ui.Tabular(t)
 	t.Style.FontFamily = ui.Mono
+	t.Style.FontVariant = core.FontTabularNums
 	return t
 }
 
 func mediumCaption(t core.Text) core.Text {
-	t = ui.Tabular(t)
+	t.Style.FontVariant = core.FontTabularNums
 	t.Style.FontWeight = ui.Medium
 	return t
 }
 
 func strongValue(t core.Text) core.Text {
-	t = ui.Tabular(t)
+	t.Style.FontVariant = core.FontTabularNums
 	t.Style.FontWeight = ui.Semibold
 	t.Style.FlexShrink = core.NoShrink
 	return t
@@ -46,7 +46,9 @@ func semiboldCaption(t core.Text) core.Text {
 // legendDot 是图例与 tooltip 里的固定数据色圆点，颜色来自来源调色板。
 func legendDot(fill func() core.Color) core.Node {
 	return core.View{
-		Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: ui.RadiusFull, FlexShrink: core.NoShrink},
-		StyleFunc: ui.Filled(fill),
+		Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: ui.RadiusFull, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: fill()}
+		},
 	}
 }

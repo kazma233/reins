@@ -14,7 +14,7 @@ import (
 
 func TestPROV17DiffPreviewNSGoViewAndRawContent(t *testing.T) {
 	var oldBuilder strings.Builder
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		fmt.Fprintf(&oldBuilder, "line %02d\n", i)
 	}
 	oldText := oldBuilder.String()

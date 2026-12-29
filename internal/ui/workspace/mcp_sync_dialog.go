@@ -308,7 +308,7 @@ func (d *mcpSyncDialog) node() core.Node {
 				reason := cellDisabledReason(server.Transport, path.SSEUnsupported, stateEntry)
 				children = append(children, shared.Tooltip{Text: reason, Trigger: core.View{
 					TestID: "mcp-sync-blocked-" + server.Name + "-" + path.Name, Label: reason,
-					Children: []core.Node{paddedStack(0, 0, 6, core.Text{Content: "—", Style: ui.TypeBody, StyleFunc: ui.Colored(c.Faint)})},
+					Children: []core.Node{paddedStack(0, 0, 6, core.Text{Content: "—", Style: ui.TypeBody.Merge(core.Style{Color: ui.ColorFaint})})},
 				}})
 			}
 			return core.View{TestID: "mcp-sync-cell-" + server.Name + "-" + path.Name, StyleFunc: cellStyle(state), Children: children}
@@ -333,9 +333,7 @@ func (d *mcpSyncDialog) node() core.Node {
 			core.View{Style: rowHeaderStyle, StyleFunc: headerStyleFunc, Children: []core.Node{
 				core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{cornerCheck}},
 				core.Text{
-					Content: "服务 \\ 路径", MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
+					Content: "服务 \\ 路径", MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				},
 			}},
 		}
@@ -380,9 +378,7 @@ func (d *mcpSyncDialog) node() core.Node {
 						},
 					}},
 					core.Text{
-						Content: pathCopy.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-						StyleFunc: ui.Colored(c.Text),
+						Content: pathCopy.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 					},
 				},
 			}})
@@ -425,9 +421,7 @@ func (d *mcpSyncDialog) node() core.Node {
 							},
 						}},
 						core.Text{
-							Content: serverCopy.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style:     ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-							StyleFunc: ui.Colored(c.Text),
+							Content: serverCopy.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 						},
 					},
 				}},
@@ -449,7 +443,7 @@ func (d *mcpSyncDialog) node() core.Node {
 			shared.Muted(hint),
 			matrix,
 			core.Func(func(cx *core.Scope) core.Node {
-				return core.Text{ContentFunc: func() string { return "已勾选 " + itoa(countCheckedCells(d.checked.Get())) + " 格" }, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
+				return core.Text{ContentFunc: func() string { return "已勾选 " + itoa(countCheckedCells(d.checked.Get())) + " 格" }, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
 			}),
 		)
 	})
@@ -502,7 +496,6 @@ func (d *mcpSyncDialog) node() core.Node {
 		Busy:        d.confirmBusy,
 		Body: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				c := ui.ColorsOf(cx)
 				items := d.confirmItems.Get()
 				failedCreates := d.confirmFailedCreates.Get()
 				creates := make([]domain.McpSyncPreviewItem, 0)
@@ -516,7 +509,7 @@ func (d *mcpSyncDialog) node() core.Node {
 				}
 				nodes := []core.Node{}
 				if len(creates) > 0 {
-					nodes = append(nodes, core.Text{Content: "将写入 " + itoa(len(creates)) + " 项", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)})
+					nodes = append(nodes, core.Text{Content: "将写入 " + itoa(len(creates)) + " 项", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})})
 					for _, item := range creates {
 						entry := item
 						content := ""
@@ -528,8 +521,7 @@ func (d *mcpSyncDialog) node() core.Node {
 						nodes = append(nodes, withTestID("mcp-sync-confirm-create", shared.StackGap(2,
 							shared.ToolbarRow(
 								fillStack(0, shared.Tooltip{Text: line, Trigger: core.Text{
-									Content: line, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-									Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text),
+									Content: line, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText}),
 								}}),
 								shared.Spacer(),
 								ui.Button{
@@ -543,33 +535,31 @@ func (d *mcpSyncDialog) node() core.Node {
 								},
 							),
 							core.Show{When: func() bool { return open.Get() }, Then: func(cx *core.Scope) core.Node {
-								return core.Text{Content: content, Style: ui.TypeCode, StyleFunc: ui.Colored(ui.ColorsOf(cx).Code)}
+								return core.Text{Content: content, Style: ui.TypeCode.Merge(core.Style{Color: ui.ColorCode})}
 							}},
 						)))
 					}
 				}
 				if len(removes) > 0 {
-					nodes = append(nodes, core.Text{Content: "将移除 " + itoa(len(removes)) + " 项", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)})
+					nodes = append(nodes, core.Text{Content: "将移除 " + itoa(len(removes)) + " 项", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})})
 					for _, item := range removes {
 						entry := item
 						line := entry.ServerName + " → " + entry.PathID
 						nodes = append(nodes, shared.Tooltip{Text: line, Trigger: core.Text{
-							Content: line, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-							Style: ui.TypeBody, StyleFunc: ui.Colored(c.Text),
+							Content: line, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText}),
 						}})
 					}
 				}
 				if len(failedCreates) > 0 {
-					nodes = append(nodes, core.Text{Content: "无法写入 " + itoa(len(failedCreates)) + " 项（已跳过）", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Danger)})
+					nodes = append(nodes, core.Text{Content: "无法写入 " + itoa(len(failedCreates)) + " 项（已跳过）", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorDanger})})
 					for _, item := range failedCreates {
 						entry := item
 						line := entry.ServerName + " → " + entry.PathID
 						nodes = append(nodes, shared.StackGap(2,
 							shared.Tooltip{Text: line, Trigger: core.Text{
-								Content: line, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-								Style: ui.TypeBody, StyleFunc: ui.Colored(c.Text),
+								Content: line, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText}),
 							}},
-							core.Text{Content: entry.Detail, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)},
+							core.Text{Content: entry.Detail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})},
 						))
 					}
 				}

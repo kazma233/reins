@@ -48,7 +48,7 @@
 
 - `internal/session`：来源注册表、会话读取器、目录/摘要/用量缓存、overview/messages/events/agent messages、usage stats、clear caches。对外入口沿用域内函数与 store API，作为进程内调用面。
 - `internal/workspace`：config.yaml 文档模型与守门人（`WorkspaceConfigStore`）、按条目解析/问题条目、技能源发现/导入/分发计划/预演/执行、技能路径/MCP 路径 CRUD、MCP 矩阵同步、inspect、DialogPort 端口、git cache。`DialogPort` 保留为端口，生产实现换 NSGo picker 适配器。
-- `internal/providers`：providers.yaml 读写、模型目录、models.dev 补全、各工具配置适配器、应用/移除/外部条目删除、预览 diff、远端模型拉取。凭据边界：API Key 明文保存在 providers.yaml、写入内存与目标工具配置，预览与拉取模型错误摘要直接展示真实内容（不做脱敏）；编辑表单 `SecretInput` 仍默认遮蔽输入；日志不记录请求头/响应体或 Key。
+- `internal/providers`：providers.yaml 读写、模型目录、models.dev 补全、各工具配置适配器、应用/移除/外部条目删除、预览 diff、远端模型拉取。凭据边界：API Key 明文保存在 providers.yaml、写入内存与目标工具配置，预览与拉取模型错误摘要直接展示真实内容（不做脱敏）；编辑表单 `SecretInput` 仍默认遮蔽输入；日志不记录请求头/响应体或 Key。网络边界：域保持纯 Go 不导入 NSGo，HTTP client 由 `internal/ui/app` 经 `providers.WithHTTPClient` 注入（生产 Transport 使用 NSGo `systemproxy.ForRequest` 跟随系统代理）。
 - 三业务域两两禁止依赖；都只可依赖 `internal/agents`、`internal/support` 等非业务底座；业务域不导入 `github.com/nsgo-dev/nsgo`，保持可用纯 Go 直接跑（`go tool nsgo test ./internal/...` 也可）。
 - `internal/agents` 仍是工具静态知识唯一来源：规范键、产品名、跨域 id 映射、全局/项目布局、MCP 前缀/格式/SSE 约束、环境重定向。UI 产品名与工具列表直接读它；不再生成 `agent-labels.ts`。
 
@@ -82,8 +82,8 @@
 ### 2.4 状态所有权与 Scope 生命周期
 
 - `nsgo.Run(app.OpenMainWindow)` 打开主窗口：`internal/ui/app/window.go` 用 `desktop.OpenWindow` 设置标题 `Reins`、1200×800 与最小 1200×800；`Root(cx)` 在 app 根 scope 运行。
-- 需要跨模式切换保留的状态必须在根/app scope 持有，而不是挂在会被 `core.Show`/`core.Dynamic` 销毁的分支 scope：
-  - SessionWorkspace：来源列表、source 选择、查询词、防抖结果、倒序、已加载页/offset/总数、选中会话、overview、详情数据、滚动位置（`core.Ref` 保存/恢复）等；
+- 需要跨模式切换保留的状态才放在根/app scope（当前只有 usage 筛选偏好 `usage.Prefs` 与 app 当前模式/关于页等）：
+  - 会话（sessions）：不作为跨模式共享状态；页面状态随当前模式分支 scope 生命周期，离开模式即销毁、重进重新加载；页面内进入详情时列表视图保持挂载（隐藏），返回列表保留滚动位置与行视图；
   - Workspace（Skills/MCP）：不作为跨页共享状态；Skills 与 MCP 各自是顶层页，进入时在分支 scope 内挂载配置文档/巡检/动作态/弹窗，离开即销毁，重进重新加载；刷新 = 显式重载并在当前页重新挂载面板以重置局部筛选/弹窗/同步勾选（不依赖 Vue 的 key 重挂）。
   - App：当前模式、关于页加载态、取消/确认弹窗等。
 - 组件函数只运行一次；不要将信号值提前读入局部变量再用于静态节点，动态内容用 `…Func`/`When`/`Count`/`Row` 等响应闭包。列表 `Row` 可被复用，索引必须通过 `row.Index()` 在响应闭包中读取。
@@ -125,12 +125,12 @@
 
 ### 3.2 主题、深浅色与设计令牌
 
-- 当前实现直接使用 NSGo 默认主题与语义 token（不维护自定义 `core.Theme` palette / 自定义 token 名）：颜色用 `ui.ColorsOf(cx)`（`Background`、`Surface`、`Inset`、`Text`、`Muted`、`Accent`、`Danger`、`Warn`、`Up`、`Border`、`Line` 等）、`ui.TintsOf(cx)`、`cx.Palette()`，排版用 `ui.TypeCaption/TypeBody/TypeLabel/TypeTitle/TypeHeading/TypeCode`，卡片/圆角用 `ui.CardStyle`/`ui.Radius*`，跟随系统浅/深色；不使用自定义 palette、自定义颜色 token 名或 per-feature 颜色字面量（唯一例外是用量图表的来源固定数据色）；
+- 当前直接使用 NSGo 默认主题与语义 token（不维护自定义 `core.Theme` palette / 自定义 token 名）：组件优先用 NSGo 0.8 的语义颜色 `core.Color*`/`ui.Color*` 直接写入 `Style`（`core.ColorText`/`core.ColorTextMuted`/`core.ColorDanger`/`ui.ColorInset` 等，无需 `StyleFunc` 即随主题重绘）；`ui.ColorsOf(cx)` 仅用于 `StyleFunc`/`Canvas.Draw`/`Now()` 或 `ui.TintsOf(cx)` 的 tint；`ui.Type*` 排版，`ui.CardStyle`（`core.Style` 值）与 `ui.Radius*` 圆角，跟随系统浅/深色；不使用自定义 palette、自定义颜色 token 名或 per-feature 颜色字面量（唯一例外是用量图表的来源固定数据色）；
   - 早期设计令牌表（`surfaceSoft`/`primaryTint`/`dangerTint` 等）已退役，见 `docs/context/ui-design-language.md` 的当前实现口径；
   - 圆角：sm 6、control/button 8、card 12、dialog 16、pill 100；
   - 字号：11/12/13/14/16/20（加上语义行高）；字体：系统 UI 字体族 + CJK 回退 + 等宽族（需在各平台验证中文与 mono 回退）；
   - 按钮高度：36/32/28；focus ring 2px 语义色。
-- 不设置 `appearance` 固定值，NSGo 默认跟随系统；不要在组件里写死 hex，颜色一律从语义 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`cx.Palette()` 或 `ui.CardStyle`/`ui.FocusRing` 获取。深浅色无需手动开关；测试/开发可临时用 `--nsgo-appearance=light|dark` 或 environ 设置验证。
+- 不设置 `appearance` 固定值，NSGo 默认跟随系统；不要在组件里写死 hex，颜色优先用语义 `core.Color*`/`ui.Color*` 直接写入 `Style`，动态/绘制时用 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`cx.Palette()`，卡片/焦点环用 `ui.CardStyle`/`ui.FocusRing(offset)` 获取。深浅色无需手动开关；测试/开发可临时用 `--nsgo-appearance=light|dark` 或 environ 设置验证。
 - `better-ui` 技能作为视觉打磨参考（不改变功能契约）：外层圆角 = 内层圆角 + 内边距 + 边框；只有需要高度感时才用阴影/多层 ring 不使用纯装饰边框（结构分隔保留 border）；hover 只在有 hover 能力的指针上生效；弹层内滚动不透传；图片内容有 1px 透明边线（浅色 `oklch(0 0 0 / 0.1)`、深色 `oklch(1 0 0 / 0.1)`）；图标描边粗细随文本字重；图标仅一套（Lucide），轮廓为默认、填充只作激活态；`currentColor` 随状态变化；`border: 1px solid transparent` 配合 shadow ring 的 forced-colors 等价规则在 NSGo 样式层验证。当前不做 RTL，但图标/布局留 `LayoutDirection` 兼容空间。
 - 现有 `docs/context/ui-design-language.md` 是品牌设计语言来源，本文与它冲突时以该文档的令牌规则为准并同步更新。
 
@@ -142,7 +142,7 @@
 - 关于页版本：`core.App().Version`（`nsgo.yaml version` 注入）；开发/测试/打包都由 NSGo 工具注入。
 - 文件/目录选择：`workspace.DialogPort` 的 NSGo 适配器：
   - 初始目录 `DialogOptions.Directory` 展开 `~`（旧行为由域内处理）；
-  - 文件过滤（扩展名 → picker filters）与 `PickFile` 的 `FileName` 预填：NSGo v0.7.0 `PickFilesOptions` 无预填字段，生产适配器忽略并在覆盖矩阵 §8 记录缺口（不静默）；
+  - 文件过滤（扩展名 → picker filters）与 `PickFile` 的 `FileName` 预填：NSGo v0.8.0 `PickFilesOptions` 仍无预填字段，生产适配器忽略并在覆盖矩阵 §8 记录缺口（不静默）；
   - 取消/失败折叠为 `ok=false` 与原 `DialogPort` 语义一致；
   - 端口调用于 worker goroutine，适配器用 `cx.Post` 到 engine goroutine 调用 `PickDirectories`/`PickFiles` 并以 channel 等结果；scope 销毁时取消/丢弃。
 - 剪贴板/链接/计时：`cx.SetClipboard(text, core.ClipboardOptions{Sensitive: true})` 用于导出 JSON；`core.CheckLinkURL` + `cx.OpenURL`；`cx.Now`/`cx.WallTime`/`cx.AfterFunc` 用于可测试时间。

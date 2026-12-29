@@ -194,7 +194,7 @@ func (p *skillsPanel) render(cx *core.Scope) core.Node {
 					loadErrorBanner(vm),
 					loading,
 					documentProblemCards(vm),
-					p.sourcesSection(cx, vm),
+					p.sourcesSection(vm),
 				)},
 			}
 		}
@@ -282,14 +282,12 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					return core.Style{
 						Hover:        &core.Style{Background: c.Hover()},
 						Active:       &core.Style{Background: c.Pressed()},
-						FocusVisible: ui.FocusRing(cx, -2),
+						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
 				},
 				Children: []core.Node{core.Text{
-					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
+					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				}},
 			}
 			titleNode := shared.Tooltip{
@@ -339,8 +337,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 						},
 						core.Text{
 							TestID:  "skill-path-overflow-slash-" + path.Name,
-							Content: "/", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-							StyleFunc: ui.Colored(c.Faint),
+							Content: "/", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: ui.ColorFaint}),
 						},
 						shared.Tooltip{
 							Text:    "待清理 " + itoa(pending) + " 项：链接还在，但来源里已经没有这个技能",
@@ -379,8 +376,10 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				Trigger: core.View{TestID: "skill-path-dir-" + path.Name, Label: dirDetail, Children: []core.Node{
 					core.Text{
 						Content: path.Dir, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-						StyleFunc: ui.Colored(dirColor),
+						Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
+						StyleFunc: func() core.Style {
+							return core.Style{Color: dirColor()}
+						},
 					},
 				}},
 			}}
@@ -407,8 +406,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					dirChildren = append(dirChildren, shared.Tooltip{
 						Text: aliasText, Style: core.Style{MinWidth: core.Pt(0)},
 						Trigger: core.Text{
-							Content: aliasText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+							Content: aliasText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 						},
 					})
 				}
@@ -458,7 +456,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			pathHeaderChildren = append(pathHeaderChildren, shared.Tooltip{
 				Text: errDetail,
 				Trigger: core.View{TestID: "skill-path-overview-error", Label: "计数读取失败", Children: []core.Node{
-					core.Text{Content: "计数读取失败", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Danger)},
+					core.Text{Content: "计数读取失败", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger})},
 				}},
 			})
 		}
@@ -498,7 +496,7 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 	})
 }
 
-func (p *skillsPanel) sourcesSection(cx *core.Scope, vm *workspaceVM) core.Node {
+func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		c := ui.ColorsOf(cx)
 		state := vm.state.Get()
@@ -556,14 +554,12 @@ func (p *skillsPanel) sourcesSection(cx *core.Scope, vm *workspaceVM) core.Node 
 					return core.Style{
 						Hover:        &core.Style{Background: c.Hover()},
 						Active:       &core.Style{Background: c.Pressed()},
-						FocusVisible: ui.FocusRing(cx, -2),
+						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
 				},
 				Children: []core.Node{core.Text{
-					Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
+					Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				}},
 			}
 			titleNode := shared.Tooltip{
@@ -591,24 +587,19 @@ func (p *skillsPanel) sourcesSection(cx *core.Scope, vm *workspaceVM) core.Node 
 					shared.Tooltip{
 						Text: branchText, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Trigger: core.Text{
-							Content: branchText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-							StyleFunc: ui.Colored(c.Muted),
+							Content: branchText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 						},
 					},
 					shared.Tooltip{
 						Text: fetchedText, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Trigger: core.Text{
-							Content: fetchedText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-							StyleFunc: ui.Colored(c.Muted),
+							Content: fetchedText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 						},
 					},
 				}
 			} else {
 				syncChildren = []core.Node{core.Text{
-					Content: "本地来源", MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted),
+					Content: "本地来源", MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 				}}
 			}
 			syncCell := core.View{
@@ -617,7 +608,7 @@ func (p *skillsPanel) sourcesSection(cx *core.Scope, vm *workspaceVM) core.Node 
 			}
 			ruleCell := core.View{
 				TestID: "source-rules-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
-				Children: buildSourceRuleNodes(source, c),
+				Children: buildSourceRuleNodes(source),
 			}
 			countZero := source.AssociatedPathCount != nil && *source.AssociatedPathCount == 0
 			manageDisabled := func() bool {
@@ -693,22 +684,22 @@ func (p *skillsPanel) sourcesSection(cx *core.Scope, vm *workspaceVM) core.Node 
 	})
 }
 
-func buildSourceRuleNodes(source domain.SkillSourceConfigView, c ui.Colors) []core.Node {
+func buildSourceRuleNodes(source domain.SkillSourceConfigView) []core.Node {
 	namePatterns := source.IncludeNamePatterns
 	pathPatterns := source.IncludePathPatterns
 	if len(namePatterns) == 0 && len(pathPatterns) == 0 {
-		return []core.Node{core.Text{Content: "匹配全部", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
+		return []core.Node{core.Text{Content: "匹配全部", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}}
 	}
 	children := make([]core.Node, 0, 2)
 	if len(namePatterns) > 0 {
-		chips := []core.Node{core.Text{Content: "名称", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
+		chips := []core.Node{core.Text{Content: "名称", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}}
 		for _, pattern := range namePatterns {
 			chips = append(chips, boundedBadge(pattern))
 		}
 		children = append(children, shared.Toolbar(chips...))
 	}
 	if len(pathPatterns) > 0 {
-		chips := []core.Node{core.Text{Content: "路径", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)}}
+		chips := []core.Node{core.Text{Content: "路径", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}}
 		for _, pattern := range pathPatterns {
 			chips = append(chips, boundedBadge(pattern))
 		}

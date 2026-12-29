@@ -350,7 +350,7 @@ mcps:
 	result, err := UpdateWorkspaceMCPInner(store, "old-name", RawMcpConfig{
 		Name:      "new-name",
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 		Args:      []string{"b.js"},
 	})
 	if err != nil {
@@ -417,7 +417,7 @@ mcps:
 	_, err := UpdateWorkspaceMCPInner(store, "old-name", RawMcpConfig{
 		Name:      "new-name",
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 		Timeout:   ptrUint64(1500),
 	})
 	if err == nil {
@@ -452,7 +452,7 @@ mcps:
 	_, err := UpdateWorkspaceMCPInner(store, "alpha", RawMcpConfig{
 		Name:      "beta",
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 	})
 	if err == nil || !strings.Contains(err.Error(), "已存在") {
 		t.Fatalf("改名撞名应拒绝：%v", err)
@@ -466,7 +466,7 @@ func TestCreateWorkspaceMCPInnerRejectsNonIdentifierName(t *testing.T) {
 	_, err := CreateWorkspaceMCPInner(store, RawMcpConfig{
 		Name:      "my server",
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 	})
 	if err == nil || !strings.Contains(err.Error(), "只能包含") {
 		t.Fatalf("非法字符名应被拒绝：%v", err)
@@ -501,7 +501,7 @@ mcps:
 		_, err := UpdateWorkspaceMCPInner(store, "old-name", RawMcpConfig{
 			Name:      bad,
 			Transport: TransportStdio,
-			Command:   strPtr("node"),
+			Command:   new("node"),
 		})
 		if err == nil || !strings.Contains(err.Error(), "只能包含") {
 			t.Fatalf("新名 %q 应被字符集门拒绝：%v", bad, err)
@@ -538,7 +538,7 @@ mcps:
 	result, err := UpdateWorkspaceMCPInner(store, "my server", RawMcpConfig{
 		Name:      "my server",
 		Transport: TransportStdio,
-		Command:   strPtr("node2"),
+		Command:   new("node2"),
 	})
 	if err != nil {
 		t.Fatalf("存量名原地编辑应放行：%v", err)

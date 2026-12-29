@@ -1,12 +1,12 @@
-// dsh（DeepSeek Harness）：LLM 路由写 Cordis patch 层。
-// 桌面版对 $DSH_HOME/settings.yaml 是「一次性导入」语义（启动时改名
-// .imported，被运行组合拒绝的节只留日志不落盘），不能作为常驻写入目标；
-// 路由走与 dsh 自身设置一致的持久化形态：全局 cordis.patch.yml 里
-// id=llm-pi-ai 的行覆盖提供 providers 路由（config 整块替换），desktop
-// profile 的 cordis.patch.yml 里 id=agent-default-model 的行提供默认模型
-// 与默认思考档。密钥写入 dsh 托管的 .credentials.yaml（名字→值严格映射），
-// 路由经 apiKeyEnv 引用——与 dsh Models 页自己的写入方式一致；Reins 只
-// 行级 patch 自己的 ref，其余条目原样保留。
+// dsh（DeepSeek Harness）：LLM 路由按 profile 写 Cordis patch 层。
+// 每个 profile 是独立目标条目：$DSH_HOME/profiles/<profile>/cordis.patch.yml
+// 里 id=llm-pi-ai 的行覆盖提供 providers 路由（config 整块替换），
+// id=agent-default-model 的行提供默认模型与默认思考档。$DSH_HOME/settings.yaml
+// 是「一次性导入」语义（启动时改名 .imported），不能作为常驻写入目标；
+// 全局 cordis.patch.yml 属于所有 profile 共用层，Reins 只清理旧版残留的
+// reins-only llm-pi-ai 行，不写路由。密钥写入共享的 dsh 托管
+// .credentials.yaml（名字→值严格映射），路由经 apiKeyEnv 引用——与 dsh
+// Models 页自己的写入方式一致；Reins 只行级 patch 自己的 ref，其余条目原样保留。
 //
 // YAML 一律经 yaml.Node 操作：serde_yaml 的 Mapping 保持插入序（用户条目
 // 的键序、!!js 标签都是文件语义），Go 的 map 会按字典序重排并丢标签。
@@ -44,15 +44,56 @@ func dshPatchPath(env *support.Environment) (string, error) {
 	return filepath.Join(home, "cordis.patch.yml"), nil
 }
 
-// dshProfilePatchPath：默认模型行写在桌面版实际使用的 profile patch 里——
-// profile 层晚于全局层生效，之前 settings 导入落下的 agent-default-model 行
-// 就位于此，只有同层覆盖才能纠正它。
-func dshProfilePatchPath(env *support.Environment) (string, error) {
+func dshProfileLayout() *agents.ProfileLayout {
+	spec := agents.SpecByProviderApp(agents.ProviderDsh)
+	if spec == nil || spec.Global.Profiles == nil {
+		panic("dsh 未登记 profile 布局")
+	}
+	return spec.Global.Profiles
+}
+
+// validateDshProfile 复刻 dsh resolveProfileDir 的目录名校验：profile 名是
+// profiles 下的直接目录名，禁止路径分隔与 Node 保留的 node_modules。
+func validateDshProfile(profile string) error {
+	if profile == "" || profile == "." || profile == ".." || profile == "node_modules" ||
+		strings.ContainsAny(profile, `/\`) || strings.ContainsRune(profile, '\x00') {
+		return fmt.Errorf("无效的 dsh profile：%s", profile)
+	}
+	return nil
+}
+
+// normalizeTargetProfile：目标身份只有 DSH 使用 profile；非 DSH 传空串，
+// 传非空串直接报错而不是静默忽略（避免 UI/调用方以为写到了独立环境）。
+func normalizeTargetProfile(app ProviderApp, profile string) (string, error) {
+	if app == agents.ProviderDsh {
+		if err := validateDshProfile(profile); err != nil {
+			return "", err
+		}
+		return profile, nil
+	}
+	if profile != "" {
+		return "", fmt.Errorf("工具 %s 不支持 profile：%s。", ProviderAppLabel(app), profile)
+	}
+	return "", nil
+}
+
+func dshProfileDir(env *support.Environment, profile string) (string, error) {
 	home, err := dshHome(env)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "profiles", "desktop", "cordis.patch.yml"), nil
+	if err := validateDshProfile(profile); err != nil {
+		return "", err
+	}
+	return filepath.Join(home, dshProfileLayout().Dir, profile), nil
+}
+
+func dshProfilePatchPath(env *support.Environment, profile string) (string, error) {
+	dir, err := dshProfileDir(env, profile)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, dshProfileLayout().PatchFile), nil
 }
 
 func dshCredentialsPath(env *support.Environment) (string, error) {
@@ -61,6 +102,26 @@ func dshCredentialsPath(env *support.Environment) (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".credentials.yaml"), nil
+}
+
+// Profiles 发现 $DSH_HOME/profiles 下的实际 profile 目录；目录枚举口径在
+// support（workspace MCP 预设/检测共用同一规则），不创建或合成 profile。
+func (a *DshAdapter) Profiles(env *support.Environment) ([]string, error) {
+	return dshProfiles(env)
+}
+
+func dshProfiles(env *support.Environment) ([]string, error) {
+	home, err := dshHome(env)
+	if err != nil {
+		return nil, err
+	}
+	layout := dshProfileLayout()
+	profilesDir := filepath.Join(home, layout.Dir)
+	profiles, err := support.ListProfileDirectories(profilesDir)
+	if err != nil {
+		return nil, fmt.Errorf("读取 dsh profile 目录失败：%s", support.DisplayPath(profilesDir))
+	}
+	return profiles, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -326,10 +387,10 @@ func (a *DshAdapter) ID() ProviderApp {
 	return agents.ProviderDsh
 }
 
-// ConfigPaths：providers 域只管理 profile 层 patch 与凭据；全局 cordis
-// patch 属于 workspace 域 MCP 分发，不在此列（inspect 反读时会带上它）。
-func (a *DshAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
-	profile, err := dshProfilePatchPath(env)
+// ConfigPaths：providers 域只管理当前 profile 的 patch 与共享凭据；全局
+// cordis patch 属于 workspace 域 MCP 分发（并仅作旧版残留清理），不在此列。
+func (a *DshAdapter) ConfigPaths(env *support.Environment, profile string) ([]string, error) {
+	profilePatch, err := dshProfilePatchPath(env, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +398,7 @@ func (a *DshAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []string{profile, credentials}, nil
+	return []string{profilePatch, credentials}, nil
 }
 
 // RestrictedPaths：dsh 启动时会拒绝加载非 owner-only(0600) 的凭据文件,
@@ -363,8 +424,8 @@ func (a *DshAdapter) Capability() AppCapability {
 		UnwrittenModelFields:     []ModelField{FieldReasoning},
 		SupportedReasoningLevels: AllReasoningLevels(),
 		BehaviorNotes: []string{
-			"桌面版对 settings.yaml 是一次性导入语义（启动时改名 .imported），Reins 不写它：路由与默认档以行级 patch 写入全局与 desktop profile 的 cordis.patch.yml。",
-			"密钥写入 dsh 托管的 .credentials.yaml（严格名字映射），路由经 apiKeyEnv 引用。",
+			"每个 profile 是独立目标条目：settings.yaml 是一次性导入语义，Reins 不写它；路由与默认档以行级 patch 写入各自的 $DSH_HOME/profiles/<profile>/cordis.patch.yml（旧版全局 cordis.patch.yml 仅清理残留的 reins-only llm-pi-ai 行）。",
+			"密钥写入共享的 dsh 托管 .credentials.yaml（严格名字映射，0600），路由经 apiKeyEnv 引用；移除某个 profile 时仅在没有其它引用后才清理该 ref。",
 		},
 	}
 }
@@ -377,12 +438,8 @@ func (a *DshAdapter) ProtocolDialect() *ProtocolDialect {
 	return piAIProtocol
 }
 
-func (a *DshAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
-	globalPatch, err := dshPatchPath(env)
-	if err != nil {
-		return nil, err
-	}
-	profilePatch, err := dshProfilePatchPath(env)
+func (a *DshAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, profile string) (*ProviderAppState, error) {
+	profilePatch, err := dshProfilePatchPath(env, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -390,8 +447,8 @@ func (a *DshAdapter) Inspect(env *support.Environment, providers map[string]*Res
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderDsh, []string{globalPatch, profilePatch, credentials})
-	if !fileExists(globalPatch) && !fileExists(profilePatch) && !fileExists(credentials) {
+	state := EmptyState(agents.ProviderDsh, profile, []string{profilePatch, credentials})
+	if !fileExists(profilePatch) && !fileExists(credentials) {
 		return state, nil
 	}
 	state.ConfigExists = true
@@ -400,9 +457,9 @@ func (a *DshAdapter) Inspect(env *support.Environment, providers map[string]*Res
 	if err != nil {
 		return nil, fmt.Errorf("读取失败：%s", support.DisplayPath(profilePatch))
 	}
-	// 路由与默认模型都在 profile patch 层（与 dsh Models 页同层）。
+	// 路由与默认模型都在各自 profile 的 patch 层（与 dsh Models 页同层）。
 	llmRow := findRow(profileOps, "llm-pi-ai")
-	// 默认模型行在 profile patch 层（晚于全局层生效），不能从全局找。
+	// 默认模型行在目标 profile 的 patch 层，不从全局找。
 	defaultRow := findRow(profileOps, "agent-default-model")
 	defaultProvider, defaultModel := "", ""
 	if defaultRow != nil {
@@ -464,12 +521,24 @@ func (a *DshAdapter) Apply(env *support.Environment, provider *ResolvedProvider,
 	if err := EnsureProtocolSupported(a, provider); err != nil {
 		return nil, err
 	}
+	profile := plan.Profile
+	if err := validateDshProfile(profile); err != nil {
+		return nil, err
+	}
+	profileDir, err := dshProfileDir(env, profile)
+	if err != nil {
+		return nil, err
+	}
+	if info, statErr := os.Stat(profileDir); statErr != nil || !info.IsDir() {
+		return nil, fmt.Errorf("dsh profile 不存在：%s", profile)
+	}
 	registration := RegistrationKey(provider.ID)
 
-	// LLM 路由与默认模型都写 desktop profile patch 层——与 dsh Models 页
-	// 的读写同一层，设置页回显才与生效配置一致；全局层只保留 MCP 条目。
-	//（patch 对同 id 行是整块替换；bundle 层的 llm-pi-ai 行会被本层覆盖。）
-	profilePatch, err := dshProfilePatchPath(env)
+	// LLM 路由与默认模型写当前 profile 的 patch 层——与 dsh Models 页的
+	// 读写同一层，设置页回显才与生效配置一致。patch 对同 id 行是整块替换；
+	// bundle 层的 llm-pi-ai 行会被本层覆盖。profile 目录必须已存在，Reins
+	// 不创建 profile。
+	profilePatch, err := dshProfilePatchPath(env, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +557,9 @@ func (a *DshAdapter) Apply(env *support.Environment, provider *ResolvedProvider,
 	}
 
 	// 迁移清理：早前实验/旧版本写在全局层的 llm-pi-ai 行（仅含 reins-*
-	// 路由或为空）由本层覆盖后已失效，这里顺手删掉；含外部路由的行保留。
+	// 路由或为空）会覆盖所有 profile 且已失效，这里作为 FileOutput 一并
+	// 删掉；含外部路由的全局行保留。预览只读取不写盘，由 commands 统一预览/写。
+	var globalCleanup *FileOutput
 	globalPatch, err := dshPatchPath(env)
 	if err != nil {
 		return nil, err
@@ -510,9 +581,11 @@ func (a *DshAdapter) Apply(env *support.Environment, provider *ResolvedProvider,
 			}
 			if len(providersTable.Content) == 0 || onlyReins {
 				globalOps, _ = removeRow(globalOps, "llm-pi-ai")
-				if err := support.WriteOps(globalPatch, globalOps); err != nil {
+				globalContent, err := support.SerializeOps(globalOps)
+				if err != nil {
 					return nil, err
 				}
+				globalCleanup = &FileOutput{Path: globalPatch, Content: globalContent}
 			}
 		}
 	}
@@ -543,17 +616,21 @@ func (a *DshAdapter) Apply(env *support.Environment, provider *ResolvedProvider,
 		return nil, err
 	}
 
-	return []FileOutput{
-		{Path: profilePatch, Content: profileContent},
-		{Path: credentials, Content: credentialsContent},
-	}, nil
+	files := make([]FileOutput, 0, 3)
+	if globalCleanup != nil {
+		files = append(files, *globalCleanup)
+	}
+	files = append(files,
+		FileOutput{Path: profilePatch, Content: profileContent},
+		FileOutput{Path: credentials, Content: credentialsContent},
+	)
+	return files, nil
 }
 
-func (a *DshAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *DshAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, profile string) ([]FileOutput, error) {
 	_ = provider
 	registration := RegistrationKey(providerID)
-
-	profilePatch, err := dshProfilePatchPath(env)
+	profilePatch, err := dshProfilePatchPath(env, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -577,13 +654,14 @@ func (a *DshAdapter) Remove(env *support.Environment, providerID string, provide
 	support.NodeRemove(providersTable, registration)
 
 	files := make([]FileOutput, 0, 2)
-	// 凭据随路由一起清掉（refs 段删自己的 ref）；与 profile 是不同文件,
-	// 先推后推无碍,profile 最终态只在最后序列化一次。
+	// 凭据在所有 profile 共享：只有当前 profile 剩余条目、其它 profile 与
+	// 全局 patch 都不再引用同一 ref 时才清掉（refs 段删自己的 ref），避免
+	// 移除 web 破坏 desktop 或当前 profile 的其它条目。
 	credentials, err := dshCredentialsPath(env)
 	if err != nil {
 		return nil, err
 	}
-	if fileExists(credentials) {
+	if fileExists(credentials) && !dshCredentialReferencedElsewhere(env, profile, providerID, registration, profileOps) {
 		existing, _ := os.ReadFile(credentials)
 		updated, err := PatchCredentialRef(string(existing), apiKeyRef(providerID), nil)
 		if err != nil {
@@ -605,8 +683,63 @@ func (a *DshAdapter) Remove(env *support.Environment, providerID string, provide
 	return files, nil
 }
 
-func (a *DshAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
-	profilePatch, err := dshProfilePatchPath(env)
+// dshCredentialReferencedElsewhere：当前 profile 剩余条目、任一其它 profile
+// 的路由表或全局 cordis patch 是否仍引用 registration/apiKeyEnv。其它 patch
+// 读取失败时保守保留凭据（返回 true），不因坏文件误删共享凭据。
+func dshCredentialReferencedElsewhere(env *support.Environment, currentProfile string, providerID string, registration string, currentOps []*yaml.Node) bool {
+	ref := apiKeyRef(providerID)
+	if dshOpsReferenceCredential(currentOps, registration, ref) {
+		return true
+	}
+	profiles, err := dshProfiles(env)
+	if err != nil {
+		return true
+	}
+	for _, profile := range profiles {
+		if profile == currentProfile {
+			continue
+		}
+		path, err := dshProfilePatchPath(env, profile)
+		if err != nil || !fileExists(path) {
+			continue
+		}
+		ops, err := support.ReadOps(path)
+		if err != nil {
+			return true
+		}
+		if dshOpsReferenceCredential(ops, registration, ref) {
+			return true
+		}
+	}
+	globalPatch, err := dshPatchPath(env)
+	if err != nil {
+		return true
+	}
+	if !fileExists(globalPatch) {
+		return false
+	}
+	ops, err := support.ReadOps(globalPatch)
+	if err != nil {
+		return true
+	}
+	return dshOpsReferenceCredential(ops, registration, ref)
+}
+
+func dshOpsReferenceCredential(ops []*yaml.Node, registration string, ref string) bool {
+	table := llmProviders(findRow(ops, "llm-pi-ai"))
+	if support.NodeGet(table, registration) != nil {
+		return true
+	}
+	for i := 1; i < len(table.Content); i += 2 {
+		if envName, ok := support.NodeAsStr(support.NodeGet(table.Content[i], "apiKeyEnv")); ok && envName == ref {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *DshAdapter) RemoveExternal(env *support.Environment, entryKey string, profile string) ([]FileOutput, error) {
+	profilePatch, err := dshProfilePatchPath(env, profile)
 	if err != nil {
 		return nil, err
 	}

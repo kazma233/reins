@@ -8,6 +8,7 @@ package providers
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -171,7 +172,7 @@ func (a *GrokbuildAdapter) ID() ProviderApp {
 	return agents.ProviderGrokbuild
 }
 
-func (a *GrokbuildAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
+func (a *GrokbuildAdapter) ConfigPaths(env *support.Environment, _ string) ([]string, error) {
 	path, err := grokConfigPath(env)
 	if err != nil {
 		return nil, err
@@ -213,12 +214,12 @@ func (a *GrokbuildAdapter) ProtocolDialect() *ProtocolDialect {
 	return grokProtocol
 }
 
-func (a *GrokbuildAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
+func (a *GrokbuildAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, _ string) (*ProviderAppState, error) {
 	path, err := grokConfigPath(env)
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderGrokbuild, []string{path})
+	state := EmptyState(agents.ProviderGrokbuild, "", []string{path})
 	if !fileExists(path) {
 		return state, nil
 	}
@@ -283,7 +284,7 @@ func (a *GrokbuildAdapter) Inspect(env *support.Environment, providers map[strin
 				if defaultModel != "" {
 					prefix := key + "--"
 					if modelID, found := strings.CutPrefix(defaultModel, prefix); found {
-						entry.DefaultModelID = stringPtr(modelID)
+						entry.DefaultModelID = new(modelID)
 					}
 				}
 			} else {
@@ -500,10 +501,8 @@ func grokMenuDefault(levels []ReasoningLevel, preferred *ReasoningLevel) (Reason
 			}
 		}
 	}
-	for _, level := range levels {
-		if level == ReasoningHigh {
-			return ReasoningHigh, true
-		}
+	if slices.Contains(levels, ReasoningHigh) {
+		return ReasoningHigh, true
 	}
 	highest := levels[0]
 	for _, level := range levels[1:] {
@@ -562,10 +561,8 @@ func (a *GrokbuildAdapter) CheckDefaultReasoningLevel(provider *ResolvedProvider
 		return requestedPtr, ""
 	}
 	requested := *requestedPtr
-	for _, level := range model.ReasoningLevels {
-		if level == requested {
-			return requestedPtr, ""
-		}
+	if slices.Contains(model.ReasoningLevels, requested) {
+		return requestedPtr, ""
 	}
 	allowed := make([]string, 0, len(model.ReasoningLevels))
 	for _, level := range model.ReasoningLevels {
@@ -580,7 +577,7 @@ func (a *GrokbuildAdapter) CheckDefaultReasoningLevel(provider *ResolvedProvider
 		grokReasoning.Spell(requested), model.ID, strings.Join(allowed, "、"))
 }
 
-func (a *GrokbuildAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *GrokbuildAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, _ string) ([]FileOutput, error) {
 	_ = provider
 	path, err := grokConfigPath(env)
 	if err != nil {
@@ -604,7 +601,7 @@ func (a *GrokbuildAdapter) Remove(env *support.Environment, providerID string, p
 	return []FileOutput{{Path: path, Content: config.doc.String()}}, nil
 }
 
-func (a *GrokbuildAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
+func (a *GrokbuildAdapter) RemoveExternal(env *support.Environment, entryKey string, _ string) ([]FileOutput, error) {
 	path, err := grokConfigPath(env)
 	if err != nil {
 		return nil, err

@@ -68,7 +68,7 @@
 
 - Input：受控文本/数字输入；可空数字字段空串保持为空（不自动变成 0），解析失败保留输入原文，由字段校验提示（例如 providers 数字字段、MCP timeout 等各自文档）；支持 `disabled`、`placeholder`、可访问 label；尺寸 `md`(36) / `sm`(28) 是设计口径（可调但需一致）；改动即清除该字段错误；校验失败时字段带无效状态与错误关联。
 - SecretInput（API Key 等密钥）：
-  - 默认遮蔽显示（password/masked）；眼睛切换按钮临时显示明文，再次点击遮蔽；不改变值；
+  - 默认遮蔽显示（password/masked）；眼睛切换按钮临时显示明文，再次点击遮蔽；不改变值；切换经 `Input.MaskedFunc` 原地更新遮蔽态，不重建输入框（焦点与光标保持）；
   - 切换按钮有可访问名称（显示密钥/隐藏密钥，按下态语义）；
   - 禁用时切换按钮也禁用；关闭自动填充/自动完成；
   - 编辑时若不修改密钥应保留原值，不把占位当新值提交；`SecretInput` 仅负责编辑表单的输入遮蔽/显示切换（具体 providers 文档）。
@@ -79,7 +79,7 @@
 - 选项：`value` + `label`，可 `disabled`；placeholder 存在时作为禁用的空值选项；选中值受控；`disabled` 整体不可交互。
 - 可访问名称/标签；空间不足时选项长文本有 title/tooltip 可读（可重设计为 NSGo Select 的 tooltip/截断）。
 - 交互用 NSGo `ui.Select` 或等价；键盘/点击选择、弹层翻转、Esc/外点关闭沿用 NSGo 行为；选中后触发变更回调。业务方负责保证当前值合法/重置失效选项（见 usage/workspace）。
-- 支持搜索/可选项多的场景可按 NSGo Select 能力增强（不要求复刻旧外观）。
+- 支持搜索/可选项多的场景用 NSGo `ui.Select` 的 `Searchable` 增强：打开时显示搜索框按 label 过滤选项，无匹配显示空态文案（业务方提供中文 placeholder/空态）；选项多且长（模型列表、工具默认模型）默认启用。
 
 ### 2.5 MultiSelect
 

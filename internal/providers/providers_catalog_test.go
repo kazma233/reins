@@ -192,7 +192,7 @@ func TestFetchDirectUsesBaseURLModelsAndBearerHeader(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := fetchProviderModelsDirectInner(ProtocolOpenaiChatCompletions, server.URL+"/v1", "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolOpenaiChatCompletions, server.URL+"/v1", "sk-probe")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestFetchDirectAnthropicResolvesModelsPath(t *testing.T) {
 
 	// base_url 不带 /v1：拼 {base}/v1/models。
 	server, gotPath := serveModelList(t)
-	if _, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe"); err != nil {
+	if _, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe"); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
 	if *gotPath != "/anthropic/v1/models" {
@@ -237,7 +237,7 @@ func TestFetchDirectAnthropicResolvesModelsPath(t *testing.T) {
 
 	// base_url 已带 /v1：不重复拼。
 	server, gotPath = serveModelList(t)
-	if _, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL+"/anthropic/v1", "sk-probe"); err != nil {
+	if _, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL+"/anthropic/v1", "sk-probe"); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
 	if *gotPath != "/anthropic/v1/models" {
@@ -259,7 +259,7 @@ func TestFetchDirectAnthropicFallsBackOn404(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestFetchDirectAnthropicFallsBackToRootModels(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestFetchDirectReportsNonJSONBodyHead(t *testing.T) {
 
 	// HTML 错误页：原样带出（单行化后）
 	server := serveBody(t, "<html>\n  <body>404 page not found</body>\n</html>")
-	result, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL, "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL, "sk-probe")
 	if err != nil {
 		t.Fatalf("请求失败应走返回值：%v", err)
 	}
@@ -348,7 +348,7 @@ func TestFetchDirectReportsNonJSONBodyHead(t *testing.T) {
 	// 超长响应体：截断并标记省略（截断阈值 1000 字符）
 	long := "<html>" + strings.Repeat("x", 1200) + "</html>"
 	server = serveBody(t, long)
-	result, err = fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL, "sk-probe")
+	result, err = fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL, "sk-probe")
 	if err != nil {
 		t.Fatalf("请求失败应走返回值：%v", err)
 	}
@@ -376,7 +376,7 @@ func TestFetchDirectFailureListsAttemptsWithRawDetail(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
 	if err != nil {
 		t.Fatalf("请求失败应走返回值：%v", err)
 	}
@@ -428,7 +428,7 @@ func TestFetchDirectSuccessKeepsAttemptTrace(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := fetchProviderModelsDirectInner(ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolAnthropicMessages, server.URL+"/anthropic", "sk-probe")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -448,10 +448,10 @@ func TestFetchDirectSuccessKeepsAttemptTrace(t *testing.T) {
 
 // 入参校验仍走 error：没有发请求就没有逐跳诊断可列。
 func TestFetchDirectRejectsMissingInput(t *testing.T) {
-	if result, err := fetchProviderModelsDirectInner(ProtocolOpenaiChatCompletions, "https://example.com", " "); err == nil || result != nil {
+	if result, err := fetchProviderModelsDirectInner(nil, ProtocolOpenaiChatCompletions, "https://example.com", " "); err == nil || result != nil {
 		t.Fatalf("缺 Key 应报错：result=%+v err=%v", result, err)
 	}
-	if result, err := fetchProviderModelsDirectInner(ProtocolOpenaiChatCompletions, " ", "sk-probe"); err == nil || result != nil {
+	if result, err := fetchProviderModelsDirectInner(nil, ProtocolOpenaiChatCompletions, " ", "sk-probe"); err == nil || result != nil {
 		t.Fatalf("缺 Base URL 应报错：result=%+v err=%v", result, err)
 	}
 }
@@ -462,7 +462,7 @@ func TestFetchDirectTransportFailureReportsNoResponse(t *testing.T) {
 	baseURL := server.URL
 	server.Close()
 
-	result, err := fetchProviderModelsDirectInner(ProtocolOpenaiChatCompletions, baseURL, "sk-probe")
+	result, err := fetchProviderModelsDirectInner(nil, ProtocolOpenaiChatCompletions, baseURL, "sk-probe")
 	if err != nil {
 		t.Fatalf("请求失败应走返回值：%v", err)
 	}

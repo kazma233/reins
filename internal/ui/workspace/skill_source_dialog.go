@@ -501,8 +501,7 @@ func (d *skillExportDialog) node() core.Node {
 			shared.Inset(shared.InsetProps{Children: []core.Node{
 				core.Func(func(cx *core.Scope) core.Node {
 					return core.Text{
-						TestID: "source-export-json", ContentFunc: d.jsonText.Get, Selectable: core.SelectableOn,
-						Style: ui.TypeCode, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text),
+						TestID: "source-export-json", ContentFunc: d.jsonText.Get, Selectable: core.SelectableOn, Style: ui.TypeCode.Merge(core.Style{Color: core.ColorText}),
 					}
 				}),
 			}}),

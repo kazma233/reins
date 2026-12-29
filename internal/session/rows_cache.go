@@ -186,10 +186,7 @@ func syncContribsTx(conn *sql.DB, app SourceApp, root string, upserts []Contrib,
 		// removed 是全量，超限会让整个事务（含 upsert）回滚，缓存从此永远
 		// 写不进去，按批删除（批次常量与 Rust 同源：SqlParameterBatch）。
 		for start := 0; start < len(removedIDs); start += SqlParameterBatch {
-			end := start + SqlParameterBatch
-			if end > len(removedIDs) {
-				end = len(removedIDs)
-			}
+			end := min(start+SqlParameterBatch, len(removedIDs))
 			batch := removedIDs[start:end]
 			placeholders := make([]string, len(batch))
 			args := make([]any, 0, len(batch)+2)

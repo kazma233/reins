@@ -157,7 +157,7 @@ func TestPROV01PanelLoadSearchAndCards(t *testing.T) {
 	t.Run("loading then cards, search, sort, empty, error retry", func(t *testing.T) {
 		providerA := domain.ProviderView{
 			ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiChatCompletions,
-			BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha-secret"),
+			BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha-secret"),
 			Models: []domain.ProviderModelView{{ID: "a1", Label: "A1"}},
 		}
 		providerZ := domain.ProviderView{
@@ -174,7 +174,7 @@ func TestPROV01PanelLoadSearchAndCards(t *testing.T) {
 					s.Entries = []domain.ProviderAppEntry{
 						entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 							e.ModelIDs = []string{"a1"}
-							e.DefaultModelID = stringPointer("a1")
+							e.DefaultModelID = new("a1")
 						}),
 					}
 				}),
@@ -190,7 +190,7 @@ func TestPROV01PanelLoadSearchAndCards(t *testing.T) {
 					s.Entries = []domain.ProviderAppEntry{entryFor("", domain.EntryStatusExternal, func(e *domain.ProviderAppEntry) {
 						e.ProviderID = nil
 						e.Key = "manual"
-						e.Label = stringPointer("Manual")
+						e.Label = new("Manual")
 					})}
 				}),
 			},
@@ -329,7 +329,7 @@ func TestPROV03CreateProviderTwoSteps(t *testing.T) {
 		mu.Lock()
 		created := domain.ProviderView{ID: id, Label: input.Label, Protocol: input.Protocol, BaseURL: input.BaseURL, Models: []domain.ProviderModelView{}}
 		if input.APIKey != "" {
-			created.APIKey = stringPointer(input.APIKey)
+			created.APIKey = new(input.APIKey)
 		}
 		replaced := false
 		for i := range current.Providers {
@@ -460,7 +460,7 @@ func TestPROV04ProviderMetadataAndSecretInput(t *testing.T) {
 		p.Label = "GLM"
 		p.Protocol = domain.ProtocolOpenaiChatCompletions
 		p.BaseURL = "https://glm.test/v1"
-		p.APIKey = stringPointer("sk-original")
+		p.APIKey = new("sk-original")
 	})
 	state := &domain.ProvidersState{ConfigPath: "providers.yaml", Providers: []domain.ProviderView{provider}, Apps: []domain.ProviderAppState{}}
 	upserts := make(chan domain.ProviderUpsertInput, 2)
@@ -486,6 +486,7 @@ func TestPROV04ProviderMetadataAndSecretInput(t *testing.T) {
 	if !key.Input.Masked || key.Text != "sk-original" {
 		t.Fatalf("secret initial = masked:%v value:%q", key.Input.Masked, key.Text)
 	}
+	keyNodeID := key.ID
 	toggle := app.Find("id:provider-api-key-toggle")
 	if toggle.Props.Label != "显示密钥" {
 		t.Fatalf("toggle label = %q", toggle.Props.Label)
@@ -494,6 +495,10 @@ func TestPROV04ProviderMetadataAndSecretInput(t *testing.T) {
 	key = app.Find("id:provider-api-key")
 	if key.Input.Masked || key.Text != "sk-original" {
 		t.Fatalf("secret revealed = masked:%v value:%q", key.Input.Masked, key.Text)
+	}
+	// 显隐切换用 MaskedFunc 原地更新，不重建输入框节点。
+	if key.ID != keyNodeID {
+		t.Fatalf("secret toggle rebuilt the input: id %v -> %v", keyNodeID, key.ID)
 	}
 	app.Find("id:provider-api-key-toggle")
 	if app.Find("id:provider-api-key-toggle").Props.Label != "隐藏密钥" {
@@ -550,7 +555,7 @@ func TestPROV07ManualModelDialogDuplicateAndMeta(t *testing.T) {
 		}
 		meta := domain.ModelsDevMeta{
 			ContextWindow: int64Pointer(200000), MaxOutputTokens: int64Pointer(9000),
-			SupportsImages: boolPointer(true), Reasoning: boolPointer(true),
+			SupportsImages: new(true), Reasoning: new(true),
 			ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh},
 		}
 		return &domain.ModelsDevMatchResult{Status: domain.MatchExact, Meta: &meta}, nil
@@ -642,8 +647,8 @@ func TestPROV06FetchModelsSuccessDuplicatesAndAttempts(t *testing.T) {
 		return &domain.FetchedModelsResult{
 			URL: "https://current.test/v1/models",
 			Models: []domain.FetchedModel{
-				{ID: "existing", Name: stringPointer("Existing")},
-				{ID: "new-1", Name: stringPointer("New 1")},
+				{ID: "existing", Name: new("Existing")},
+				{ID: "new-1", Name: new("New 1")},
 				{ID: "new-2"},
 			},
 			Attempts: []domain.FetchModelsAttempt{{URL: "https://current.test/v1/models", Status: 200, Detail: "返回 3 个模型"}},
@@ -773,8 +778,8 @@ func TestPROV08ModelsDevCompletionDialog(t *testing.T) {
 		}
 		switch m {
 		case "candidates":
-			c1 := domain.ModelsDevCandidate{Provider: "p1", ModelID: modelID, Label: stringPointer("One"), Meta: domain.ModelsDevMeta{ContextWindow: int64Pointer(1000), Reasoning: boolPointer(true)}}
-			c2 := domain.ModelsDevCandidate{Provider: "p2", ModelID: modelID, Meta: domain.ModelsDevMeta{ContextWindow: int64Pointer(2000), SupportsImages: boolPointer(false)}}
+			c1 := domain.ModelsDevCandidate{Provider: "p1", ModelID: modelID, Label: new("One"), Meta: domain.ModelsDevMeta{ContextWindow: int64Pointer(1000), Reasoning: new(true)}}
+			c2 := domain.ModelsDevCandidate{Provider: "p2", ModelID: modelID, Meta: domain.ModelsDevMeta{ContextWindow: int64Pointer(2000), SupportsImages: new(false)}}
 			return &domain.ModelsDevMatchResult{Status: domain.MatchCandidates, Candidates: []domain.ModelsDevCandidate{c1, c2}}, nil
 		case "not_found":
 			return &domain.ModelsDevMatchResult{Status: domain.MatchNotFound}, nil

@@ -42,8 +42,11 @@ func entryMatchesQuery(entry domain.ProviderAppEntry, query string, providers []
 }
 
 func toolMatchesQuery(appState domain.ProviderAppState, query string) bool {
-	haystack := make([]string, 0, 4+len(appState.ConfigPaths)+len(appState.SupportedProtocols))
+	haystack := make([]string, 0, 5+len(appState.ConfigPaths)+len(appState.SupportedProtocols))
 	haystack = append(haystack, appLabel(appState.App))
+	if appState.Profile != "" {
+		haystack = append(haystack, appState.Profile)
+	}
 	haystack = append(haystack, appState.ConfigPaths...)
 	for _, protocol := range appState.SupportedProtocols {
 		haystack = append(haystack, protocolLabel(protocol))
@@ -76,9 +79,9 @@ func filterToolCards(state *domain.ProvidersState, queryRaw, status string) ([]t
 
 func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 	closeDrawer := func() { w.closeToolsDrawer() }
-	focusApp := domain.ProviderApp(w.toolsFocusApp.GetUntracked())
+	focusTarget := w.toolsFocus.GetUntracked()
 	focusDone := false
-	refs := map[domain.ProviderApp]*core.Ref{}
+	refs := map[providerTarget]*core.Ref{}
 
 	description := "反读各工具的全局配置文件；「reins-」前缀条目按 providers.yaml 归类为「已应用 / 配置有偏差」，其余按外部配置展示。已应用的条目可以重新打开应用弹窗调整模型目录；默认模型与思考等级在本页切换。"
 	toolbar := core.Show{When: func() bool { return w.state.Get() != nil }, Then: func(cx *core.Scope) core.Node {
@@ -131,20 +134,19 @@ func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 		for index, item := range items {
 			it := item
 			ref := &core.Ref{}
-			refs[it.AppState.App] = ref
+			refs[targetOfState(it.AppState)] = ref
 			if index > 0 {
 				// 横线只出现在两个工具之间。
 				cards = append(cards, core.View{
-					TestID:    "tools-divider-" + itoa(index-1),
-					Style:     core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink},
-					StyleFunc: ui.Filled(func() core.Color { return ui.ColorsOf(cx).Line() }),
+					TestID: "tools-divider-" + itoa(index-1),
+					Style:  core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink, Background: ui.ColorLine},
 				})
 			}
 			cards = append(cards, w.buildToolCard(cx, ref, it, hasFilter, state.Providers, appErrors))
 		}
-		if focusApp != "" && !focusDone {
+		if focusTarget.App != "" && !focusDone {
 			focusDone = true
-			if ref, ok := refs[focusApp]; ok && ref != nil {
+			if ref, ok := refs[focusTarget]; ok && ref != nil {
 				cx.Post(func() {
 					ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: false, Margin: core.Edges{Top: 8}})
 				})
@@ -176,27 +178,31 @@ func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 	})
 }
 
-func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardItem, hasActiveFilter bool, providers []domain.ProviderView, appErrors map[domain.ProviderApp]string) core.Node {
+func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardItem, hasActiveFilter bool, providers []domain.ProviderView, appErrors map[providerTarget]string) core.Node {
 	colors := ui.ColorsOf(cx)
 	appState := item.AppState
 	app := appState.App
+	target := targetOfState(appState)
+	key := target.key()
 	loading := func() bool { return w.runningAction.Get() }
 	headerLeft := []core.Node{
-		core.Text{Content: appLabel(app), Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: appLabel(app), Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
+	}
+	if target.Profile != "" {
+		headerLeft = append(headerLeft, profileTag(target, "tool-profile-tag-"+key))
 	}
 	if len(appState.BehaviorNotes) > 0 {
 		notesText := strings.Join(appState.BehaviorNotes, "\n")
 		headerLeft = append(headerLeft, shared.Tooltip{
 			Text:         notesText,
-			BubbleTestID: "tool-help-bubble-" + string(app),
-			Trigger: ui.IconButton{
-				Icon:     lucide.CircleQuestionMark,
-				Label:    appLabel(app) + " 行为说明",
-				Tooltip:  func() string { return "" },
-				Size:     22,
-				IconSize: 14,
-				TestID:   "tool-help-" + string(app),
-			},
+			BubbleTestID: "tool-help-bubble-" + key,
+			Trigger: shared.TipIconButton(shared.TipIconProps{
+				Icon:      lucide.CircleQuestionMark,
+				LabelFunc: func() string { return target.label() + " 行为说明" },
+				Size:      22,
+				IconSize:  14,
+				TestID:    "tool-help-" + key,
+			}),
 		})
 	}
 	headerRight := []core.Node{
@@ -220,9 +226,10 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 		shared.Muted("默认模型"),
 		ui.Select[string]{
 			Options: uiModelOptions, Value: func() string { return toolDefaultModelValue(appState) },
-			OnChange:    func(value string) { w.setToolDefaultModel(app, value) },
+			OnChange:    func(value string) { w.setToolDefaultModel(target, value) },
 			Placeholder: "未设置", Disabled: func() bool { return loading() || len(modelOptions) == 0 },
-			Label: "默认模型", TestID: "tool-default-model-" + string(app),
+			Label: "默认模型", TestID: "tool-default-model-" + key,
+			Searchable: true, SearchPlaceholder: "搜索模型", Empty: "没有匹配的模型。",
 			Style: core.Style{Width: core.Pct(100)},
 		},
 	))
@@ -241,15 +248,15 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 			shared.Muted("默认思考等级"),
 			ui.Select[string]{
 				Options: uiLevelOpts, Value: func() string { return toolDefaultReasoningValue(appState) },
-				OnChange: func(value string) { w.setToolDefaultReasoning(app, value) },
+				OnChange: func(value string) { w.setToolDefaultReasoning(target, value) },
 				Disabled: func() bool { return loading() || !hasDefaultEntry },
-				Label:    "默认思考等级", TestID: "tool-default-level-" + string(app),
+				Label:    "默认思考等级", TestID: "tool-default-level-" + key,
 				Style: core.Style{Width: core.Pct(100)},
 			},
 		))
 	}
 	defaults := core.View{
-		TestID:   "tool-defaults-" + string(app),
+		TestID:   "tool-defaults-" + key,
 		Children: []core.Node{shared.Grid(360, 12, defaultsChildren...)},
 	}
 
@@ -262,9 +269,7 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 				Text:  pathCopy,
 				Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
 				Trigger: core.Text{
-					Content: pathCopy, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-					StyleFunc: ui.Colored(colors.Muted),
+					Content: pathCopy, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 				},
 			})
 		}
@@ -280,28 +285,28 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 		}
 		metaNodes = append(metaNodes, ui.Wrap{Children: []core.Node{
 			shared.Muted("协议"),
-			core.Text{Content: strings.Join(protocols, " · "), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: strings.Join(protocols, " · "), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 		}})
 	}
 	if mapping := reasoningEffortMappingText(appState); mapping != nil {
 		metaNodes = append(metaNodes, ui.Wrap{Children: []core.Node{
 			shared.Muted("思考等级"),
-			core.Text{Content: *mapping, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: *mapping, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 		}})
 	}
 	var metaNode core.Node = core.Group(nil)
 	if len(metaNodes) > 0 {
-		metaNode = core.View{TestID: "tool-meta-" + string(app), Children: []core.Node{shared.StackGap(4, metaNodes...)}}
+		metaNode = core.View{TestID: "tool-meta-" + key, Children: []core.Node{shared.StackGap(4, metaNodes...)}}
 	}
 
 	body := []core.Node{defaults, metaNode}
 	if appState.LoadError != nil && *appState.LoadError != "" {
 		message := "读取失败：" + *appState.LoadError
-		body = append(body, shared.LoadErrorBox(func() string { return message }, nil, "重试", func() { w.reloadProviderAppState(app) }, "tool-load-error-"+string(app)))
+		body = append(body, shared.LoadErrorBox(func() string { return message }, nil, "重试", func() { w.reloadProviderTargetState(target) }, "tool-load-error-"+key))
 	}
-	if message := appErrors[app]; message != "" {
+	if message := appErrors[target]; message != "" {
 		text := "刷新失败：" + message
-		body = append(body, shared.LoadErrorBox(func() string { return text }, nil, "重试", func() { w.reloadProviderAppState(app) }, "tool-refresh-error-"+string(app)))
+		body = append(body, shared.LoadErrorBox(func() string { return text }, nil, "重试", func() { w.reloadProviderTargetState(target) }, "tool-refresh-error-"+key))
 	}
 
 	// 标题与工具头对齐；只有表格本体相对工具头缩进 1 个字符，表头下与行间的 hairline 属于该缩进区域。
@@ -310,8 +315,7 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 		titleText = "未配置供应商"
 	}
 	titleChildren := []core.Node{core.Text{
-		Content: titleText, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-		StyleFunc: ui.Colored(colors.Text),
+		Content: titleText, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: core.ColorText}),
 	}}
 	titleStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, MinWidth: core.Pt(0)}
 	if len(item.Entries) > 0 {
@@ -320,22 +324,22 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 		if hasActiveFilter {
 			countText = itoa(len(item.Entries)) + " 个匹配条目"
 		}
-		titleChildren = append(titleChildren, core.Text{Content: countText, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
+		titleChildren = append(titleChildren, core.Text{Content: countText, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
 		titleStyle = titleStyle.Merge(core.Style{Padding: core.Edges{Bottom: 6}})
 	}
 	title := core.View{
-		TestID:   "tool-entries-title-" + string(app),
+		TestID:   "tool-entries-title-" + key,
 		Style:    titleStyle,
 		Children: titleChildren,
 	}
 	body = append(body, title)
 	if len(item.Entries) > 0 {
-		tableChildren := []core.Node{w.buildToolEntryHeader(colors, app)}
+		tableChildren := []core.Node{w.buildToolEntryHeader(colors, target)}
 		for index, entry := range item.Entries {
-			tableChildren = append(tableChildren, w.buildToolEntryRow(cx, app, entry, providers, loading, index < len(item.Entries)-1))
+			tableChildren = append(tableChildren, w.buildToolEntryRow(cx, target, entry, providers, loading, index < len(item.Entries)-1))
 		}
 		table := core.View{
-			TestID:   "tool-entries-" + string(app),
+			TestID:   "tool-entries-" + key,
 			Style:    core.Style{Direction: core.Column, MinWidth: core.Pt(0), Padding: core.Edges{Left: 12}},
 			Children: []core.Node{core.View{Style: core.Style{Direction: core.Column, MinWidth: core.Pt(0)}, Children: tableChildren}},
 		}
@@ -344,7 +348,7 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 
 	cardChildren := append([]core.Node{header}, body...)
 	return core.View{
-		TestID: "tool-card-" + string(app),
+		TestID: "tool-card-" + key,
 		Ref:    ref,
 		Style: core.Style{
 			Direction: core.Column, Gap: 12, MinWidth: core.Pt(0),
@@ -367,16 +371,17 @@ func toolEntryRowStyle() core.Style {
 	}
 }
 
-func (w *workspace) buildToolEntryHeader(colors ui.Colors, app domain.ProviderApp) core.Node {
+func (w *workspace) buildToolEntryHeader(colors ui.Colors, target providerTarget) core.Node {
+	key := target.key()
 	caption := func(text string, alignRight bool) core.Node {
 		style := ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium})
 		if alignRight {
 			style = style.Merge(core.Style{TextAlign: core.TextAlignRight})
 		}
-		return core.Text{Content: text, Style: style, StyleFunc: ui.Colored(colors.Muted)}
+		return core.Text{Content: text, Style: (style).Merge(core.Style{Color: core.ColorTextMuted})}
 	}
 	return core.View{
-		TestID: "tool-entries-header-" + string(app),
+		TestID: "tool-entries-header-" + key,
 		Style: toolEntryRowStyle().Merge(core.Style{
 			Padding: core.Symmetric(4, 4), Borders: core.Edges{Bottom: 1},
 		}),
@@ -392,20 +397,20 @@ func (w *workspace) buildToolEntryHeader(colors ui.Colors, app domain.ProviderAp
 	}
 }
 
-func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, entry domain.ProviderAppEntry, providers []domain.ProviderView, loading func() bool, withDivider bool) core.Node {
+func (w *workspace) buildToolEntryRow(cx *core.Scope, target providerTarget, entry domain.ProviderAppEntry, providers []domain.ProviderView, loading func() bool, withDivider bool) core.Node {
 	colors := ui.ColorsOf(cx)
+	app := target.App
+	targetKey := target.key()
 	entryCopy := entry
 	primary := entryPrimaryLabel(entryCopy, providers)
 	// 名称的完整值提示只包名称文字，避免悬停右侧问号时同时弹出名称与提示两个气泡。
 	headerChildren := []core.Node{
 		shared.Tooltip{
 			Text:         primary,
-			BubbleTestID: "tool-entry-name-bubble-" + string(app) + "-" + entryCopy.Key,
+			BubbleTestID: "tool-entry-name-bubble-" + targetKey + "-" + entryCopy.Key,
 			Style:        core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: primary, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-				StyleFunc: ui.Colored(colors.Text),
+				Content: primary, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 			},
 		},
 	}
@@ -413,17 +418,16 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 		// 条目的提示文字仅在 hover 时展开，避免行内堆叠小字遮挡供应商名称。
 		headerChildren = append(headerChildren, shared.Tooltip{
 			Text:         strings.Join(entryCopy.Notes, "\n"),
-			BubbleTestID: "tool-entry-help-bubble-" + string(app) + "-" + entryCopy.Key,
+			BubbleTestID: "tool-entry-help-bubble-" + targetKey + "-" + entryCopy.Key,
 			Style:        core.Style{FlexShrink: core.NoShrink},
-			Trigger: ui.IconButton{
-				Icon:     lucide.CircleQuestionMark,
-				Label:    primary + " 提示",
-				Tooltip:  func() string { return "" },
-				Size:     20,
-				IconSize: 13,
-				Tint:     colors.Muted,
-				TestID:   "tool-entry-help-" + string(app) + "-" + entryCopy.Key,
-			},
+			Trigger: shared.TipIconButton(shared.TipIconProps{
+				Icon:      lucide.CircleQuestionMark,
+				LabelFunc: func() string { return primary + " 提示" },
+				Size:      20,
+				IconSize:  13,
+				Tint:      colors.Muted,
+				TestID:    "tool-entry-help-" + targetKey + "-" + entryCopy.Key,
+			}),
 		})
 	}
 	if entryCopy.Status == domain.EntryStatusDrifted {
@@ -444,29 +448,29 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 		providerCopy := *provider
 		actionNodes = append(actionNodes, ui.Button{
 			Text: "重新应用", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-			Disabled: loading, OnPress: func() { w.openApplyDialog(app, providerCopy.ID) },
-			TestID: "tool-reapply-" + string(app) + "-" + entryCopy.Key,
+			Disabled: loading, OnPress: func() { w.openApplyDialog(target, providerCopy.ID) },
+			TestID: "tool-reapply-" + targetKey + "-" + entryCopy.Key,
 		})
 	}
 	if entryCopy.ProviderID != nil && entryCopy.Status != domain.EntryStatusExternal {
 		providerID := *entryCopy.ProviderID
-		key := entryCopy.Key
+		entryKey := entryCopy.Key
 		actionNodes = append(actionNodes, ui.Button{
 			Text: "移除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
-			Disabled: loading, OnPress: func() { w.requestRemoveManaged(app, providerID, key) },
-			TestID: "tool-remove-" + string(app) + "-" + entryCopy.Key,
+			Disabled: loading, OnPress: func() { w.requestRemoveManaged(target, providerID, entryKey) },
+			TestID: "tool-remove-" + targetKey + "-" + entryCopy.Key,
 		})
 	}
 	if entryCopy.Status == domain.EntryStatusExternal && app != agents.ProviderClaude {
-		key := entryCopy.Key
+		entryKey := entryCopy.Key
 		actionNodes = append(actionNodes, ui.Button{
 			Text: "删除", Variant: ui.ButtonDanger, Size: ui.SizeSmall,
-			Disabled: loading, OnPress: func() { w.requestRemoveExternal(app, key) },
-			TestID: "tool-delete-" + string(app) + "-" + entryCopy.Key,
+			Disabled: loading, OnPress: func() { w.requestRemoveExternal(target, entryKey) },
+			TestID: "tool-delete-" + targetKey + "-" + entryCopy.Key,
 		})
 	}
 	providerHeader := core.View{
-		TestID: "tool-entry-provider-" + string(app) + "-" + entryCopy.Key,
+		TestID: "tool-entry-provider-" + targetKey + "-" + entryCopy.Key,
 		Style: core.Style{
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
 			FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
@@ -479,9 +483,7 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 			Text:  entryCopy.Key,
 			Style: core.Style{MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: entryCopy.Key, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: entryCopy.Key, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		})
 	}
@@ -495,9 +497,7 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 	}
 	addressChildren := []core.Node{
 		core.Text{
-			Content: protocolText, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-			Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-			StyleFunc: ui.Colored(colors.Muted),
+			Content: protocolText, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorTextMuted}),
 		},
 	}
 	if baseURLText != "—" {
@@ -505,26 +505,22 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 			Text:  baseURLText,
 			Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: baseURLText, MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-				StyleFunc: ui.Colored(colors.Text),
+				Content: baseURLText, MaxLines: 3, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorText}),
 			},
 		})
 	}
 	addressCell := core.View{
-		TestID:   "tool-entry-address-" + string(app) + "-" + entryCopy.Key,
+		TestID:   "tool-entry-address-" + targetKey + "-" + entryCopy.Key,
 		Style:    core.Style{Direction: core.Column, Gap: 2, MinWidth: core.Pt(0)},
 		Children: addressChildren,
 	}
 	modelsCell := core.View{
-		TestID: "tool-entry-models-" + string(app) + "-" + entryCopy.Key,
+		TestID: "tool-entry-models-" + targetKey + "-" + entryCopy.Key,
 		Style:  core.Style{MinWidth: core.Pt(0)},
 		Children: []core.Node{shared.Tooltip{
 			Text: modelsText, Style: core.Style{MinWidth: core.Pt(0)},
 			Trigger: core.Text{
-				Content: modelsText, MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
-				Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-				StyleFunc: ui.Colored(colors.Text),
+				Content: modelsText, MaxLines: 3, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorText}),
 			},
 		}},
 	}
@@ -540,7 +536,7 @@ func (w *workspace) buildToolEntryRow(cx *core.Scope, app domain.ProviderApp, en
 		rowStyle = rowStyle.Merge(core.Style{Borders: core.Edges{Bottom: 1}})
 	}
 	return core.View{
-		TestID: "tool-entry-" + string(app) + "-" + entryCopy.Key,
+		TestID: "tool-entry-" + targetKey + "-" + entryCopy.Key,
 		Style:  rowStyle,
 		StyleFunc: func() core.Style {
 			if !withDivider {

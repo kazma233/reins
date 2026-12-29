@@ -15,7 +15,7 @@ func TestSkillSourceViewsSerializeWithCamelCaseFields(t *testing.T) {
 		Type:                rawSourceKindLocal,
 		ID:                  "local-source",
 		RootPath:            "/tmp/skills",
-		Description:         strPtr("个人笔记技能库"),
+		Description:         new("个人笔记技能库"),
 		IncludeNamePatterns: []string{"foo*"},
 		IncludePathPatterns: []string{},
 		Label:               "Local",
@@ -62,7 +62,7 @@ func TestUpdateSkillSourceRefClearAndLocalRefIgnore(t *testing.T) {
     root_path: /tmp/local-skills
 `)
 	state, err := UpdateSkillSourceInner(store, SkillSourceMutationInput{
-		SourceID: "git-src", Ref: strPtr(""),
+		SourceID: "git-src", Ref: new(""),
 		IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
 	})
 	if err != nil {
@@ -82,7 +82,7 @@ func TestUpdateSkillSourceRefClearAndLocalRefIgnore(t *testing.T) {
 	}
 	// local 来源的 ref 字段即使旧调用方误传也不会落盘。
 	if _, err := UpdateSkillSourceInner(store, SkillSourceMutationInput{
-		SourceID: "local-src", Ref: strPtr("main"),
+		SourceID: "local-src", Ref: new("main"),
 		IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
 	}); err != nil {
 		t.Fatalf("update local source: %v", err)
@@ -98,7 +98,7 @@ func TestGitSkillSourceViewSerializesLastFetchedAt(t *testing.T) {
 		Type:                rawSourceKindGit,
 		ID:                  "git-source",
 		Repo:                "https://github.com/acme/skills.git",
-		Ref:                 strPtr("main"),
+		Ref:                 new("main"),
 		LastFetchedAt:       ptrInt64(1_744_366_400_000),
 		IncludeNamePatterns: []string{},
 		IncludePathPatterns: []string{},
@@ -134,7 +134,7 @@ func TestDiscoverGitSkillsSmoke(t *testing.T) {
 	}
 	state := &SkillDiscoveryState{}
 	store := NewWorkspaceConfigStore()
-	result, err := DiscoverGitSkillsInner(store, state, "https://github.com/anthropics/skills.git", strPtr("main"))
+	result, err := DiscoverGitSkillsInner(store, state, "https://github.com/anthropics/skills.git", new("main"))
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}

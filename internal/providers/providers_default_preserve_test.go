@@ -27,8 +27,8 @@ func TestAdditiveAdaptersPreserveDefaultModelOnAutoApply(t *testing.T) {
 				home := newIsolated(t)
 				home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1", []string{"m1"})
 				home.seedProviderWithModels(t, "p2", ProtocolOpenaiResponses, "https://p2.test/v1", []string{"m2"})
-				applyPreserve(t, home, "p1", tc.app, []string{"m1"}, "m1", levelPtr(ReasoningHigh), false)
-				applyPreserve(t, home, "p2", tc.app, []string{"m2"}, "m2", levelPtr(ReasoningLow), true)
+				applyPreserve(t, home, "p1", tc.app, []string{"m1"}, "m1", new(ReasoningHigh), false)
+				applyPreserve(t, home, "p2", tc.app, []string{"m2"}, "m2", new(ReasoningLow), true)
 
 				state := home.state(t)
 				if got := appProviderDefault(t, state, tc.app, "p1"); got != "m1" {
@@ -43,7 +43,7 @@ func TestAdditiveAdaptersPreserveDefaultModelOnAutoApply(t *testing.T) {
 				}
 
 				// 显式切换默认（工具抽屉）不带保留标记，必须覆盖现有默认。
-				applyPreserve(t, home, "p2", tc.app, []string{"m2"}, "m2", levelPtr(ReasoningLow), false)
+				applyPreserve(t, home, "p2", tc.app, []string{"m2"}, "m2", new(ReasoningLow), false)
 				state = home.state(t)
 				if got := appProviderDefault(t, state, tc.app, "p2"); got != "m2" {
 					t.Fatalf("显式切换应写入 p2 默认 m2，实际 %q", got)
@@ -60,7 +60,7 @@ func TestAdditiveAdaptersPreserveDefaultModelOnAutoApply(t *testing.T) {
 			t.Run("sets default when absent", func(t *testing.T) {
 				home := newIsolated(t)
 				home.seedProviderWithModels(t, "p2", ProtocolOpenaiResponses, "https://p2.test/v1", []string{"m2"})
-				applyPreserve(t, home, "p2", tc.app, []string{"m2"}, "m2", levelPtr(ReasoningHigh), true)
+				applyPreserve(t, home, "p2", tc.app, []string{"m2"}, "m2", new(ReasoningHigh), true)
 				state := home.state(t)
 				if got := appProviderDefault(t, state, tc.app, "p2"); got != "m2" {
 					t.Fatalf("没有默认模型时应写入首个已选模型 m2，实际 %q", got)
@@ -70,8 +70,8 @@ func TestAdditiveAdaptersPreserveDefaultModelOnAutoApply(t *testing.T) {
 			t.Run("replaces removed own default", func(t *testing.T) {
 				home := newIsolated(t)
 				home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1", []string{"m1", "m2"})
-				applyPreserve(t, home, "p1", tc.app, []string{"m1", "m2"}, "m1", levelPtr(ReasoningHigh), false)
-				applyPreserve(t, home, "p1", tc.app, []string{"m2"}, "m2", levelPtr(ReasoningLow), true)
+				applyPreserve(t, home, "p1", tc.app, []string{"m1", "m2"}, "m1", new(ReasoningHigh), false)
+				applyPreserve(t, home, "p1", tc.app, []string{"m2"}, "m2", new(ReasoningLow), true)
 				state := home.state(t)
 				if got := appProviderDefault(t, state, tc.app, "p1"); got != "m2" {
 					t.Fatalf("本次移除默认模型后应改为已选首项 m2，实际 %q", got)
@@ -85,14 +85,14 @@ func TestOpencodePreserveDefaultModelUsesEffectiveDefaultAcrossFiles(t *testing.
 	home := newIsolated(t)
 	home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1", []string{"m1"})
 	home.seedProviderWithModels(t, "p2", ProtocolOpenaiResponses, "https://p2.test/v1", []string{"m2"})
-	applyPreserve(t, home, "p1", agentsOpencode, []string{"m1"}, "m1", levelPtr(ReasoningHigh), false)
+	applyPreserve(t, home, "p1", agentsOpencode, []string{"m1"}, "m1", new(ReasoningHigh), false)
 	paths := mustOpencodeCandidatePaths(t, home.env)
 	if len(paths) != 2 {
 		t.Fatalf("opencode paths = %v", paths)
 	}
 	// 低优先级 opencode.json 有生效默认，高优先级 opencode.jsonc 存在但无 model 键。
 	mustWrite(t, paths[1], "{}")
-	applyPreserve(t, home, "p2", agentsOpencode, []string{"m2"}, "m2", levelPtr(ReasoningLow), true)
+	applyPreserve(t, home, "p2", agentsOpencode, []string{"m2"}, "m2", new(ReasoningLow), true)
 
 	jsonc := mustJSON(t, mustRead(t, paths[1]))
 	if _, has := jsonc["model"]; has {

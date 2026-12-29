@@ -70,7 +70,7 @@ func engineRead(t *testing.T, app *nsgotest.App, fn func() controllerEvent) cont
 
 func waitEngine(t *testing.T, app *nsgotest.App, ws *workspace, cond func() bool) {
 	t.Helper()
-	for attempt := 0; attempt < 100; attempt++ {
+	for range 100 {
 		ch := make(chan bool, 1)
 		app.Post(func() { ch <- cond() })
 		var ok bool
@@ -107,13 +107,13 @@ func waitRecv[T any](t *testing.T, app *nsgotest.App, ch <-chan T) T {
 func snapshotEvent(ws *workspace, phase string) controllerEvent {
 	ev := controllerEvent{phase: phase, running: ws.runningAction.GetUntracked(), loadingState: ws.loadingState.GetUntracked()}
 	ev.errorMsg = ws.errorMsg.GetUntracked()
-	ev.grokAppError = ws.appErrors.GetUntracked()[agents.ProviderGrokbuild]
+	ev.grokAppError = ws.appErrors.GetUntracked()[targetOfApp(agents.ProviderGrokbuild)]
 	if state := ws.state.GetUntracked(); state != nil {
 		ev.configPath = state.ConfigPath
-		if appState := findAppState(state, agents.ProviderCodex); appState != nil {
+		if appState := findAppState(state, agents.ProviderCodex, ""); appState != nil {
 			ev.codexConfig = appState.ConfigExists
 		}
-		if appState := findAppState(state, agents.ProviderGrokbuild); appState != nil {
+		if appState := findAppState(state, agents.ProviderGrokbuild, ""); appState != nil {
 			ev.grokConfig = appState.ConfigExists
 		}
 	}
@@ -126,7 +126,7 @@ func TestPROV19ActionWrapperReloadAppOnlySingleCard(t *testing.T) {
 	api.getStateFn = func() (*domain.ProvidersState, error) { return state, nil }
 	refreshed := makeAppState(agents.ProviderGrokbuild, func(s *domain.ProviderAppState) { s.ConfigExists = true })
 	appStateCalls := make(chan string, 2)
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		appStateCalls <- app
 		cp := refreshed
 		return &cp, nil
@@ -135,8 +135,8 @@ func TestPROV19ActionWrapperReloadAppOnlySingleCard(t *testing.T) {
 	events := make(chan controllerEvent, 4)
 	app.Post(func() {
 		runProvidersAction(ws, actionOptions[string]{
-			Action:    func() (string, error) { return "payload", nil },
-			ReloadApp: agents.ProviderGrokbuild,
+			Action:       func() (string, error) { return "payload", nil },
+			ReloadTarget: targetOfApp(agents.ProviderGrokbuild),
 			OnSuccess: func(result string) {
 				ev := snapshotEvent(ws, "success")
 				ev.result = result
@@ -180,13 +180,13 @@ func TestPROV19ActionWrapperReloadAppFailureKeepsOldCardAndStillCallsOnSuccess(t
 	state := controllerInitialState()
 	api := &fakeAPI{}
 	api.getStateFn = func() (*domain.ProvidersState, error) { return state, nil }
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) { return nil, errors.New("boom") }
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) { return nil, errors.New("boom") }
 	app, ws := startControllerApp(t, api)
 	events := make(chan controllerEvent, 4)
 	app.Post(func() {
 		runProvidersAction(ws, actionOptions[string]{
-			Action:    func() (string, error) { return "ok", nil },
-			ReloadApp: agents.ProviderGrokbuild,
+			Action:       func() (string, error) { return "ok", nil },
+			ReloadTarget: targetOfApp(agents.ProviderGrokbuild),
 			OnSuccess: func(result string) {
 				ev := snapshotEvent(ws, "success")
 				ev.result = result
@@ -221,7 +221,7 @@ func TestPROV19ActionWrapperReloadWholeStateBeforeOnSuccess(t *testing.T) {
 		return &nextState, nil
 	}
 	appStateCalled := false
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		appStateCalled = true
 		return nil, nil
 	}
@@ -382,16 +382,16 @@ func TestPROV19StateControllerSingleCardReloadAndLoading(t *testing.T) {
 	state := controllerInitialState()
 	api := &fakeAPI{}
 	api.getStateFn = func() (*domain.ProvidersState, error) { return state, nil }
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		return nil, errors.New("单卡刷新炸了")
 	}
 	app, ws := startControllerApp(t, api)
 	// reloadProviderAppState 独立刷新：不切整页 loading、失败落 appErrors、保留旧卡片。
 	done := make(chan controllerEvent, 1)
 	app.Post(func() {
-		ws.reloadProviderAppStateAsync(agents.ProviderCodex, func() {
+		ws.reloadProviderTargetStateAsync(targetOfApp(agents.ProviderCodex), func() {
 			ev := snapshotEvent(ws, "done")
-			ev.grokAppError = ws.appErrors.GetUntracked()[agents.ProviderCodex]
+			ev.grokAppError = ws.appErrors.GetUntracked()[targetOfApp(agents.ProviderCodex)]
 			done <- ev
 		})
 	})
@@ -436,16 +436,16 @@ func TestPROV19StateControllerSingleCardReloadAndLoading(t *testing.T) {
 		t.Fatalf("recovered = %+v", recovered)
 	}
 	// 单卡成功刷新清 appErrors 并 patch 对应卡片，不进入整页 loading。
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		cp := makeAppState(agents.ProviderCodex, func(s *domain.ProviderAppState) { s.Additive = false; s.ConfigExists = true })
 		return &cp, nil
 	}
 	done3 := make(chan controllerEvent, 1)
 	app.Post(func() {
 		during := ws.loadingState.GetUntracked()
-		ws.reloadProviderAppStateAsync(agents.ProviderCodex, func() {
+		ws.reloadProviderTargetStateAsync(targetOfApp(agents.ProviderCodex), func() {
 			ev := snapshotEvent(ws, "done")
-			ev.grokAppError = ws.appErrors.GetUntracked()[agents.ProviderCodex]
+			ev.grokAppError = ws.appErrors.GetUntracked()[targetOfApp(agents.ProviderCodex)]
 			ev.loadingState = during
 			done3 <- ev
 		})

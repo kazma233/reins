@@ -127,8 +127,7 @@ func (t Tooltip) Hint(cx *core.Scope, anchor *core.Ref) (core.Node, func(core.Hi
 			},
 			Children: []core.Node{
 				core.Text{
-					Content: t.Text, ContentFunc: t.TextFunc,
-					Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text),
+					Content: t.Text, ContentFunc: t.TextFunc, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
 				},
 			},
 		}

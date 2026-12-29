@@ -80,22 +80,17 @@ func (spec *SourceSpec) UsageDays() (*UsageSourceStats, error) {
 	}
 }
 
-func detectNotePtr(note string) *string { return &note }
-
-// strPtr：注册表里 Option<&'static str> 字段（Subdir）的构造。
-func strPtr(value string) *string { return &value }
-
 // Sources：注册表本体。顺序是可观察行为——detect 输出与 usage sources 都按
 // 该顺序产出，不得随意重排；与注册表覆盖性测试互为约束。
 var Sources = []*SourceSpec{
 	{
 		App:        SourceCodex,
 		Root:       CodexRoot,
-		DetectNote: detectNotePtr("Using ~/.codex/sessions as the primary transcript source."),
+		DetectNote: new("Using ~/.codex/sessions as the primary transcript source."),
 		Reader:     CodexReader,
 		Usage: UsageKind{
 			Kind:    UsageCachedJsonl,
-			Subdir:  strPtr("sessions"),
+			Subdir:  new("sessions"),
 			Files:   CodexTranscriptPaths,
 			Extract: CodexUsageHours,
 		},
@@ -103,11 +98,11 @@ var Sources = []*SourceSpec{
 	{
 		App:        SourceClaudeCode,
 		Root:       ClaudeCodeRoot,
-		DetectNote: detectNotePtr("Reading project-level session JSONL files."),
+		DetectNote: new("Reading project-level session JSONL files."),
 		Reader:     ClaudeCodeReader,
 		Usage: UsageKind{
 			Kind:    UsageCachedJsonl,
-			Subdir:  strPtr("projects"),
+			Subdir:  new("projects"),
 			Files:   enumerateJSONLAtRoot,
 			Extract: ClaudeCodeUsageHours,
 		},
@@ -115,7 +110,7 @@ var Sources = []*SourceSpec{
 	{
 		App:        SourceOpenCode,
 		Root:       OpenCodeRoot,
-		DetectNote: detectNotePtr("Reading sessions from ~/.local/share/opencode/opencode.db."),
+		DetectNote: new("Reading sessions from ~/.local/share/opencode/opencode.db."),
 		Reader:     OpenCodeReader,
 		Usage: UsageKind{
 			Kind:    UsageSql,
@@ -126,7 +121,7 @@ var Sources = []*SourceSpec{
 	{
 		App:        SourcePi,
 		Root:       PiSessionsRoot,
-		DetectNote: detectNotePtr("Reading ~/.pi/agent/sessions JSONL session files."),
+		DetectNote: new("Reading ~/.pi/agent/sessions JSONL session files."),
 		Reader:     PiReaderInstance,
 		Usage: UsageKind{
 			Kind:    UsageCachedJsonl,
@@ -147,7 +142,7 @@ var Sources = []*SourceSpec{
 	{
 		App:        SourceZcode,
 		Root:       ZcodeRoot,
-		DetectNote: detectNotePtr("Reading sessions from ~/.zcode/cli/db/db.sqlite."),
+		DetectNote: new("Reading sessions from ~/.zcode/cli/db/db.sqlite."),
 		Reader:     ZcodeReader,
 		Usage: UsageKind{
 			Kind:    UsageSql,
@@ -158,7 +153,7 @@ var Sources = []*SourceSpec{
 	{
 		App:        SourceDsh,
 		Root:       DshSessionsRoot,
-		DetectNote: detectNotePtr("Reading ~/.dsh/sessions transcript files."),
+		DetectNote: new("Reading ~/.dsh/sessions transcript files."),
 		Reader:     DshReader,
 		// dsh 的 usage 与列表同源（逐转录归桶），转录文件 mtime 未变即可复用
 		// 持久桶缓存，免去每次整份解压；归档账本不影响 usage，不参与失效。

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"reins/internal/agents"
@@ -117,9 +118,8 @@ type AppAdapter interface {
 
 	// ConfigPaths：该工具在 providers 域管理的配置文件清单（能力声明）。
 	// inspect 失败的兜底展示与外部调用共用；路径解析失败由调用方兜底为
-	// 空列表。注意与 Inspect 内部读取的文件集不一定相同（如 dsh 的
-	// Inspect 还会读 workspace 域管理的全局 cordis patch）。
-	ConfigPaths(env *support.Environment) ([]string, error)
+	// 空列表。profile 仅 DSH 使用，其余工具忽略（恒为空串）。
+	ConfigPaths(env *support.Environment, profile string) ([]string, error)
 
 	// RestrictedPaths：敏感文件清单（凭据等），写入时强制 owner-only 权限。
 	// 默认空；依赖方若对文件权限有守卫（如 dsh 启动时拒绝加载非 0600 的
@@ -138,22 +138,30 @@ type AppAdapter interface {
 	ProtocolDialect() *ProtocolDialect
 
 	// Inspect：反读工具配置；providers.yaml 解析结果用于把 reins- 条目
-	// 归类为已应用 / 漂移，无法归类的都按外部配置展示。
-	Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error)
+	// 归类为已应用 / 漂移，无法归类的都按外部配置展示。目标 profile 写入
+	// 返回的 ProviderAppState，非 DSH 工具忽略 profile（恒为空串）。
+	Inspect(env *support.Environment, providers map[string]*ResolvedProvider, profile string) (*ProviderAppState, error)
 
 	// Apply：生成应用后的完整新文件内容列表；不直接落盘。
 	Apply(env *support.Environment, provider *ResolvedProvider, plan *ApplyProviderInput, apiKey string) ([]FileOutput, error)
 
 	// Remove：生成移除后的完整新文件内容列表。provider 为 nil 表示平台
 	// 元数据已删除，只能按注册键结构化识别；不支持这种方式（Claude）
-	// 时报错。
-	Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error)
+	// 时报错。profile 仅 DSH 使用。
+	Remove(env *support.Environment, providerID string, provider *ResolvedProvider, profile string) ([]FileOutput, error)
 
 	// RemoveExternal：删除外部（非 Reins 纳管）provider 条目：按工具配置
 	// 里的原样键结构化删除。外部条目内容任意，跳过内容识别校验；默认
 	// 模型/活动 Provider 仍指向被删条目时随删除清空。Claude 的外部配置
-	// 内嵌在 env 中，无可删除条目，实现固定报错。
-	RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error)
+	// 内嵌在 env 中，无可删除条目，实现固定报错。profile 仅 DSH 使用。
+	RemoveExternal(env *support.Environment, entryKey string, profile string) ([]FileOutput, error)
+}
+
+// ProfileAppAdapter：拥有独立环境/profile 维度的适配器（目前只有 DSH）。
+// commands 按返回的 profile 列表把该工具展开成多条目标状态；未实现的
+// 工具只有一个空 profile 目标。
+type ProfileAppAdapter interface {
+	Profiles(env *support.Environment) ([]string, error)
 }
 
 // 各适配器单例：方言共享（pi 与 dsh 引用同一份 pi-ai 方言常量）依赖同一
@@ -194,10 +202,8 @@ func AdapterFor(app ProviderApp) AppAdapter {
 
 func EnsureProtocolSupported(adapter AppAdapter, provider *ResolvedProvider) error {
 	capability := adapter.Capability()
-	for _, protocol := range capability.SupportedProtocols {
-		if protocol == provider.Protocol {
-			return nil
-		}
+	if slices.Contains(capability.SupportedProtocols, provider.Protocol) {
+		return nil
 	}
 	labels := make([]string, 0, len(capability.SupportedProtocols))
 	for _, p := range capability.SupportedProtocols {
@@ -261,13 +267,7 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 			return nil, nil, fmt.Errorf("模型 %s 不在平台 %s 的目录中。", modelID, provider.ID)
 		}
 	}
-	hasDefault := false
-	for _, modelID := range plan.ModelIDs {
-		if modelID == plan.DefaultModelID {
-			hasDefault = true
-			break
-		}
-	}
+	hasDefault := slices.Contains(plan.ModelIDs, plan.DefaultModelID)
 	if !hasDefault {
 		return nil, nil, errors.New("默认模型必须在已选模型中。")
 	}
@@ -360,12 +360,7 @@ func ValidatePlan(adapter AppAdapter, provider *ResolvedProvider, plan *ApplyPro
 }
 
 func reasoningLevelSupported(supported []ReasoningLevel, level ReasoningLevel) bool {
-	for _, candidate := range supported {
-		if candidate == level {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(supported, level)
 }
 
 // lowerSupportedReasoningLevel：在受支持档位中取低于 requested 的最高档，
@@ -498,8 +493,6 @@ func tomlEditFailed() error {
 // 共享条目构造（反显）
 // ---------------------------------------------------------------------------
 
-func stringPtr(value string) *string { return &value }
-
 // stringPtrOrNil：空串归一为 nil（Rust Option<String> 的 Some 空串只会在
 // 显式空值语义下出现，反读里的可选字符串缺省即 None）。
 func stringPtrOrNil(value string) *string {
@@ -513,15 +506,15 @@ func appliedEntry(key string, provider *ResolvedProvider, baseURL string, hasBas
 	entry := ProviderAppEntry{
 		Key:            key,
 		Status:         EntryStatusApplied,
-		ProviderID:     stringPtr(provider.ID),
-		Label:          stringPtr(provider.Label),
+		ProviderID:     new(provider.ID),
+		Label:          new(provider.Label),
 		ModelIDs:       modelIDs,
 		DefaultModelID: defaultModelID,
 		Notes:          []string{},
 		Protocol:       protocol,
 	}
 	if hasBaseURL {
-		entry.BaseURL = stringPtr(baseURL)
+		entry.BaseURL = new(baseURL)
 	}
 	return entry
 }
@@ -530,13 +523,13 @@ func driftedEntry(key string, providerID string, baseURL string, hasBaseURL bool
 	entry := ProviderAppEntry{
 		Key:        key,
 		Status:     EntryStatusDrifted,
-		ProviderID: stringPtr(providerID),
+		ProviderID: new(providerID),
 		ModelIDs:   []string{},
 		Notes:      []string{note},
 		Protocol:   protocol,
 	}
 	if hasBaseURL {
-		entry.BaseURL = stringPtr(baseURL)
+		entry.BaseURL = new(baseURL)
 	}
 	return entry
 }
@@ -550,7 +543,7 @@ func externalEntry(key string, baseURL string, hasBaseURL bool, notes []string, 
 		Protocol: protocol,
 	}
 	if hasBaseURL {
-		entry.BaseURL = stringPtr(baseURL)
+		entry.BaseURL = new(baseURL)
 	}
 	return entry
 }
@@ -582,7 +575,7 @@ func classifyReinsEntryWith(key string, baseURL string, hasBaseURL bool, protoco
 	}
 }
 
-func EmptyState(app ProviderApp, configPaths []string) *ProviderAppState {
+func EmptyState(app ProviderApp, profile string, configPaths []string) *ProviderAppState {
 	adapter := AdapterFor(app)
 	capability := adapter.Capability()
 	reasoningDialect := adapter.ReasoningDialect()
@@ -607,6 +600,7 @@ func EmptyState(app ProviderApp, configPaths []string) *ProviderAppState {
 	}
 	return &ProviderAppState{
 		App:                      app,
+		Profile:                  profile,
 		ConfigPaths:              displayPaths,
 		ConfigExists:             false,
 		SupportedProtocols:       append([]ProviderProtocol{}, capability.SupportedProtocols...),
@@ -724,11 +718,8 @@ func withExtension(path string, extension string) string {
 func WriteFiles(files []FileOutput, restricted []string) error {
 	for _, file := range files {
 		write := support.WriteAtomic
-		for _, path := range restricted {
-			if path == file.Path {
-				write = support.WriteAtomicPrivate
-				break
-			}
+		if slices.Contains(restricted, file.Path) {
+			write = support.WriteAtomicPrivate
 		}
 		if err := write(file.Path, file.Content); err != nil {
 			return fmt.Errorf("Failed to write %s: %w", file.Path, err)

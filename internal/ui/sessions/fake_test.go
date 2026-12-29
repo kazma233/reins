@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"slices"
 	"sync"
 	"testing"
 
@@ -63,9 +64,9 @@ func (f *fakeAPI) countMethod(method string) int {
 func (f *fakeAPI) lastCall(method string) (apiCall, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for i := len(f.calls) - 1; i >= 0; i-- {
-		if f.calls[i].Method == method {
-			return f.calls[i], true
+	for _, v := range slices.Backward(f.calls) {
+		if v.Method == method {
+			return v, true
 		}
 	}
 	return apiCall{}, false

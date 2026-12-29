@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -504,7 +505,7 @@ func exampleServer(name string) *ResolvedMcpConfig {
 	return &ResolvedMcpConfig{
 		Name:      name,
 		Transport: TransportStdio,
-		Command:   strPtr("node"),
+		Command:   new("node"),
 		Args:      []string{"server.js"},
 		Env:       map[string]string{"KEY": "value"},
 	}
@@ -514,7 +515,7 @@ func exampleRemoteServer(name string) *ResolvedMcpConfig {
 	return &ResolvedMcpConfig{
 		Name:      name,
 		Transport: TransportHTTP,
-		URL:       strPtr("https://example.com/mcp"),
+		URL:       new("https://example.com/mcp"),
 		Headers:   map[string]string{"X-Key": "value"},
 	}
 }
@@ -525,8 +526,8 @@ func exampleRemoteServer(name string) *ResolvedMcpConfig {
 func nestJSONDocument(prefix string, serverName string, entry any) any {
 	document := map[string]any{serverName: entry}
 	segments := strings.Split(prefix, ".")
-	for i := len(segments) - 1; i >= 0; i-- {
-		document = map[string]any{segments[i]: document}
+	for _, segment := range slices.Backward(segments) {
+		document = map[string]any{segment: document}
 	}
 	return document
 }
@@ -536,11 +537,11 @@ func nestJSONDocument(prefix string, serverName string, entry any) any {
 func nestTOMLDocument(prefix string, serverName string, entry any) any {
 	document := map[string]any{serverName: entry}
 	segments := strings.Split(prefix, ".")
-	for i := len(segments) - 1; i >= 0; i-- {
-		if segments[i] == "" {
+	for _, segment := range slices.Backward(segments) {
+		if segment == "" {
 			continue
 		}
-		document = map[string]any{segments[i]: document}
+		document = map[string]any{segment: document}
 	}
 	return document
 }

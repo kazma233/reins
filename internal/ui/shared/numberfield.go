@@ -84,8 +84,8 @@ func NumberField(p NumberFieldProps) core.Node {
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 			FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(22), Borders: core.Edges{Left: 1},
 		}
-		input.IncrementButton = ui.IconOf(lucide.ChevronUp, 14, ui.Inherited)
-		input.DecrementButton = ui.IconOf(lucide.ChevronDown, 14, ui.Inherited)
+		input.IncrementButton = core.Icon{SVGFunc: lucide.ChevronUp, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}}
+		input.DecrementButton = core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}}
 		input.IncrementButtonStyle = face
 		input.DecrementButtonStyle = face.Merge(core.Style{Borders: core.Edges{Left: 1, Top: 1}})
 		input.ButtonLook = func() core.Style {
@@ -93,7 +93,7 @@ func NumberField(p NumberFieldProps) core.Node {
 			return core.Style{
 				Color: now.Muted, BorderColors: core.EdgeColors{Left: now.Line, Top: now.Line},
 				Hover: &core.Style{Background: now.Hover, Color: now.Text}, Active: &core.Style{Background: now.Pressed},
-				FocusVisible: ui.FocusRing(cx, -2), Disabled: &core.Style{Color: now.Faint, Background: core.Transparent},
+				FocusVisible: ui.FocusRing(-2), Disabled: &core.Style{Color: now.Faint, Background: core.Transparent},
 			}
 		}
 		children = append(children, input)

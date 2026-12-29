@@ -121,7 +121,7 @@ func TestModelReasoningLevelsDisplayDoesNotMergeGlobal(t *testing.T) {
 	t.Run("pi", func(t *testing.T) {
 		home := newIsolated(t)
 		home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1", []string{"model-a"})
-		home.apply(t, "p1", agentsPi, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+		home.apply(t, "p1", agentsPi, []string{"model-a"}, "model-a", new(ReasoningHigh))
 
 		state := home.state(t)
 		entry := entryForProvider(t, state, agentsPi, "p1")

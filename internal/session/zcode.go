@@ -143,7 +143,7 @@ func (ZcodeSpec) LoadMembers(scanRoot string, members []ZcodeSessionRow) ([]Memb
 				Timestamp: zcodeMessageRowTimestamp(row),
 				Blocks:    blocks,
 				Model:     cloneSessionModel(modelsByMessage[row.id]),
-				SessionID: someStr(row.sessionID),
+				SessionID: new(row.sessionID),
 			})
 		} else {
 			eventsBySession[row.sessionID] = append(eventsBySession[row.sessionID], zcodeEventFromMessageRow(row, partsByMessage[row.id]))
@@ -174,11 +174,11 @@ func (ZcodeSpec) Hooks() *FamilyHooks[ZcodeSessionRow] {
 				SourceApp:       SourceZcode,
 				SourceSessionID: root.ID,
 				Title:           root.Title,
-				Cwd:             someStr(root.Directory),
+				Cwd:             new(root.Directory),
 				GitBranch:       nil,
 				TranscriptPath:  root.Path,
-				CreatedAt:       someI64(root.TimeCreated),
-				UpdatedAt:       someI64(root.TimeUpdated),
+				CreatedAt:       new(root.TimeCreated),
+				UpdatedAt:       new(root.TimeUpdated),
 				TokenUsage:      nil,
 				Models:          root.Models,
 				Archived:        root.TimeArchived != nil,
@@ -723,6 +723,6 @@ func zcodeEventFromMessageRow(row zcodeMessageRow, parts []any) SessionEvent {
 		Timestamp: zcodeMessageRowTimestamp(row),
 		Summary:   summary,
 		Payload:   RecordPayload(payload),
-		SessionID: someStr(row.sessionID),
+		SessionID: new(row.sessionID),
 	}
 }

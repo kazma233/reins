@@ -34,7 +34,6 @@ func diffLanguageForPath(path string) string {
 }
 
 func (p diffPreview) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	testID := p.TestID
 	if testID == "" {
 		testID = "provider-diff-preview"
@@ -48,18 +47,15 @@ func (p diffPreview) Render(cx *core.Scope) core.Node {
 			open := core.NewSignal(cx, true)
 			pathText := fileCopy.Path
 			header := ui.ListRow{
-				Leading: ui.IconOf(func() *core.SVG {
+				Leading: core.Icon{SVGFunc: func() *core.SVG {
 					if open.Get() {
 						return lucide.ChevronDown()
 					}
 					return lucide.ChevronRight()
-				}, 13, colors.Muted),
+				}, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: core.ColorTextMuted}},
 				TitleFunc: func() string { return pathText },
 				LabelFunc: func() string { return pathText },
-				OnPress:   func() { open.Set(!open.GetUntracked()) },
-				Style:     core.Style{Position: core.Sticky, Top: core.Pt(0)},
-				StyleFunc: ui.Filled(colors.Surface),
-				TestID:    "diff-file-toggle-" + itoa(previewIndex) + "-" + itoa(fileIndex),
+				OnPress:   func() { open.Set(!open.GetUntracked()) }, Style: core.Style{Position: core.Sticky, Top: core.Pt(0)}.Merge(core.Style{Background: core.ColorSurface}), TestID: "diff-file-toggle-" + itoa(previewIndex) + "-" + itoa(fileIndex),
 			}
 			body := core.View{
 				Style: core.Style{Padding: core.Edges{Left: listRowTitleIndent, Right: 8, Top: 2, Bottom: 4}, MinWidth: core.Pt(0)},
@@ -78,10 +74,18 @@ func (p diffPreview) Render(cx *core.Scope) core.Node {
 			}
 			fileNodes = append(fileNodes, fileNode)
 		}
+		target := targetOfPreview(previewCopy)
+		headerChildren := []core.Node{shared.SectionTitle(appLabel(previewCopy.App))}
+		if target.Profile != "" {
+			headerChildren = append(headerChildren, profileTag(target, "diff-profile-tag-"+target.key()))
+		}
 		sections = append(sections, core.View{
-			TestID: "diff-preview-app-" + string(previewCopy.App),
+			TestID: "diff-preview-app-" + target.key(),
 			Children: []core.Node{shared.StackGap(6,
-				shared.SectionTitle(appLabel(previewCopy.App)),
+				core.View{
+					Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+					Children: headerChildren,
+				},
 				shared.StackGap(6, fileNodes...),
 			)},
 		})

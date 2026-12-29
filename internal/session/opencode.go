@@ -143,7 +143,7 @@ func (OpenCodeSpec) LoadMembers(scanRoot string, members []OpenCodeSessionRow) (
 				Timestamp: opencodeMessageRowTimestamp(row),
 				Blocks:    blocks,
 				Model:     model,
-				SessionID: someStr(row.sessionID),
+				SessionID: new(row.sessionID),
 			})
 		} else {
 			eventsBySession[row.sessionID] = append(eventsBySession[row.sessionID], opencodeEventFromMessageRow(row))
@@ -174,11 +174,11 @@ func (OpenCodeSpec) Hooks() *FamilyHooks[OpenCodeSessionRow] {
 				SourceApp:       SourceOpenCode,
 				SourceSessionID: root.ID,
 				Title:           root.Title,
-				Cwd:             someStr(root.Directory),
+				Cwd:             new(root.Directory),
 				GitBranch:       nil,
 				TranscriptPath:  root.Path,
-				CreatedAt:       someI64(root.TimeCreated),
-				UpdatedAt:       someI64(root.TimeUpdated),
+				CreatedAt:       new(root.TimeCreated),
+				UpdatedAt:       new(root.TimeUpdated),
 				TokenUsage:      nil,
 				Models:          root.Models,
 				Archived:        root.TimeArchived != nil,
@@ -498,10 +498,7 @@ type opencodeContribRow struct {
 func opencodeExtractAssistantContribs(connection *sql.DB, ids []string) ([]opencodeContribRow, error) {
 	rows := make([]opencodeContribRow, 0)
 	for start := 0; start < len(ids); start += SqlParameterBatch {
-		end := start + SqlParameterBatch
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+SqlParameterBatch, len(ids))
 		batch, err := opencodeExtractAssistantContribsBatch(connection, ids[start:end])
 		if err != nil {
 			return nil, err
@@ -936,7 +933,7 @@ func opencodeEventFromMessageRow(row openCodeMessageRow) SessionEvent {
 		Timestamp: opencodeMessageRowTimestamp(row),
 		Summary:   opencodeV2EventSummary(row.kind, row.value),
 		Payload:   RecordPayload(payload),
-		SessionID: someStr(row.sessionID),
+		SessionID: new(row.sessionID),
 	}
 }
 
@@ -968,4 +965,6 @@ var opencodeToolShape = ToolShape{
 }
 
 // someI64：Option<i64> 的 Some 包装。
-func someI64(value int64) *int64 { return &value }
+//
+//go:fix inline
+func someI64(value int64) *int64 { return new(value) }

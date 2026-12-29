@@ -132,7 +132,7 @@ func TestRowsSyncRemovesBeyondSQLParameterLimitInBatches(t *testing.T) {
 
 	const count = 32767
 	upserts := make([]Contrib, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		upserts = append(upserts, Contrib{ID: fmt.Sprintf("m%d", i), Stamp: int64(i), Payload: "{}"})
 	}
 	db.SyncContribs(SourceOpenCode, "/db", upserts, nil)
@@ -141,7 +141,7 @@ func TestRowsSyncRemovesBeyondSQLParameterLimitInBatches(t *testing.T) {
 	}
 
 	removed := make([]string, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		removed = append(removed, fmt.Sprintf("m%d", i))
 	}
 	db.SyncContribs(SourceOpenCode, "/db", nil, removed)
@@ -159,11 +159,11 @@ func TestRowsSyncUpsertsAndRemovalsCommitAtomically(t *testing.T) {
 	// 一次事务里先 upsert 200 行再分批删 150 行，验证混合操作在同一事务内
 	// 原子生效。
 	upserts := make([]Contrib, 0, 200)
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		upserts = append(upserts, Contrib{ID: fmt.Sprintf("row-%d", i), Stamp: int64(i), Payload: "{}"})
 	}
 	removed := make([]string, 0, 150)
-	for i := 0; i < 150; i++ {
+	for i := range 150 {
 		removed = append(removed, fmt.Sprintf("row-%d", i))
 	}
 	db.SyncContribs(SourceOpenCode, "/db", upserts, removed)

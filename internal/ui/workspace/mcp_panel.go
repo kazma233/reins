@@ -177,14 +177,12 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					return core.Style{
 						Hover:        &core.Style{Background: c.Hover()},
 						Active:       &core.Style{Background: c.Pressed()},
-						FocusVisible: ui.FocusRing(cx, -2),
+						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
 				},
 				Children: []core.Node{core.Text{
-					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
+					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				}},
 			}
 			nameCell := core.View{
@@ -200,9 +198,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					Text:  path.ConfigPath,
 					Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					Trigger: core.Text{
-						Content: path.ConfigPath, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-						Style:     ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}),
-						StyleFunc: ui.Colored(c.Muted),
+						Content: path.ConfigPath, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}).Merge(core.Style{Color: core.ColorTextMuted}),
 					},
 				}},
 			}
@@ -217,7 +213,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			mcpCell := core.View{
 				TestID: "mcp-path-mcp-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
 			}
-			if groups := mcpPathGroups(cx, inspectionByPath, path.Name, idx); len(groups) > 0 {
+			if groups := mcpPathGroups(inspectionByPath, path.Name, idx); len(groups) > 0 {
 				mcpCell.Children = []core.Node{core.View{
 					Style:    core.Style{Direction: core.Column, Gap: 4, MinWidth: core.Pt(0)},
 					Children: groups,
@@ -331,14 +327,12 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					return core.Style{
 						Hover:        &core.Style{Background: c.Hover()},
 						Active:       &core.Style{Background: c.Pressed()},
-						FocusVisible: ui.FocusRing(cx, -2),
+						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
 				},
 				Children: []core.Node{core.Text{
-					Content: mcp.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(c.Text),
+					Content: mcp.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				}},
 			}
 			nameChildren := []core.Node{shared.Tooltip{
@@ -363,7 +357,7 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			transportCell := core.View{
 				TestID: "mcp-transport-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
 				Children: []core.Node{core.Text{
-					Content: transportLabel, MaxLines: 1, Style: ui.TypeCode, StyleFunc: ui.Colored(c.Muted),
+					Content: transportLabel, MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{Color: core.ColorTextMuted}),
 				}},
 			}
 			summaryText := mcpSummary(mcp)
@@ -422,7 +416,7 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 // mcpPathGroups 构建路径行的 MCP 列：只展示配置文件里已存在的条目。
 // 登记的命中显示为绿色，配置文件里存在但不在登记的显示为白色中性；
 // 读取失败整条路径单独提示；未关联的登记 server 不展示。
-func mcpPathGroups(cx *core.Scope, byPath map[string]domain.McpPathInspection, pathID string, idx int) []core.Node {
+func mcpPathGroups(byPath map[string]domain.McpPathInspection, pathID string, idx int) []core.Node {
 	inspection, ok := byPath[pathID]
 	if !ok {
 		return nil
@@ -434,7 +428,7 @@ func mcpPathGroups(cx *core.Scope, byPath map[string]domain.McpPathInspection, p
 				TestID: "mcp-path-failed-" + itoa(idx),
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)},
 				Children: []core.Node{core.Text{
-					Content: "读取失败", Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Danger),
+					Content: "读取失败", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorDanger}),
 				}},
 			},
 		}}

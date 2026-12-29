@@ -252,7 +252,7 @@ func TitleCandidateFromText(text string) (string, bool) {
 		return "", false
 	}
 
-	for _, line := range strings.Split(sanitized, "\n") {
+	for line := range strings.SplitSeq(sanitized, "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			return NormalizeTitle(line), true

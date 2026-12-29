@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"reins/internal/support"
@@ -125,12 +126,7 @@ func relativePathEscapesRoot(relativePath string) bool {
 	if filepath.IsAbs(relativePath) || filepath.VolumeName(relativePath) != "" {
 		return true
 	}
-	for _, segment := range splitPathComponentAware(relativePath) {
-		if segment == ".." {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(splitPathComponentAware(relativePath), "..")
 }
 
 // splitPathComponentAware：按平台分隔符拆段（Rust Path::components 的比较
@@ -505,8 +501,8 @@ func normalizeLinkPath(path string) string {
 	current := path
 	for {
 		if normalized, err := support.Canonicalize(current); err == nil {
-			for i := len(missing) - 1; i >= 0; i-- {
-				normalized = joinPath(normalized, missing[i])
+			for _, m := range slices.Backward(missing) {
+				normalized = joinPath(normalized, m)
 			}
 			return normalized
 		}
@@ -565,7 +561,7 @@ func relativeToSourceRoot(path string, sourceRoot string) (string, bool) {
 func splitWindowsComponents(path string) []string {
 	normalized := strings.ReplaceAll(path, "/", "\\")
 	var components []string
-	for _, segment := range strings.Split(normalized, "\\") {
+	for segment := range strings.SplitSeq(normalized, "\\") {
 		if segment == "" {
 			continue
 		}

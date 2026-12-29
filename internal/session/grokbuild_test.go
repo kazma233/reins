@@ -582,7 +582,7 @@ func TestGrokbuildLargeEventsPageAndAuxiliaryChangesAreFresh(t *testing.T) {
 	path := grokFixture(t, home, "large")
 	r := readerMust(t, SourceGrokBuild)
 	var lines []string
-	for index := 0; index < 2_000; index++ {
+	for index := range 2_000 {
 		lines = append(lines, fmt.Sprintf(`{"type":"phase_changed","ts":"2026-01-01T00:00:00Z","index":%d}`, index))
 	}
 	writeJSONLFile(t, filepath.Join(filepath.Dir(path), "events.jsonl"), lines)

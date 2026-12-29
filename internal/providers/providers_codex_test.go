@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ func TestCodexApplyWritesEntryAndPointer(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
-	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningMedium))
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningMedium))
 
 	content := mustRead(t, mustCodexConfigPath(t, home.env))
 	for _, expected := range []string{
@@ -91,7 +92,7 @@ func TestCodexOffReasoningLevelWarnsAndSkipsDefaultLevel(t *testing.T) {
 	home.seedModel(t, "p1", "model-a")
 
 	preview, err := previewApplyInner(home.store, home.env,
-		plan("p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningOff)))
+		plan("p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningOff)))
 	if err != nil {
 		t.Fatalf("off 档应降级为警告而非阻断：%v", err)
 	}
@@ -105,7 +106,7 @@ func TestCodexOffReasoningLevelWarnsAndSkipsDefaultLevel(t *testing.T) {
 	}
 
 	result, err := applyProviderInner(home.store, home.env,
-		plan("p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningOff)))
+		plan("p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningOff)))
 	if err != nil {
 		t.Fatalf("apply 应成功：%v", err)
 	}
@@ -144,7 +145,7 @@ func TestCodexApplyIsIdempotentAndReplacesPreviousPlatform(t *testing.T) {
 func TestCodexRemoveCleansPointerAndRejectsModifiedEntry(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
-	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningLow))
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningLow))
 
 	if err := home.removeFrom(t, "p1", agentsCodex); err != nil {
 		t.Fatalf("remove: %v", err)
@@ -173,7 +174,7 @@ func TestCodexReapplyKeepsReasoningEffortButSwitchClearsIt(t *testing.T) {
 	home.seedModel(t, "p1", "model-a")
 	home.seedModel(t, "p2", "model-a")
 
-	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", nil)
 	if content := mustRead(t, mustCodexConfigPath(t, home.env)); !strings.Contains(content, `model_reasoning_effort = 'high'`) {
 		t.Fatalf("重新应用应保留已写等级：\n%s", content)
@@ -228,7 +229,7 @@ func TestCodexApplyWritesModelCatalogAndRemoveClearsPointer(t *testing.T) {
 	home := newIsolated(t)
 	home.seedModel(t, "p1", "model-a")
 
-	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningHigh))
 	config := mustTOML(t, mustRead(t, mustCodexConfigPath(t, home.env)))
 	catalogPath := filepath.Join(mustCodexHome(t, home.env), catalogFileName)
 	if pointer, ok := config["model_catalog_json"].(string); !ok || pointer != catalogPath {
@@ -285,7 +286,7 @@ func TestCodexCatalogAppendsSelectedEffortBeyondMetadata(t *testing.T) {
 	home := newIsolated(t)
 	// 元数据三档、所选 max：追加到列表尾部。
 	home.seedModel(t, "p1", "model-a")
-	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	home.apply(t, "p1", agentsCodex, []string{"model-a"}, "model-a", new(ReasoningMax))
 	catalogPath := filepath.Join(mustCodexHome(t, home.env), catalogFileName)
 	entry := firstCatalogModel(t, mustRead(t, catalogPath))
 	if jstr(t, entry, "default_reasoning_level") != "max" {
@@ -299,7 +300,7 @@ func TestCodexCatalogAppendsSelectedEffortBeyondMetadata(t *testing.T) {
 		ID:            "model-b",
 		Label:         "Label model-b",
 		ContextWindow: ptrInt64(200_000),
-		Reasoning:     ptrBool(true),
+		Reasoning:     new(true),
 		ReasoningLevels: []ReasoningLevel{
 			ReasoningLow,
 			ReasoningMax,
@@ -308,7 +309,7 @@ func TestCodexCatalogAppendsSelectedEffortBeyondMetadata(t *testing.T) {
 	if _, err := home.store.Upsert(input); err != nil {
 		t.Fatal(err)
 	}
-	home.apply(t, "p2", agentsCodex, []string{"model-b"}, "model-b", levelPtr(ReasoningMedium))
+	home.apply(t, "p2", agentsCodex, []string{"model-b"}, "model-b", new(ReasoningMedium))
 	entry = firstCatalogModel(t, mustRead(t, catalogPath))
 	if jstr(t, entry, "default_reasoning_level") != "medium" {
 		t.Fatalf("default reasoning level: %v", entry["default_reasoning_level"])
@@ -324,7 +325,7 @@ func TestCodexCatalogRespectsExplicitNonReasoningOverLevels(t *testing.T) {
 	input.Models = []ProviderModelInput{{
 		ID:              "model-a",
 		Label:           "Label model-a",
-		Reasoning:       ptrBool(false),
+		Reasoning:       new(false),
 		ReasoningLevels: []ReasoningLevel{ReasoningLow, ReasoningMax},
 	}}
 	if _, err := home.store.Upsert(input); err != nil {
@@ -401,7 +402,7 @@ func TestCodexInspectReadsReinsCatalogModelIDs(t *testing.T) {
 		t.Fatalf("default model: %v", entry.DefaultModelID)
 	}
 
-	single, err := appStateInner(home.store, home.env, agentsCodex)
+	single, err := appStateInner(home.store, home.env, agentsCodex, "")
 	if err != nil {
 		t.Fatalf("app state: %v", err)
 	}
@@ -452,9 +453,7 @@ func TestCodexInspectIgnoresNonReinsCatalogPointer(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			root := make(map[string]any, len(base))
-			for key, value := range base {
-				root[key] = value
-			}
+			maps.Copy(root, base)
 			if testCase.pointer == nil {
 				delete(root, "model_catalog_json")
 			} else {
@@ -492,7 +491,7 @@ func TestCodexInspectReportsBrokenReinsCatalog(t *testing.T) {
 	}
 	assertBroken := func(t *testing.T, home *isolated) {
 		t.Helper()
-		if _, err := codexAdapter.Inspect(home.env, providersOf(t, home)); err == nil || !strings.Contains(err.Error(), "模型目录") {
+		if _, err := codexAdapter.Inspect(home.env, providersOf(t, home), ""); err == nil || !strings.Contains(err.Error(), "模型目录") {
 			t.Fatalf("应暴露模型目录读取错误：%v", err)
 		}
 		state := home.state(t)
@@ -520,7 +519,7 @@ func TestCodexInspectReportsBrokenReinsCatalog(t *testing.T) {
 // ConfigPaths 与空态/兜底状态中暴露，工具配置抽屉才能看到目录文件路径。
 func TestCodexConfigPathsIncludeCatalog(t *testing.T) {
 	home := newIsolated(t)
-	paths, err := codexAdapter.ConfigPaths(home.env)
+	paths, err := codexAdapter.ConfigPaths(home.env, "")
 	if err != nil {
 		t.Fatalf("config paths: %v", err)
 	}
@@ -528,7 +527,7 @@ func TestCodexConfigPathsIncludeCatalog(t *testing.T) {
 	catalogPath := filepath.Join(mustCodexHome(t, home.env), catalogFileName)
 	assertStringSlice(t, paths, configPath, catalogPath)
 
-	state, err := codexAdapter.Inspect(home.env, map[string]*ResolvedProvider{})
+	state, err := codexAdapter.Inspect(home.env, map[string]*ResolvedProvider{}, "")
 	if err != nil {
 		t.Fatalf("inspect: %v", err)
 	}

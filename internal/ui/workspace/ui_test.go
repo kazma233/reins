@@ -134,7 +134,7 @@ func TestWS01WorkspaceSkillsAndMcpToplevelBootstrap(t *testing.T) {
 		{Type: "local", ID: "s1", RootPath: "/tmp/a", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Label: "本地来源"},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/tmp/skills"}}
-	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{"-y", "server"}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{"-y", "server"}, Env: map[string]string{}, Headers: map[string]string{}}}
 	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	state.Inspection.Mcps = []domain.McpInspection{{Name: "alpha", Paths: []domain.McpPathStateInspection{{PathID: "claude", State: domain.PathStatePresent, Detail: "已存在"}}}}
 	api := newFakeAPI(state)
@@ -201,7 +201,7 @@ func TestWS02WorkspaceToplevelPagesIsolated(t *testing.T) {
 		{Type: "local", ID: "s1", RootPath: "/tmp/a", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Label: "skills-only-source"},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/tmp/skills"}}
-	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
 	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
@@ -238,7 +238,7 @@ func TestWS04WorkspaceRefreshResetsPage(t *testing.T) {
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/tmp/a", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Label: "本地来源"},
 	}
-	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 	waitExists(t, app, "id:skills-paths-table-header")
@@ -259,8 +259,8 @@ func TestWS04WorkspaceRefreshResetsPage(t *testing.T) {
 	waitExists(t, app, "id:mcp-card-edit-alpha")
 	updated := emptyState()
 	updated.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
-		{Name: "beta", Transport: domain.TransportStdio, Command: strPtr("uvx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "beta", Transport: domain.TransportStdio, Command: new("uvx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	api.setState(updated)
 	app.Press("id:mcp-refresh")
@@ -389,7 +389,7 @@ func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 		return &domain.SkillDiscoveryResultView{
 			DiscoveryID: "disc-1", Repo: repo, Ref: ref,
 			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
-			Skills:         []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}, {Name: "beta", RelativePath: "nested/beta", Description: strPtr("Beta skill")}},
+			Skills:         []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}, {Name: "beta", RelativePath: "nested/beta", Description: new("Beta skill")}},
 			ExcludedSkills: []domain.DiscoveredSkill{{Name: "gamma", RelativePath: "gamma"}},
 		}, nil
 	}
@@ -414,8 +414,8 @@ func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 		return &domain.BatchGitSkillImportResult{
 			ImportedCount: 2, SucceededCount: 1, FailedCount: 1,
 			Items: []domain.BatchGitSkillImportItemResult{
-				{Repo: "https://example.com/a.git", Ref: strPtr("main"), ImportedCount: 2, SkillNames: []string{"alpha", "beta"}},
-				{Repo: "https://example.com/b.git", Ref: nil, Error: strPtr("仓库不可读")},
+				{Repo: "https://example.com/a.git", Ref: new("main"), ImportedCount: 2, SkillNames: []string{"alpha", "beta"}},
+				{Repo: "https://example.com/b.git", Ref: nil, Error: new("仓库不可读")},
 			},
 		}, nil
 	}
@@ -499,12 +499,12 @@ func TestSKILLS09SourceEditDeleteAndExport(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{
-			Type: "git", ID: "git-1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("dev"),
-			Description: strPtr("官方技能库"), Label: "https://github.com/acme/skills.git · dev",
+			Type: "git", ID: "git-1", Repo: "https://github.com/acme/skills.git", Ref: new("dev"),
+			Description: new("官方技能库"), Label: "https://github.com/acme/skills.git · dev",
 			IncludeNamePatterns: []string{"alpha*"}, IncludePathPatterns: []string{"docs/*"},
-			LastFetchedAt: int64Ptr(1700000000000), AssociatedPathCount: intPtr(1),
+			LastFetchedAt: int64Ptr(1700000000000), AssociatedPathCount: new(1),
 		},
-		{Type: "local", ID: "local-1", RootPath: "/local/skills", Label: "/local/skills", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(0)},
+		{Type: "local", ID: "local-1", RootPath: "/local/skills", Label: "/local/skills", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(0)},
 		{Type: "git", ID: "git-2", Repo: "https://github.com/acme/other.git", Ref: nil, Label: "https://github.com/acme/other.git · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
 	api := newFakeAPI(state)
@@ -672,14 +672,14 @@ func TestSKILLS11SkillPathManageApplyConflictAndRemoval(t *testing.T) {
 			Name: pathName, Dir: "/codex/skills", DirExists: true,
 			Links: baseLinks,
 			ExternalSkills: []domain.ExternalSkillView{
-				{Name: "external-one", Path: "/codex/skills/external-one", Description: strPtr("外部说明")},
+				{Name: "external-one", Path: "/codex/skills/external-one", Description: new("外部说明")},
 			},
 		}, nil
 	}
 	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
 		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
 			{Name: "alpha", RelativePath: "alpha", Matched: true},
-			{Name: "beta", RelativePath: "beta", Matched: true, Description: strPtr("Beta desc")},
+			{Name: "beta", RelativePath: "beta", Matched: true, Description: new("Beta desc")},
 			{Name: "old", RelativePath: "old", Matched: false},
 		}}, nil
 	}
@@ -806,7 +806,7 @@ func TestWS06WS07ConfigProblemsPlacementAndDeleteBranches(t *testing.T) {
 		{Type: "local", ID: "dup", RootPath: "/sources/dup", Label: "重复来源", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "dup", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "dup", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Validation = domain.ValidationReport{Valid: false, Problems: []domain.ConfigProblem{
 		{Kind: "", ID: "", Message: "YAML 解析失败"},
@@ -970,7 +970,7 @@ func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
 
 	// Edit an installed server: rename confirmation runs once.
 	state := emptyState()
-	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportHTTP, URL: strPtr("https://example.com/mcp"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
+	state.Document.Config.Mcps = []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportHTTP, URL: new("https://example.com/mcp"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}}}
 	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true}, {Name: "p2", ConfigPath: "/tmp/p2.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	state.Inspection.Mcps = []domain.McpInspection{{Name: "alpha", Paths: []domain.McpPathStateInspection{{PathID: "p1", State: domain.PathStatePresent, Detail: "存在"}, {PathID: "p2", State: domain.PathStatePresent, Detail: "存在"}}}}
 	api.setState(state)
@@ -1072,7 +1072,7 @@ func TestMCP03MCPCreateRenameAndDeleteFlows(t *testing.T) {
 func TestMCP19UnmanagedMcpQuickFill(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{
 		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
@@ -1082,18 +1082,18 @@ func TestMCP19UnmanagedMcpQuickFill(t *testing.T) {
 		{PathID: "p1", State: domain.PathStatePresent, Detail: "目标配置读取成功。", Entries: []domain.McpPathEntryInspection{
 			{Name: "alpha", Managed: true, Detail: "目标配置里已经存在同名条目。"},
 			{Name: "manual-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。", Prefill: &domain.McpEntryPrefill{
-				Transport: domain.TransportStdio, Command: strPtr("npx"),
+				Transport: domain.TransportStdio, Command: new("npx"),
 				Args: []string{"-y", "manual-pkg"}, Env: map[string]string{"KEY": "value"}, Headers: map[string]string{}, Timeout: uint64Ptr(1500),
 			}},
 			{Name: "remote-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。", Prefill: &domain.McpEntryPrefill{
 				Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{},
-				URL: strPtr("https://remote.example/mcp"), Headers: map[string]string{"X-Key": "value"},
+				URL: new("https://remote.example/mcp"), Headers: map[string]string{"X-Key": "value"},
 			}},
 		}},
 		{PathID: "p2", State: domain.PathStatePresent, Detail: "目标配置读取成功。", Entries: []domain.McpPathEntryInspection{
 			{Name: "manual-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。", Prefill: &domain.McpEntryPrefill{
 				Transport: domain.TransportSSE, Args: []string{}, Env: map[string]string{},
-				URL: strPtr("https://duplicate.example/sse"), Headers: map[string]string{},
+				URL: new("https://duplicate.example/sse"), Headers: map[string]string{},
 			}},
 			{Name: "broken-tool", Managed: false, Detail: "该条目不在 Reins 登记里，非受管。"},
 		}},
@@ -1544,9 +1544,9 @@ func TestMCP05MCPPathCreateFormatsComposerAndDelete(t *testing.T) {
 func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
-		{Name: "sse-srv", Transport: domain.TransportSSE, URL: strPtr("https://example.com/sse"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
-		{Name: "gamma", Transport: domain.TransportHTTP, URL: strPtr("https://gamma.example.com"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "sse-srv", Transport: domain.TransportSSE, URL: new("https://example.com/sse"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "gamma", Transport: domain.TransportHTTP, URL: new("https://gamma.example.com"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{
 		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true, MCPFormatDescription: "通用 JSON"},
@@ -1566,7 +1566,7 @@ func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 		}
 		return &domain.McpSyncPreview{
 			Items: []domain.McpSyncPreviewItem{
-				{ServerName: "alpha", PathID: "p2", Action: domain.McpSyncActionCreate, Detail: "条目不存在，将新建。", Content: strPtr("{\"alpha\":true}"), Format: strPtr("json")},
+				{ServerName: "alpha", PathID: "p2", Action: domain.McpSyncActionCreate, Detail: "条目不存在，将新建。", Content: new("{\"alpha\":true}"), Format: new("json")},
 				{ServerName: "sse-srv", PathID: "p2", Action: domain.McpSyncActionRemove, Detail: "条目已存在，将移除。"},
 			},
 			FailedCreates: []domain.McpSyncPreviewItem{
@@ -1714,7 +1714,7 @@ func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
@@ -1848,7 +1848,7 @@ func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
 	// Stale cache auto pull canceled -> notice and no auto pull again.
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
@@ -1910,7 +1910,7 @@ func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
 func TestSKILLS16SourceAssociatedWarningsFollowDataAndClose(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	api := newFakeAPI(state)
 	var mu sync.Mutex
@@ -1953,7 +1953,7 @@ func TestSKILLS16SourceAssociatedWarningsFollowDataAndClose(t *testing.T) {
 func TestMCP12PreviewWarningDismissedOnEmptyAndClose(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{
 		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true, MCPFormatDescription: "通用 JSON"},
@@ -2067,7 +2067,7 @@ func TestMCP13RealServiceMatrixSyncWritesAndRemovesConfig(t *testing.T) {
 func TestSKILLS03OverviewErrorAliasReadOnly(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "alias", Dir: "/alias-skills"}}
 	target := "/real/skills"
@@ -2249,8 +2249,8 @@ func TestWS05ActionLockAndBackgroundReload(t *testing.T) {
 func TestMCPPathMCPColumnShowsOnlyExistingEntries(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
-		{Name: "beta", Transport: domain.TransportHTTP, URL: strPtr("https://beta.example.com"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "beta", Transport: domain.TransportHTTP, URL: new("https://beta.example.com"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{
 		{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true},

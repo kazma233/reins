@@ -23,7 +23,8 @@ func cachedSummary(title string) *SessionSummary {
 	}
 }
 
-func int64Ptr(value int64) *int64 { return &value }
+//go:fix inline
+func int64Ptr(value int64) *int64 { return new(value) }
 
 func TestSummaryStoreThenLoadRoundTripsAndMtimeGatesHits(t *testing.T) {
 	tempHome := testsupport.TestDir(t, "summary-roundtrip")

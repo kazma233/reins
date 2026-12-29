@@ -17,7 +17,7 @@ func TestSkillManageSectionStatusAndEntryRowsStayCompact(t *testing.T) {
 	state := emptyState()
 	longPath := "/private/var/folders/v8/pyj2_bsd40x4ngw7lbzd_ffm0000gn/T/opencode/reins-skill-home/sources/official"
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "ok", RootPath: longPath, Label: longPath, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "local", ID: "ok", RootPath: longPath, Label: longPath, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 		{Type: "local", ID: "broken", RootPath: "/sources/missing", Label: "/sources/missing", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
@@ -31,7 +31,7 @@ func TestSkillManageSectionStatusAndEntryRowsStayCompact(t *testing.T) {
 				{SkillName: "stray", DestinationPath: "/codex/skills/stray", SourcePath: "/tmp/somewhere/stray-with-a-long-name", MatchedSourceIDs: []string{}, State: domain.LinkStateUnmanaged},
 			},
 			ExternalSkills: []domain.ExternalSkillView{
-				{Name: "hand-written", Path: "/codex/skills/hand-written", Description: strPtr("外部手写技能")},
+				{Name: "hand-written", Path: "/codex/skills/hand-written", Description: new("外部手写技能")},
 			},
 		}, nil
 	}
@@ -41,7 +41,7 @@ func TestSkillManageSectionStatusAndEntryRowsStayCompact(t *testing.T) {
 		}
 		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
 			{Name: "alpha", RelativePath: "alpha", Matched: true},
-			{Name: "beta", RelativePath: "beta", Matched: true, Description: strPtr(strings.Repeat("长描述", 40))},
+			{Name: "beta", RelativePath: "beta", Matched: true, Description: new(strings.Repeat("长描述", 40))},
 			{Name: "gamma", RelativePath: "gamma", Matched: false},
 		}}, nil
 	}
@@ -131,12 +131,12 @@ func TestSkillManageSourceRowsUniformHeightAndAlignedColumns(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{
-			Type: "git", ID: "desc", Repo: "https://github.com/acme/skills.git", Ref: strPtr("dev"),
-			Label: "https://github.com/acme/skills.git · dev", Description: strPtr("官方技能库"),
+			Type: "git", ID: "desc", Repo: "https://github.com/acme/skills.git", Ref: new("dev"),
+			Label: "https://github.com/acme/skills.git · dev", Description: new("官方技能库"),
 			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
 		},
 		{
-			Type: "git", ID: "nodesc", Repo: "https://github.com/acme/other.git", Ref: strPtr("main"),
+			Type: "git", ID: "nodesc", Repo: "https://github.com/acme/other.git", Ref: new("main"),
 			Label:               "https://github.com/acme/other.git · main",
 			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
 		},

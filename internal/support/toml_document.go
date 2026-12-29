@@ -251,10 +251,7 @@ func (d *TOMLDocument) syncArrayOfTables(path []string, existing []any, desired 
 	for index := len(existing) - 1; index >= len(desired); index-- {
 		d.doc.Delete(AppendTOMLPath(path, strconv.Itoa(index)))
 	}
-	common := len(existing)
-	if len(desired) < common {
-		common = len(desired)
-	}
+	common := min(len(desired), len(existing))
 	for index := 0; index < common; index++ {
 		existingTable := existing[index].(map[string]any)
 		desiredTable := desired[index].(map[string]any)

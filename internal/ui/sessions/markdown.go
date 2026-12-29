@@ -91,7 +91,6 @@ func markdownView(cx *core.Scope, content string) core.Node {
 			openSafeLink(cx, event.URL)
 		},
 		RenderImage: func(cx *core.Scope, image textview.Image) core.Node {
-			colors := ui.ColorsOf(cx)
 			if strings.HasPrefix(image.Src, "data:image/") {
 				return core.Image{
 					Source: core.Src(image.Src),
@@ -102,9 +101,7 @@ func markdownView(cx *core.Scope, content string) core.Node {
 				}
 			}
 			return core.Text{
-				Content:   "[图片] " + image.Alt,
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				Content: "[图片] " + image.Alt, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			}
 		},
 	}
@@ -133,11 +130,8 @@ func codeBlock(cx *core.Scope, maxHeight core.Points, padding core.Edges, scroll
 }
 
 func preformattedBlock(cx *core.Scope, content string, scrollable bool) core.Node {
-	colors := ui.ColorsOf(cx)
 	return codeBlock(cx, 320, core.Symmetric(8, 10), scrollable, core.Text{
-		Content:   content,
-		Style:     ui.TypeCode,
-		StyleFunc: ui.Colored(colors.Code),
+		Content: content, Style: ui.TypeCode.Merge(core.Style{Color: ui.ColorCode}),
 	})
 }
 

@@ -37,7 +37,7 @@ func (m subagentMarker) message() SessionMessage {
 		Role:      "assistant",
 		Timestamp: m.timestamp,
 		Blocks:    []ContentBlock{{Kind: "output_text", Text: &text, Payload: payload}},
-		SessionID: someStr(m.sessionID),
+		SessionID: new(m.sessionID),
 	}
 }
 
@@ -54,6 +54,6 @@ func (m subagentMarker) event() SessionEvent {
 		Timestamp: m.timestamp,
 		Summary:   fmt.Sprintf("Sub-agent session started: %s", m.title),
 		Payload:   payload,
-		SessionID: someStr(m.sessionID),
+		SessionID: new(m.sessionID),
 	}
 }

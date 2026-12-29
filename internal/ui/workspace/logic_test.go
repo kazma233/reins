@@ -8,10 +8,11 @@ import (
 	domain "reins/internal/workspace"
 )
 
-func strPtr(v string) *string    { return &v }
-func int64Ptr(v int64) *int64    { return &v }
-func intPtr(v int) *int          { return &v }
-func uint64Ptr(v uint64) *uint64 { return &v }
+//go:fix inline
+func int64Ptr(v int64) *int64 { return new(v) }
+
+//go:fix inline
+func uint64Ptr(v uint64) *uint64 { return new(v) }
 
 func TestConfigProblemsRules(t *testing.T) {
 	if canDeleteConfigProblem(domain.ConfigProblem{Kind: domain.ConfigEntrySkillPath, ID: "x"}) != true {
@@ -79,12 +80,12 @@ func TestSkillPathModelHelpers(t *testing.T) {
 func TestBuildSkillSourcesBatchJSON(t *testing.T) {
 	sources := []domain.SkillSourceConfigView{
 		{
-			Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr(" dev "),
-			Description: strPtr(" 官方技能库 "), IncludeNamePatterns: []string{"archive/*"}, IncludePathPatterns: []string{"docs/**"},
+			Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new(" dev "),
+			Description: new(" 官方技能库 "), IncludeNamePatterns: []string{"archive/*"}, IncludePathPatterns: []string{"docs/**"},
 		},
 		{
 			Type: "git", ID: "s2", Repo: "https://github.com/acme/other.git", Ref: nil,
-			Description: strPtr("  "),
+			Description: new("  "),
 		},
 		{Type: "local", ID: "s3", RootPath: "/tmp/notes"},
 	}
@@ -184,7 +185,7 @@ func TestMcpFormValidationParsingAndPayload(t *testing.T) {
 		t.Fatal("bad name must error")
 	}
 	legacy := base
-	legacy.OriginalName = strPtr("my server")
+	legacy.OriginalName = new("my server")
 	legacy.Name = "my server"
 	if len(buildMcpErrors(legacy)) != 0 {
 		t.Fatal("unchanged legacy name should be exempt")
@@ -268,9 +269,9 @@ func TestMcpFormValidationParsingAndPayload(t *testing.T) {
 
 	mcp := domain.McpConfigView{
 		Name: "fs-server", Transport: domain.TransportStdio, CreatedAt: int64Ptr(1),
-		Command: strPtr("npx"), Args: []string{"-y", "server-filesystem"},
+		Command: new("npx"), Args: []string{"-y", "server-filesystem"},
 		Env: map[string]string{"A": "1"}, Headers: map[string]string{"X": "1"},
-		Timeout: func() *uint64 { v := uint64(3); return &v }(), Homepage: strPtr("https://x.test"),
+		Timeout: func() *uint64 { v := uint64(3); return &v }(), Homepage: new("https://x.test"),
 	}
 	back := formFromMcp(mcp)
 	if back.OriginalName == nil || *back.OriginalName != "fs-server" || back.Args != "-y\nserver-filesystem" || back.Env != "A=1" || back.Timeout != "3" {
@@ -280,7 +281,7 @@ func TestMcpFormValidationParsingAndPayload(t *testing.T) {
 	if round.Name != mcp.Name || round.Transport != mcp.Transport || round.URL != nil || round.Headers == nil || len(round.Headers) != 0 {
 		t.Fatalf("round payload = %+v", round)
 	}
-	noTimeout := formFromMcp(domain.McpConfigView{Name: "x", Transport: domain.TransportStdio, Command: strPtr("c"), Timeout: nil})
+	noTimeout := formFromMcp(domain.McpConfigView{Name: "x", Transport: domain.TransportStdio, Command: new("c"), Timeout: nil})
 	if noTimeout.Timeout != "" {
 		t.Fatalf("nil timeout should map to empty: %q", noTimeout.Timeout)
 	}
@@ -290,9 +291,9 @@ func TestMcpUnmanagedCandidateRules(t *testing.T) {
 	if got := unmanagedMcpCandidates(nil); len(got) != 0 {
 		t.Fatalf("nil inspection candidates = %+v", got)
 	}
-	first := &domain.McpEntryPrefill{Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{}, URL: strPtr("https://first.example/mcp"), Headers: map[string]string{}, Timeout: uint64Ptr(1500)}
-	second := &domain.McpEntryPrefill{Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{}, URL: strPtr("https://second.example/mcp"), Headers: map[string]string{}}
-	zetaPrefill := &domain.McpEntryPrefill{Transport: domain.TransportStdio, Command: strPtr("node"), Args: []string{"server.js"}, Env: map[string]string{"B": "2", "A": "1"}, Headers: map[string]string{}, Timeout: uint64Ptr(2500)}
+	first := &domain.McpEntryPrefill{Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{}, URL: new("https://first.example/mcp"), Headers: map[string]string{}, Timeout: uint64Ptr(1500)}
+	second := &domain.McpEntryPrefill{Transport: domain.TransportHTTP, Args: []string{}, Env: map[string]string{}, URL: new("https://second.example/mcp"), Headers: map[string]string{}}
+	zetaPrefill := &domain.McpEntryPrefill{Transport: domain.TransportStdio, Command: new("node"), Args: []string{"server.js"}, Env: map[string]string{"B": "2", "A": "1"}, Headers: map[string]string{}, Timeout: uint64Ptr(2500)}
 	inspection := &domain.WorkspaceInspection{McpPaths: []domain.McpPathInspection{
 		{PathID: "p1", Entries: []domain.McpPathEntryInspection{
 			{Name: "zeta", Managed: false, Detail: "非受管"},
@@ -570,7 +571,7 @@ func TestSkillPathManageRules(t *testing.T) {
 	if got := toggleGroupChecked(map[string]bool{"beta": true}, unmatched); len(got) != 0 {
 		t.Fatalf("toggle unmatched = %+v", got)
 	}
-	skillWithDesc := domain.SyncSkillOption{Name: "Alpha", RelativePath: "nested/Alpha", Matched: true, Description: strPtr("Handles Things")}
+	skillWithDesc := domain.SyncSkillOption{Name: "Alpha", RelativePath: "nested/Alpha", Matched: true, Description: new("Handles Things")}
 	if !matchesSkillQuery(skillWithDesc, "alp") || !matchesSkillQuery(skillWithDesc, "nested") || !matchesSkillQuery(skillWithDesc, "things") || matchesSkillQuery(skillWithDesc, "missing") {
 		t.Fatal("matchesSkillQuery mismatch")
 	}

@@ -13,17 +13,15 @@ func TestMain(m *testing.M) {
 	nsgotest.Main(m)
 }
 
-func strPtr(value string) *string { return &value }
-func boolPtr(value bool) *bool    { return &value }
-func int64Ptr(value int64) *int64 { return &value }
-func intPtr(value int) *int       { return &value }
+//go:fix inline
+func int64Ptr(value int64) *int64 { return new(value) }
 
 func testMessage(id, role string, blocks ...session.ContentBlock) session.SessionMessage {
 	return session.SessionMessage{
 		ID:        id,
 		Role:      role,
 		Timestamp: int64Ptr(1),
-		SessionID: strPtr("root"),
+		SessionID: new("root"),
 		Blocks:    blocks,
 	}
 }
@@ -37,16 +35,16 @@ func testBlock(kind string, opts ...func(*session.ContentBlock)) session.Content
 }
 
 func withText(text string) func(*session.ContentBlock) {
-	return func(block *session.ContentBlock) { block.Text = strPtr(text) }
+	return func(block *session.ContentBlock) { block.Text = new(text) }
 }
 
 func withTool(name, callID string) func(*session.ContentBlock) {
 	return func(block *session.ContentBlock) {
 		if name != "" {
-			block.ToolName = strPtr(name)
+			block.ToolName = new(name)
 		}
 		if callID != "" {
-			block.ToolCallID = strPtr(callID)
+			block.ToolCallID = new(callID)
 		}
 	}
 }
@@ -56,7 +54,7 @@ func withPayload(payload any) func(*session.ContentBlock) {
 }
 
 func withIsError(value bool) func(*session.ContentBlock) {
-	return func(block *session.ContentBlock) { block.IsError = boolPtr(value) }
+	return func(block *session.ContentBlock) { block.IsError = new(value) }
 }
 
 func itemsOfKind(items []timelineItem, kind timelineKind) []timelineItem {
@@ -299,13 +297,13 @@ func TestSESS11TimelineGroupingRules(t *testing.T) {
 			withText("Sub-agent session: research\nchild-1"),
 			withPayload(map[string]any{"type": "subagent_started", "session_id": "child-1", "title": "Research best practices"}),
 		))
-		marker.SessionID = strPtr("child-1")
+		marker.SessionID = new("child-1")
 		childTool := testMessage("ch0", "assistant", testBlock("tool_use", withTool("WebFetch", "w1"), withPayload(map[string]any{
 			"name": "WebFetch", "id": "w1", "input": map[string]any{"url": "https://example.com"},
 		})))
-		childTool.SessionID = strPtr("child-1")
+		childTool.SessionID = new("child-1")
 		childMsg := testMessage("ch1", "assistant", testBlock("output_text", withText("调研结论")))
-		childMsg.SessionID = strPtr("child-1")
+		childMsg.SessionID = new("child-1")
 		items := buildTimelineItems([]session.SessionMessage{rootMsg, marker, childTool, childMsg})
 		if len(items) != 2 || items[0].Kind != kindText || items[1].Kind != kindSubagentGroup {
 			t.Fatalf("items kinds = %v", items)
@@ -464,7 +462,7 @@ func TestToolVerbAndArgumentExtraction(t *testing.T) {
 	if got := argumentTextFromBlock(block("not a record")); got != nil {
 		t.Errorf("non-record payload summary = %v", got)
 	}
-	if got := callInputText(session.ContentBlock{Kind: "tool_use", Text: strPtr("text wins"), Payload: map[string]any{"input": "x"}}); got != "text wins" {
+	if got := callInputText(session.ContentBlock{Kind: "tool_use", Text: new("text wins"), Payload: map[string]any{"input": "x"}}); got != "text wins" {
 		t.Errorf("callInputText text = %q", got)
 	}
 	if got := callInputText(block(map[string]any{"arguments": map[string]any{"command": "ls"}})); !strings.Contains(got, `"command": "ls"`) {
@@ -476,7 +474,7 @@ func TestToolVerbAndArgumentExtraction(t *testing.T) {
 	if got := callInputText(block(map[string]any{"state": map[string]any{"a": 1}})); !strings.Contains(got, `"a": 1`) {
 		t.Errorf("callInputText state = %q", got)
 	}
-	if got, _ := resultOutputText(session.ContentBlock{Kind: "tool_result", Text: strPtr("text")}); got != "text" {
+	if got, _ := resultOutputText(session.ContentBlock{Kind: "tool_result", Text: new("text")}); got != "text" {
 		t.Errorf("resultOutputText text = %q", got)
 	}
 	if got, _ := resultOutputText(block(map[string]any{"output": "out"})); got != "out" {
@@ -561,7 +559,7 @@ func TestItemSearchTextRules(t *testing.T) {
 		Task:         &runTask,
 		ErrorMessage: &runErr,
 		NestedMessages: []session.SessionMessage{
-			{ID: "n1", Role: "assistant", Blocks: []session.ContentBlock{{Kind: "output_text", Text: strPtr("最终结论段落")}}},
+			{ID: "n1", Role: "assistant", Blocks: []session.ContentBlock{{Kind: "output_text", Text: new("最终结论段落")}}},
 		},
 	}
 	sub := timelineItem{Kind: kindSubagent, Key: "s", Label: "scout", Run: run}
@@ -709,7 +707,7 @@ func TestSubagentPayloadParsing(t *testing.T) {
 		{subagentRun{ExitCode: floatPtr(0)}, false},
 		{subagentRun{ExitCode: floatPtr(1)}, true},
 		{subagentRun{ExitCode: floatPtr(127)}, true},
-		{subagentRun{ExitCode: floatPtr(0), StopReason: strPtr("error")}, true},
+		{subagentRun{ExitCode: floatPtr(0), StopReason: new("error")}, true},
 	}
 	for i, tc := range failedCases {
 		if got := isFailedSubagentRun(tc.run); got != tc.want {
@@ -728,7 +726,8 @@ func TestSubagentPayloadParsing(t *testing.T) {
 	}
 }
 
-func floatPtr(v float64) *float64 { return &v }
+//go:fix inline
+func floatPtr(v float64) *float64 { return new(v) }
 
 func TestEventHelpers(t *testing.T) {
 	base := session.SessionEvent{ID: "evt-1", Kind: "tool_run", Summary: "ran a tool", Payload: nil}
@@ -736,7 +735,7 @@ func TestEventHelpers(t *testing.T) {
 		t.Fatalf("key = %q", got)
 	}
 	withSession := base
-	withSession.SessionID = strPtr("child-1")
+	withSession.SessionID = new("child-1")
 	if got := prepareTimelineEvent(withSession).key; got != "child-1:evt-1" {
 		t.Fatalf("session key = %q", got)
 	}
@@ -803,10 +802,10 @@ func TestAgentDisplayLabels(t *testing.T) {
 	if shouldShowEventAgentChip(nil, "root") {
 		t.Error("nil agent chip should hide")
 	}
-	if shouldShowEventAgentChip(strPtr("root"), "root") {
+	if shouldShowEventAgentChip(new("root"), "root") {
 		t.Error("root agent chip should hide")
 	}
-	if !shouldShowEventAgentChip(strPtr("child"), "root") {
+	if !shouldShowEventAgentChip(new("child"), "root") {
 		t.Error("child agent chip should show")
 	}
 	if got := formatVisibleMessageLabel(2, 5, "x"); got != "匹配 2 / 5 条消息" {

@@ -48,16 +48,12 @@ func inlineImageStyle(cx *core.Scope) core.Style {
 // chipNode 是事件头部与子代理元数据行共用的紧凑 inset 标签+值条。
 func chipNode(testID, label string, value core.Node) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		return core.View{
-			TestID: testID,
-			Style: core.Style{
+			TestID: testID, Style: core.Style{
 				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4,
 				Padding: core.Symmetric(2, 8), CornerRadius: ui.RadiusInset,
-			},
-			StyleFunc: ui.Filled(colors.Inset),
-			Children: []core.Node{
-				core.Text{Content: label, Style: mediumCaption(), StyleFunc: ui.Colored(colors.Muted)},
+			}.Merge(core.Style{Background: ui.ColorInset}), Children: []core.Node{
+				core.Text{Content: label, Style: mediumCaption().Merge(core.Style{Color: core.ColorTextMuted})},
 				value,
 			},
 		}

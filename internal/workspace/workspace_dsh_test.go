@@ -139,7 +139,10 @@ func nodeStr(t *testing.T, node *yaml.Node, key string) string {
 func TestDshMcpPathPresetAndPrefixRelaxation(t *testing.T) {
 	_, dir := newTestStore(t, "dsh-defaults")
 	home := filepath.Join(dir, "home")
-	presets := GetMcpPathPresetsInner(envOf(t))
+	if err := os.MkdirAll(filepath.Join(home, ".dsh", "profiles", "desktop"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	presets := mustMcpPathPresets(t, envOf(t))
 	var preset *McpPathPreset
 	for i := range presets {
 		if presets[i].ConfigType == string(agents.McpConfigDsh) {
@@ -149,7 +152,10 @@ func TestDshMcpPathPresetAndPrefixRelaxation(t *testing.T) {
 	if preset == nil {
 		t.Fatal("缺少 dsh MCP 路径预设")
 	}
-	if preset.ConfigPath != filepath.Join(home, ".dsh/cordis.patch.yml") {
+	if preset.Name != "DeepSeek Harness · desktop" {
+		t.Fatalf("preset name：%+v", preset.Name)
+	}
+	if preset.ConfigPath != filepath.Join(home, ".dsh/profiles/desktop/cordis.patch.yml") {
 		t.Fatalf("preset config_path：%+v", preset.ConfigPath)
 	}
 	if preset.ConfigPrefix != "" {
@@ -400,7 +406,7 @@ func TestDshApplyMergesIntoExistingFileAndPreservesUserEntries(t *testing.T) {
 	if _, err := UpdateWorkspaceMCPInner(store, "probe", RawMcpConfig{
 		Name:      "probe",
 		Transport: TransportStdio,
-		Command:   strPtr("deno"),
+		Command:   new("deno"),
 		Args:      []string{"run"},
 		Env:       map[string]string{},
 		Headers:   map[string]string{},

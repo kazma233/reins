@@ -27,9 +27,8 @@
 ## 2. 工作区外壳与状态保持（列表↔详情 / 切模式）
 
 - 历史会话页有两个整屏视图：**列表页**（`view="list"`）与**详情页**（`view="detail"`），不是左右分栏。列表页点会话进入详情；详情页使用统一 `PageHeaderWithBack`：左侧 `shared.BackButton`（仅 ArrowLeft 图标、无可见文字，可访问名称与 Tooltip 为「返回会话列表」，只切回 list，不清选中），紧随标题与会话 ID；不再有独立返回栏或重复的概览卡片标题带；列表返回后原行保持选中高亮；再次点同一会话时 `selectedKey` 不变、不重拉 overview（复用已存在 overview）。
-- 状态所有权（旧 **只有 SessionWorkspace 被 KeepAlive**）：跨顶层模式切走再回来保留：来源选择、搜索词、防抖后 query、倒序、已加载分页/列表数据、总数、当前 list/detail 视图、选中会话、overview、各错误/加载态、列表与详情滚动位置；返回时不重新 `onMounted` 来源探测/首屏请求。其他顶层模式不保留（见 app-shell）。重写需在 root scope 持有这些状态/控制器（NSGo）。
-- 滚动保持：离开 sessions 模式前（DOM 还在文档时）抓拍列表（key `sessions-list`）与详情（key `sessions-detail`）滚动位置；列表 `restoreOnMount=true`（从详情返回列表是重建，需要挂载回放），详情不开启（避免上一条会话滚动位置串到新会话）；列表→详情切换前也要抓拍列表 scrollTop（列表 DOM 即将销毁）；只恢复 `offset > 0`；不依赖 scroll 事件（程序化滚动可能不派发）。旧缺陷：`changeAppMode` 对所有非 sessions 目标都调用 capture（非 sessions 间切换也会碰已失活 DOM 可能写 0），重写只在**实际离开 sessions** 时抓拍（或正确隔离失活状态）。
-- 离开 sessions / 卸载时列表请求 key 置 null（unmounted），阻止在途响应写回组件/store；KeepAlive 失活不算卸载。
+- 状态所有权：会话页状态随页面挂载生命周期持有（不挂 app root scope）。离开顶层模式时页面 scope 销毁、状态释放，重新进入重新探测来源并加载列表；页面内列表↔详情切换不销毁状态：进入详情时列表视图保持挂载并用 `VisibilityHidden` 隐藏（不触发 `DisplayNone` 布局裁剪与滚动偏移重置），返回列表保留原滚动位置与行视图；详情视图按需挂载，同会话重开恢复其详情滚动位置，切到另一会话从顶部开始。列表请求在途时离开模式作废请求，迟到结果丢弃。
+- 滚动保持：列表滚动位置由保持挂载的列表视图保留；详情滚动位置记在页面状态，同会话返回/重开恢复，切到另一会话重置为 0。
 - 详情重试：工作区层 `AppLoadError`（`detailError` fallback「加载会话详情失败。」，retrying=loadingDetail）整块替换详情，重试只递增 detailReloadToken 触发重取。
 
 ## 3. 列表页
@@ -190,7 +189,7 @@
 
 ## 7. 易遗漏约束、已知漂移与重写核对
 
-- **状态保持/滚动**：只有 sessions 跨模式保留；抓拍时机必须在 DOM 还在时；列表 restoreOnMount、详情不 restore；列表→详情先抓拍；同会话重复点击不重拉；筛选/排序同来源不清选中详情；刷新重取 detail 若刷新结果切换 selectedSource 则不提交 page 并切来源。
+- **状态保持/滚动**：所有模式离开即销毁、重进重载；会话页内列表↔详情切换时列表视图保持挂载并保留滚动；详情视图按需挂载，同会话重开恢复其详情滚动，切到另一会话回顶；同会话重复点击不重拉；筛选/排序同来源不清选中详情；刷新重取 detail 若刷新结果切换 selectedSource 则不提交 page 并切来源。
 - **请求流**：`fetchPage` 必须 `refresh:false`；默认来源 `all`；探测失败仍尝试列表加载；来源加载/切换禁用条件；刷新 takeover begin/commit/settle；刷新 stale 时 finally 仍复位 refreshing 但不清 loading（已由新请求接管）；`nextOffset`/`totalCount` 兜底；append 去重覆盖不挪位；resultKey/滚动回顶只随 replace；`unmount` 后请求丢弃。
 - **列表细节**：空态文案区分筛选；骨架仅在无数据时；无限滚动 240 阈值、8 个 autoFillDeps、错误阻断自动补拉、手动重试清错；页脚四状态与文案；卡片 meta 顺序/模型角标/archived/compressed 说明/token 格式化/选中态；搜索 200ms 防抖；sort 图标按钮 aria-label/title 随状态；刷新按钮加载时 Busy 显示「刷新中」并保留宽度，禁用不改视觉宽度；详情页使用统一页头返回按钮（无独立返回栏）。
 - **详情**：overview 占位/骨架/错误覆盖层；字段展示与缺省「未知」；隐藏 wire 字段；token 精确值/命中率；agent tabs 非 root/消歧/空隐藏/点击只开弹窗；过滤输入跨 tab 共享但立即按 tab 过滤；消息 300ms 防抖；过滤时不分组；计数标签按未分组单元；错误与空态不互相隐藏；空/加载/骨架状态。

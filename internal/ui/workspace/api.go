@@ -84,7 +84,7 @@ func (a *serviceAPI) GetSkillPathPresets() ([]domain.SkillPathPreset, error) {
 }
 
 func (a *serviceAPI) GetMcpPathPresets() ([]domain.McpPathPreset, error) {
-	return a.svc.GetMcpPathPresets(), nil
+	return a.svc.GetMcpPathPresets()
 }
 
 func (a *serviceAPI) GetMcpFormatInfos() ([]domain.McpFormatInfo, error) {

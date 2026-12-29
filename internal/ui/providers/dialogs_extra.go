@@ -11,7 +11,6 @@ import (
 )
 
 func (w *workspace) buildFetchModelsDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	loading := func() bool { return w.fetchLoading.Get() }
 	closeDialog := func() { w.closeFetchModelsDialog() }
 	confirmCount := func() int { return len(w.selectedFetchedModels()) }
@@ -35,8 +34,8 @@ func (w *workspace) buildFetchModelsDialog(cx *core.Scope) core.Node {
 					items = append(items, core.View{
 						TestID: "provider-fetch-attempt-" + itoa(i),
 						Children: []core.Node{shared.StackGap(2,
-							core.Text{Content: "GET " + attemptCopy.URL, Style: ui.TypeCode, StyleFunc: ui.Colored(colors.Text)},
-							core.Text{Content: describeAttempt(attemptCopy), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+							core.Text{Content: "GET " + attemptCopy.URL, Style: ui.TypeCode.Merge(core.Style{Color: core.ColorText})},
+							core.Text{Content: describeAttempt(attemptCopy), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 						)},
 					})
 				}
@@ -44,9 +43,7 @@ func (w *workspace) buildFetchModelsDialog(cx *core.Scope) core.Node {
 					TestID: "provider-fetch-attempts",
 					Children: []core.Node{shared.StackGap(4,
 						core.Text{
-							ContentFunc: func() string { return "实际请求（" + itoa(len(w.fetchAttempts.Get())) + " 次）" },
-							Style:       ui.TypeLabel,
-							StyleFunc:   ui.Colored(colors.Muted),
+							ContentFunc: func() string { return "实际请求（" + itoa(len(w.fetchAttempts.Get())) + " 次）" }, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorTextMuted}),
 						},
 						shared.StackGap(6, items...),
 					)},
@@ -59,7 +56,7 @@ func (w *workspace) buildFetchModelsDialog(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "provider-fetch-empty",
 				Children: []core.Node{shared.StackGap(10,
-					core.Text{Content: "提供商返回了空的模型列表。", Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{Content: "提供商返回了空的模型列表。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted})},
 					shared.ToolbarRow(ui.Button{Text: "重试", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: w.retryFetchModels, TestID: "provider-fetch-retry"}),
 				)},
 			}
@@ -75,9 +72,8 @@ func (w *workspace) buildFetchModelsDialog(cx *core.Scope) core.Node {
 			items = append(items, selectionItem{ID: model.ID, Name: name, Disabled: disabled, DisabledText: "已在模型目录"})
 		}
 		urlTab := core.View{
-			TestID: "provider-fetch-url",
-			Children: []core.Node{core.Text{ContentFunc: func() string { return "拉取地址：" + w.fetchURL.Get() },
-				Style: ui.TypeCode, StyleFunc: ui.Colored(colors.Muted)}},
+			TestID:   "provider-fetch-url",
+			Children: []core.Node{core.Text{ContentFunc: func() string { return "拉取地址：" + w.fetchURL.Get() }, Style: ui.TypeCode.Merge(core.Style{Color: core.ColorTextMuted})}},
 		}
 		return shared.StackGap(10,
 			urlTab,
@@ -118,8 +114,7 @@ func (w *workspace) buildFetchModelsDialog(cx *core.Scope) core.Node {
 	})
 }
 
-func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (w *workspace) buildManualModelDialog() core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	closeDialog := func() { w.closeManualModelDialog() }
 	draft := func() ProviderModelForm {
@@ -136,7 +131,7 @@ func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
 		return "请先填写提供商 ID 与模型 ID。"
 	}
 	idField := shared.StackGap(4,
-		core.Text{Content: "模型 ID", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: "模型 ID", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		ui.Input{
 			Value: func() string { return draft().ID }, OnChange: w.setManualID, AutoFocus: true,
 			Disabled: loading, Invalid: func() bool { return w.manualIDError.Get() != "" },
@@ -184,7 +179,7 @@ func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
 		Min: minZero, Step: 1, Snap: true, Precision: 1, Disabled: loading,
 	})
 	imagesField := shared.StackGap(4,
-		core.Text{Content: "图像输入", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: "图像输入", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		ui.Select[string]{
 			Options: triStateUIOptions(), Value: func() string { return triStateValue(draft().SupportsImages) },
 			OnChange: func(value string) { w.setManualSupportsImages(triStateFromValue(value)) },
@@ -193,7 +188,7 @@ func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
 		},
 	)
 	reasoningField := shared.StackGap(4,
-		core.Text{Content: "推理能力", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Content: "推理能力", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		ui.Select[string]{
 			Options: triStateUIOptions(), Value: func() string { return triStateValue(draft().Reasoning) },
 			OnChange: func(value string) { w.setManualReasoning(triStateFromValue(value)) },
@@ -241,7 +236,6 @@ func (w *workspace) buildManualModelDialog(cx *core.Scope) core.Node {
 }
 
 func (w *workspace) buildModelsDevDialog(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	closeDialog := func() { w.closeModelsDevDialog() }
 	titleFunc := func() string {
 		id := w.modelsDevModelID.Get()
@@ -292,7 +286,7 @@ func (w *workspace) buildModelsDevDialog(cx *core.Scope) core.Node {
 		return core.View{
 			TestID: "modelsdev-not-found",
 			Children: []core.Node{shared.StackGap(10,
-				core.Text{Content: "models.dev 未找到该模型。", Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{Content: "models.dev 未找到该模型。", Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted})},
 				shared.ToolbarRow(ui.Button{Text: "重试", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: w.retryModelsDevFetch, TestID: "modelsdev-retry"}),
 			)},
 		}

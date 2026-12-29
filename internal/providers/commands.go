@@ -4,6 +4,7 @@ package providers
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -12,7 +13,9 @@ import (
 	"reins/internal/support"
 )
 
-// ProvidersStateInner：全量状态：providers.yaml 全部平台 + 7 个工具卡片。
+// providersStateInner：全量状态：providers.yaml 全部平台 + 7 个工具卡片；
+// DSH 按发现的 profile 展开成多条独立目标状态，非 DSH 每个工具一条空
+// profile 状态。
 func providersStateInner(store *ProviderConfigStore, env *support.Environment) (*ProvidersState, error) {
 	providers, err := store.Load()
 	if err != nil {
@@ -24,7 +27,13 @@ func providersStateInner(store *ProviderConfigStore, env *support.Environment) (
 	}
 	apps := make([]ProviderAppState, 0, len(agents.ProviderApps()))
 	for _, app := range agents.ProviderApps() {
-		apps = append(apps, *inspectApp(providers, env, app, appSettings))
+		profiles, err := appProfiles(env, app)
+		if err != nil {
+			return nil, err
+		}
+		for _, profile := range profiles {
+			apps = append(apps, *inspectApp(providers, env, app, profile, appSettings))
+		}
 	}
 
 	views := make([]ProviderView, 0, len(providers))
@@ -53,10 +62,9 @@ func sortedProviderIDs(providers map[string]*ResolvedProvider) []string {
 	return ids
 }
 
-// AppStateInner：单个工具的定点反显：写操作只影响一个工具的配置文件，据此
-// 只重读该工具，不重读其余工具，也不查密钥（providers.yaml 与密钥都不是
-// 写操作的对象）。
-func appStateInner(store *ProviderConfigStore, env *support.Environment, app ProviderApp) (*ProviderAppState, error) {
+// appStateInner：单个目标的定点反显：写操作只影响一个目标（DSH 的一个
+// profile）的配置文件，据此只重读该目标，不重读其余目标，也不查密钥。
+func appStateInner(store *ProviderConfigStore, env *support.Environment, app ProviderApp, profile string) (*ProviderAppState, error) {
 	providers, err := store.Load()
 	if err != nil {
 		return nil, err
@@ -65,23 +73,45 @@ func appStateInner(store *ProviderConfigStore, env *support.Environment, app Pro
 	if err != nil {
 		return nil, err
 	}
-	return inspectApp(providers, env, app, appSettings), nil
+	normalized, err := normalizeTargetProfile(app, profile)
+	if err != nil {
+		return nil, err
+	}
+	return inspectApp(providers, env, app, normalized, appSettings), nil
+}
+
+// appProfiles：适配器声明 profile 维度时展开为实际存在的 profile；否则
+// 只有一个空 profile 目标。目录缺失/没有可用 profile 时不生成目标，Reins
+// 不创建或合成 profile；读取目录失败（非不存在）向上暴露，不静默当作空。
+func appProfiles(env *support.Environment, app ProviderApp) ([]string, error) {
+	adapter := AdapterFor(app)
+	if profiler, ok := adapter.(ProfileAppAdapter); ok {
+		profiles, err := profiler.Profiles(env)
+		if err != nil {
+			return nil, err
+		}
+		return profiles, nil
+	}
+	return []string{""}, nil
 }
 
 func inspectApp(
 	providers map[string]*ResolvedProvider,
 	env *support.Environment,
 	app ProviderApp,
+	profile string,
 	appSettings map[ProviderApp]ProviderAppSetting,
 ) *ProviderAppState {
 	adapter := AdapterFor(app)
-	state, err := adapter.Inspect(env, providers)
+	state, err := adapter.Inspect(env, providers, profile)
 	if err != nil {
-		// 单个工具配置损坏不拖垮整页；错误挂到对应卡片上。
-		state = EmptyState(app, AppConfigPaths(env, app))
+		// 单个目标配置损坏不拖垮整页；错误挂到对应卡片上。
+		state = EmptyState(app, profile, AppConfigPaths(env, app, profile))
 		message := err.Error()
 		state.LoadError = &message
 	}
+	state.App = app
+	state.Profile = profile
 	if setting, has := appSettings[app]; has && setting.DefaultReasoningLevel != nil {
 		level := *setting.DefaultReasoningLevel
 		state.AppReasoningLevel = &level
@@ -97,12 +127,12 @@ func inspectApp(
 
 // AppConfigPaths：inspect 失败的兜底展示与外部调用共用；路径解析失败由
 // 调用方兜底为空列表。
-func AppConfigPaths(env *support.Environment, app ProviderApp) []string {
+func AppConfigPaths(env *support.Environment, app ProviderApp, profile string) []string {
 	adapter := AdapterFor(app)
 	if adapter == nil {
 		return nil
 	}
-	paths, err := adapter.ConfigPaths(env)
+	paths, err := adapter.ConfigPaths(env, profile)
 	if err != nil {
 		return nil
 	}
@@ -146,7 +176,7 @@ func deleteProviderInner(store *ProviderConfigStore, env *support.Environment, p
 		return ProviderMutationResult{}, err
 	}
 	if _, exists := providers[providerID]; exists {
-		claudeState, err := claudeAdapter.Inspect(env, providers)
+		claudeState, err := claudeAdapter.Inspect(env, providers, "")
 		if err != nil {
 			return ProviderMutationResult{}, err
 		}
@@ -169,44 +199,51 @@ func deleteProviderInner(store *ProviderConfigStore, env *support.Environment, p
 	}
 	return ProviderMutationResult{
 		App:        nil,
-		ProviderID: stringPtr(providerID),
+		ProviderID: new(providerID),
 		Action:     "delete",
 		Detail:     fmt.Sprintf("平台 %s 已删除。", providerID),
 	}, nil
 }
 
 // computeApply：生成应用产物。产物总是用真实密钥生成（仅内存）：预览直接
-// 展示旧/新原文（不做脱敏），实际写入复用同一份产物。
-func computeApply(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) ([]FileOutput, []string, error) {
+// 展示旧/新原文（不做脱敏），实际写入复用同一份产物。返回归一 profile 后
+// 的有效计划，预览/结果据此带出目标身份。
+func computeApply(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) ([]FileOutput, []string, *ApplyProviderInput, error) {
 	providers, err := store.Load()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	provider, exists := providers[input.ProviderID]
 	if !exists {
-		return nil, nil, fmt.Errorf("平台不存在：%s", input.ProviderID)
+		return nil, nil, nil, fmt.Errorf("平台不存在：%s", input.ProviderID)
 	}
 	adapter := AdapterFor(input.App)
 	if adapter == nil {
-		return nil, nil, fmt.Errorf("未知的工具：%s", input.App)
+		return nil, nil, nil, fmt.Errorf("未知的工具：%s", input.App)
 	}
-	if err := EnsureProtocolSupported(adapter, provider); err != nil {
-		return nil, nil, err
-	}
-	effective, warnings, err := ValidatePlan(adapter, provider, input)
+	profile, err := normalizeTargetProfile(input.App, input.Profile)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	normalized := *input
+	normalized.Profile = profile
+	if err := EnsureProtocolSupported(adapter, provider); err != nil {
+		return nil, nil, nil, err
+	}
+	effective, warnings, err := ValidatePlan(adapter, provider, &normalized)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
 	storedKey, hasKey := provider.StoredAPIKey()
 	if !hasKey {
-		return nil, nil, fmt.Errorf("请先设置平台 %s 的 API Key。", input.ProviderID)
+		return nil, nil, nil, fmt.Errorf("请先设置平台 %s 的 API Key。", input.ProviderID)
 	}
 	files, err := adapter.Apply(env, provider, effective, storedKey)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return files, warnings, nil
+	return files, warnings, effective, nil
 }
 
 // writeAndRenderPaths：落盘 adapter 生成的文件并渲染展示路径列表——apply /
@@ -226,7 +263,7 @@ func writeAndRenderPaths(files []FileOutput, restricted []string) ([]string, err
 // PreviewApplyInner：返回旧/新原文供 UI 的 NSGo diff 组件计算 diff；不做密钥
 // 脱敏。旧文件读取失败仍让预览失败，而不是当空文件展示成全量新增。
 func previewApplyInner(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) (*ProviderApplyPreview, error) {
-	files, warnings, err := computeApply(store, env, input)
+	files, warnings, effective, err := computeApply(store, env, input)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +286,8 @@ func previewApplyInner(store *ProviderConfigStore, env *support.Environment, inp
 		})
 	}
 	return &ProviderApplyPreview{
-		App:      input.App,
+		App:      effective.App,
+		Profile:  effective.Profile,
 		Files:    previews,
 		Warnings: warnings,
 	}, nil
@@ -259,11 +297,11 @@ func previewApplyInner(store *ProviderConfigStore, env *support.Environment, inp
 // 靠预览 + 幂等重试收敛，不做跨文件回滚。敏感文件（如 dsh 凭据）强制
 // owner-only 权限，按 adapter 的声明分发。
 func applyProviderInner(store *ProviderConfigStore, env *support.Environment, input *ApplyProviderInput) (ProviderMutationResult, error) {
-	files, warnings, err := computeApply(store, env, input)
+	files, warnings, effective, err := computeApply(store, env, input)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}
-	adapter := AdapterFor(input.App)
+	adapter := AdapterFor(effective.App)
 	written, err := writeAndRenderPaths(files, adapter.RestrictedPaths(env))
 	if err != nil {
 		return ProviderMutationResult{}, err
@@ -273,15 +311,16 @@ func applyProviderInner(store *ProviderConfigStore, env *support.Environment, in
 		detail += fmt.Sprintf("（%d 条能力警告）", len(warnings))
 	}
 	return ProviderMutationResult{
-		App:        &input.App,
-		ProviderID: stringPtr(input.ProviderID),
+		App:        &effective.App,
+		Profile:    effective.Profile,
+		ProviderID: new(input.ProviderID),
 		Action:     "apply",
 		Detail:     detail,
 		Warnings:   warnings,
 	}, nil
 }
 
-func removeProviderFromAppInner(store *ProviderConfigStore, env *support.Environment, providerID string, app ProviderApp) (ProviderMutationResult, error) {
+func removeProviderFromAppInner(store *ProviderConfigStore, env *support.Environment, providerID string, app ProviderApp, profile string) (ProviderMutationResult, error) {
 	providers, err := store.Load()
 	if err != nil {
 		return ProviderMutationResult{}, err
@@ -291,7 +330,11 @@ func removeProviderFromAppInner(store *ProviderConfigStore, env *support.Environ
 	if adapter == nil {
 		return ProviderMutationResult{}, fmt.Errorf("未知的工具：%s", app)
 	}
-	files, err := adapter.Remove(env, providerID, provider)
+	profile, err = normalizeTargetProfile(app, profile)
+	if err != nil {
+		return ProviderMutationResult{}, err
+	}
+	files, err := adapter.Remove(env, providerID, provider, profile)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}
@@ -301,21 +344,26 @@ func removeProviderFromAppInner(store *ProviderConfigStore, env *support.Environ
 	}
 	return ProviderMutationResult{
 		App:        &app,
-		ProviderID: stringPtr(providerID),
+		Profile:    profile,
+		ProviderID: new(providerID),
 		Action:     "remove",
-		Detail:     fmt.Sprintf("已从 %s 移除：%s", ProviderAppLabel(app), strings.Join(written, "、")),
+		Detail:     fmt.Sprintf("已从 %s 移除：%s", ProviderAppTargetLabel(app, profile), strings.Join(written, "、")),
 	}, nil
 }
 
 // RemoveExternalEntryInner：外部条目不属于 providers.yaml，按工具配置里的
 // 原样键结构化删除；破坏性由前端确认弹窗承担，后端只做键存在性检查；
 // 默认模型/活动 Provider 仍指向被删条目时随删除清空，不再要求先切换。
-func removeExternalEntryInner(env *support.Environment, app ProviderApp, entryKey string) (ProviderMutationResult, error) {
+func removeExternalEntryInner(env *support.Environment, app ProviderApp, profile string, entryKey string) (ProviderMutationResult, error) {
 	adapter := AdapterFor(app)
 	if adapter == nil {
 		return ProviderMutationResult{}, fmt.Errorf("未知的工具：%s", app)
 	}
-	files, err := adapter.RemoveExternal(env, entryKey)
+	profile, err := normalizeTargetProfile(app, profile)
+	if err != nil {
+		return ProviderMutationResult{}, err
+	}
+	files, err := adapter.RemoveExternal(env, entryKey, profile)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}
@@ -325,9 +373,10 @@ func removeExternalEntryInner(env *support.Environment, app ProviderApp, entryKe
 	}
 	return ProviderMutationResult{
 		App:        &app,
+		Profile:    profile,
 		ProviderID: nil,
 		Action:     "remove_external",
-		Detail:     fmt.Sprintf("已从 %s 删除外部条目 %s：%s", ProviderAppLabel(app), entryKey, strings.Join(written, "、")),
+		Detail:     fmt.Sprintf("已从 %s 删除外部条目 %s：%s", ProviderAppTargetLabel(app, profile), entryKey, strings.Join(written, "、")),
 	}, nil
 }
 
@@ -335,7 +384,7 @@ func removeExternalEntryInner(env *support.Environment, app ProviderApp, entryKe
 // providers.yaml、不写任何持久状态，因此用户改了表单还没保存时，拉取也
 // 按改后的值走。请求失败（含候选全部失败）体现在返回结果的 Error/Attempts
 // 上，error 只用于入参校验。
-func fetchProviderModelsDirectInner(protocol ProviderProtocol, baseURL string, apiKey string) (*FetchedModelsResult, error) {
+func fetchProviderModelsDirectInner(injected *http.Client, protocol ProviderProtocol, baseURL string, apiKey string) (*FetchedModelsResult, error) {
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, fmt.Errorf("请先填写 API Key，再拉取模型列表。")
 	}
@@ -350,5 +399,5 @@ func fetchProviderModelsDirectInner(protocol ProviderProtocol, baseURL string, a
 		APIKey:   nil,
 		Models:   nil,
 	}
-	return fetchProviderModelsInner(provider, strings.TrimSpace(apiKey)), nil
+	return fetchProviderModelsInner(injected, provider, strings.TrimSpace(apiKey)), nil
 }

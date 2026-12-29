@@ -247,7 +247,7 @@ func TestMcpPathEntryInspectionPrefillWireShape(t *testing.T) {
 			Command:   nil,
 			Args:      []string{},
 			Env:       map[string]string{},
-			URL:       strPtr("https://example.com/mcp"),
+			URL:       new("https://example.com/mcp"),
 			Headers:   map[string]string{"X-Key": "value"},
 			Timeout:   &timeout,
 		},

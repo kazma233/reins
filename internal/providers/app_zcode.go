@@ -356,7 +356,7 @@ func (a *ZcodeAdapter) ID() ProviderApp {
 	return agents.ProviderZcode
 }
 
-func (a *ZcodeAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
+func (a *ZcodeAdapter) ConfigPaths(env *support.Environment, _ string) ([]string, error) {
 	path, err := zcodeProviderConfigPath(env)
 	if err != nil {
 		return nil, err
@@ -393,12 +393,12 @@ func (a *ZcodeAdapter) ProtocolDialect() *ProtocolDialect {
 	return zcodeProtocol
 }
 
-func (a *ZcodeAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
+func (a *ZcodeAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, _ string) (*ProviderAppState, error) {
 	path, err := zcodeProviderConfigPath(env)
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderZcode, []string{path})
+	state := EmptyState(agents.ProviderZcode, "", []string{path})
 	if !fileExists(path) {
 		return state, nil
 	}
@@ -587,7 +587,7 @@ func (a *ZcodeAdapter) Apply(env *support.Environment, provider *ResolvedProvide
 	return []FileOutput{{Path: path, Content: content}}, nil
 }
 
-func (a *ZcodeAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *ZcodeAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, _ string) ([]FileOutput, error) {
 	_ = provider
 	path, err := zcodeProviderConfigPath(env)
 	if err != nil {
@@ -666,7 +666,7 @@ func (a *ZcodeAdapter) Remove(env *support.Environment, providerID string, provi
 	return []FileOutput{{Path: path, Content: content}}, nil
 }
 
-func (a *ZcodeAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
+func (a *ZcodeAdapter) RemoveExternal(env *support.Environment, entryKey string, _ string) ([]FileOutput, error) {
 	path, err := zcodeProviderConfigPath(env)
 	if err != nil {
 		return nil, err

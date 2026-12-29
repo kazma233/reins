@@ -23,7 +23,7 @@ tasks:
         set -e
         target="$(go env GOARCH)"
         if [ "$target" = "amd64" ]; then target="x64"; fi
-        go tool nsgo build -target "macos_${target}" -installers=false
+        go tool nsgo build -target "macos_${target}" -installers=false -sign -
 
   build-windows:
     platforms: [windows]

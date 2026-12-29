@@ -172,7 +172,7 @@ func DisplayPath(path string) string {
 // 的 join 不做清洗；按原样逐段拼接才与 Rust 结果逐字节一致。
 func JoinManifestRelative(base string, relative string) string {
 	result := base
-	for _, part := range strings.Split(relative, "/") {
+	for part := range strings.SplitSeq(relative, "/") {
 		if part == "" {
 			continue
 		}

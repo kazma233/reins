@@ -17,7 +17,7 @@ import (
 // 测试里全局层与 profile 层指向同一路径（夹具只写 desktop profile）。
 func dshProfilePatchOf(t *testing.T, home *isolated) string {
 	t.Helper()
-	path, err := dshProfilePatchPath(home.env)
+	path, err := dshProfilePatchPath(home.env, "desktop")
 	if err != nil {
 		t.Fatalf("profile patch 路径: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestDshApplyWritesModelCapabilitiesAndDefaultReasoning(t *testing.T) {
 	home := newIsolated(t)
 	home.seedProviderWithModels(t, "p1", ProtocolOpenaiChatCompletions, "https://p1.test/v1", []string{"model-a"})
 
-	home.apply(t, "p1", agentsDsh, []string{"model-a"}, "model-a", levelPtr(ReasoningMax))
+	home.apply(t, "p1", agentsDsh, []string{"model-a"}, "model-a", new(ReasoningMax))
 
 	root := mustYAMLDoc(t, mustRead(t, dshProfilePatchOf(t, home)))
 	route := dshRoute(t, root, "reins-p1")
@@ -254,7 +254,7 @@ func TestDshApplyPreservesUnrelatedContentAndExternalProvider(t *testing.T) {
 	mustWrite(t, credentials, "# managed by dsh\nOTHER_KEY: 'other-secret'\n")
 
 	home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1", []string{"model-a"})
-	home.apply(t, "p1", agentsDsh, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh))
+	home.apply(t, "p1", agentsDsh, []string{"model-a"}, "model-a", new(ReasoningHigh))
 
 	content := mustRead(t, profile)
 	for _, expected := range []string{
@@ -513,7 +513,7 @@ func TestDshRemoveRejectsMissingEntry(t *testing.T) {
 	mustMkdirAll(t, filepath.Dir(profile))
 	mustWrite(t, profile, "- id: llm-pi-ai\n  name: '@deepseek-ai/dsh-llm-pi-ai'\n  config:\n    providers:\n      other-gw:\n        baseURL: https://other.test/v1\n")
 
-	_, err := removeProviderFromAppInner(home.store, home.env, "p1", agentsDsh)
+	_, err := removeProviderFromAppInner(home.store, home.env, "p1", agentsDsh, "desktop")
 	if err == nil {
 		t.Fatal("没有可识别条目应报错")
 	}
@@ -544,7 +544,7 @@ func TestDshRemoveRejectsModifiedEntry(t *testing.T) {
 		support.NodeRemove(route, "baseURL")
 	})
 
-	_, err := removeProviderFromAppInner(home.store, home.env, "p1", agentsDsh)
+	_, err := removeProviderFromAppInner(home.store, home.env, "p1", agentsDsh, "desktop")
 	if err == nil {
 		t.Fatal("手工改过的条目应报错")
 	}
@@ -642,6 +642,9 @@ func TestDshHonorsDshHome(t *testing.T) {
 	home := newIsolated(t)
 	home.seedProviderWithModels(t, "p1", ProtocolOpenaiResponses, "https://p1.test/v1", []string{"model-a"})
 	customDir := testsupport.TestDir(t, "dsh-home")
+	if err := os.MkdirAll(filepath.Join(customDir, "profiles", "desktop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	env := envWith(home.env, "DSH_HOME", customDir)
 
 	if _, err := applyProviderInner(home.store, env,

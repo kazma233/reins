@@ -478,7 +478,6 @@ func (d *mcpPathDialog) deleteDescription() string {
 // label, text, and serialized body read as distinct layers instead of a wall
 // of muted prose.
 func mcpFormatExamplesView(cx *core.Scope, examples []domain.McpFormatExample) core.Node {
-	c := ui.ColorsOf(cx)
 	rows := make([]core.Node, 0, len(examples))
 	for index, snapshot := range examples {
 		item := snapshot
@@ -487,7 +486,7 @@ func mcpFormatExamplesView(cx *core.Scope, examples []domain.McpFormatExample) c
 			TestID: "mcp-path-format-example-" + itoa(idx),
 			Style:  core.Style{Gap: 4, MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				core.Text{Content: item.Label, Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+				core.Text{Content: item.Label, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 				core.View{
 					TestID: "mcp-path-format-example-code-" + itoa(idx),
 					Style: core.Style{
@@ -500,10 +499,7 @@ func mcpFormatExamplesView(cx *core.Scope, examples []domain.McpFormatExample) c
 						return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 					},
 					Children: []core.Node{core.Text{
-						Content:    item.Body,
-						Style:      ui.TypeCode.Merge(core.Style{MinWidth: core.Pt(0)}),
-						StyleFunc:  ui.Colored(ui.ColorsOf(cx).Code),
-						Selectable: core.SelectableOn,
+						Content: item.Body, Style: ui.TypeCode.Merge(core.Style{MinWidth: core.Pt(0)}).Merge(core.Style{Color: ui.ColorCode}), Selectable: core.SelectableOn,
 					}},
 				},
 			},
@@ -520,7 +516,6 @@ func (d *mcpPathDialog) node() core.Node {
 		return d.formatInfos.Get()
 	}
 	presetsSection := core.Dynamic(func(cx *core.Scope) core.Node {
-		c := ui.ColorsOf(cx)
 		if d.presetsLoading.Get() {
 			return loadingNote("mcp-path-presets-loading", "正在读取预设...")
 		}
@@ -538,16 +533,15 @@ func (d *mcpPathDialog) node() core.Node {
 			}})
 		}
 		return shared.Stack(
-			core.Text{Content: "工具预设", Style: ui.TypeCaption, StyleFunc: ui.Colored(c.Muted)},
+			core.Text{Content: "工具预设", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 			shared.Toolbar(buttons...),
 		)
 	})
 	formatSection := core.Dynamic(func(cx *core.Scope) core.Node {
-		c := ui.ColorsOf(cx)
-		labelRow := ui.HStack{Gap: 6, Children: []core.Node{
-			core.Text{Content: "配置格式 *", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
+		labelRow := core.HStack(core.Style{Gap: 6},
+			core.Text{Content: "配置格式 *", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 			shared.InfoTip("配置文件的条目形态由格式决定；创建后不可更换；示例按该格式的约定前缀生成。"),
-		}}
+		)
 		typeError := shared.FieldErrorFunc(errorOf("configType"), "mcp-path-type-error")
 		if d.formatLoading.Get() {
 			return shared.Stack(labelRow, loadingNote("mcp-path-formats-loading", "正在读取配置格式..."))
@@ -623,9 +617,8 @@ func (d *mcpPathDialog) node() core.Node {
 				if desc == "" {
 					return core.Group(nil)
 				}
-				c := ui.ColorsOf(cx)
 				children := []core.Node{
-					core.Text{Content: "MCP 配置格式", Style: ui.TypeLabel, StyleFunc: ui.Colored(c.Text)},
+					core.Text{Content: "MCP 配置格式", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 					shared.Body(desc),
 				}
 				if examples := d.formatExamples.Get(); len(examples) > 0 {

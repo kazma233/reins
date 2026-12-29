@@ -115,9 +115,9 @@ func configProblemRow(problem domain.ConfigProblem, hint string, onDelete func()
 			left = append(left, shared.Muted(hint))
 		}
 		if problem.ID != "" {
-			left = append(left, core.Text{Content: problem.ID, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(colors.Text)})
+			left = append(left, core.Text{Content: problem.ID, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}).Merge(core.Style{Color: core.ColorText})})
 		}
-		left = append(left, core.Text{Content: problem.Message, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Danger)})
+		left = append(left, core.Text{Content: problem.Message, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorDanger})})
 		children := []core.Node{core.View{Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: left}}
 		if canDeleteConfigProblem(problem) && onDelete != nil {
 			disabledFn := disabled

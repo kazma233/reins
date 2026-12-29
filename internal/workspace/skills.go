@@ -410,7 +410,7 @@ func DiscoverSkillsInDirectory(root string) ([]DiscoveredSkill, error) {
 			Name:          skillDirName(parent),
 			RelativePath:  relativePath,
 			SkillFilePath: support.DisplayPath(path),
-			SourcePath:    strPtr(support.DisplayPath(parent)),
+			SourcePath:    new(support.DisplayPath(parent)),
 			Description:   skillDescriptionOf(path),
 		})
 		return nil
@@ -672,12 +672,12 @@ func ImportBatchGitSkillsInner(store *WorkspaceConfigStore, input BatchGitSkillI
 			} else {
 				items = append(items, BatchGitSkillImportItemResult{
 					Repo:                source.Repo,
-					Ref:                 strPtr(source.Ref),
+					Ref:                 new(source.Ref),
 					IncludeNamePatterns: source.IncludeNamePatterns,
 					IncludePathPatterns: source.IncludePathPatterns,
 					ImportedCount:       0,
 					SkillNames:          []string{},
-					Error:               strPtr(err.Error()),
+					Error:               new(err.Error()),
 				})
 			}
 		}
@@ -1429,7 +1429,7 @@ func parseGitOwnerRepo(repo string) (string, string, bool) {
 func splitOwnerRepo(path string) (string, string, bool) {
 	path = strings.TrimLeft(path, "/")
 	var parts []string
-	for _, segment := range strings.Split(path, "/") {
+	for segment := range strings.SplitSeq(path, "/") {
 		if segment != "" {
 			parts = append(parts, segment)
 		}
@@ -1449,8 +1449,6 @@ func fileExists(path string) bool {
 	metadata, err := os.Stat(path)
 	return err == nil && metadata.Mode().IsRegular()
 }
-
-func strPtr(value string) *string { return &value }
 
 func cloneStrPtr(value *string) *string {
 	if value == nil {

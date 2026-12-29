@@ -74,7 +74,7 @@ func (a *PiAdapter) ID() ProviderApp {
 	return agents.ProviderPi
 }
 
-func (a *PiAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
+func (a *PiAdapter) ConfigPaths(env *support.Environment, _ string) ([]string, error) {
 	modelsPath, err := piModelsPath(env)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func (a *PiAdapter) ProtocolDialect() *ProtocolDialect {
 	return piAIProtocol
 }
 
-func (a *PiAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
+func (a *PiAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, _ string) (*ProviderAppState, error) {
 	modelsPath, err := piModelsPath(env)
 	if err != nil {
 		return nil, err
@@ -122,7 +122,7 @@ func (a *PiAdapter) Inspect(env *support.Environment, providers map[string]*Reso
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderPi, []string{modelsPath, settingsPath})
+	state := EmptyState(agents.ProviderPi, "", []string{modelsPath, settingsPath})
 	modelsExists := fileExists(modelsPath)
 	settingsExists := fileExists(settingsPath)
 	if !modelsExists && !settingsExists {
@@ -336,7 +336,7 @@ func (a *PiAdapter) Apply(env *support.Environment, provider *ResolvedProvider, 
 	}, nil
 }
 
-func (a *PiAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *PiAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, _ string) ([]FileOutput, error) {
 	_ = provider
 	modelsPath, err := piModelsPath(env)
 	if err != nil {
@@ -396,7 +396,7 @@ func (a *PiAdapter) Remove(env *support.Environment, providerID string, provider
 	return files, nil
 }
 
-func (a *PiAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
+func (a *PiAdapter) RemoveExternal(env *support.Environment, entryKey string, _ string) ([]FileOutput, error) {
 	modelsPath, err := piModelsPath(env)
 	if err != nil {
 		return nil, err

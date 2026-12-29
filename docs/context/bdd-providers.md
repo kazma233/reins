@@ -36,7 +36,7 @@
 
 **Given** 编辑弹窗打开，已知 keyPresent true/false，secret 输入。  
 **When** 查看 API Key 控件。  
-**Then** 默认遮蔽；眼睛按钮 aria-label 在显示密钥/隐藏密钥间切换且 aria-pressed 变化、不改变值；disabled 时不可切换；关闭重开恢复遮蔽；InfoTip 文案随新建/已设/未设变化（明文保存、清空删除）。  
+**Then** 默认遮蔽；眼睛按钮 aria-label 在显示密钥/隐藏密钥间切换且 aria-pressed 变化、不改变值；切换经 `MaskedFunc` 原地更新，输入框节点不重建（焦点/光标/内容保持）；disabled 时不可切换；关闭重开恢复遮蔽；InfoTip 文案随新建/已设/未设变化（明文保存、清空删除）。  
 **When** 输入 ID `GLM_OAI` 或带空格/非法字符。  
 **Then** 输入归一化为小写、`_`→`-` 去非法字符（不自动删 `reins-`）；编辑态 ID 输入禁用；名称/协议/Base URL 字段错误按字段显示并随输入清除，协议下拉顺序固定默认 Chat Completions；Base URL 仅前端非空，非法 scheme 错误以后端 form 错误显示。  
 **When** 清空已存 Key 保存。  
@@ -55,7 +55,7 @@
 
 **Given** 编辑弹窗的模型目录；`FetchProviderModelsDirect` fake 可控制返回/错误，传入表单当前 protocol/baseUrl/apiKey（未保存值，trim 后）。  
 **When** 点击「从提供商拉取」主色按钮（与「新增提供商」同色）打开拉取弹窗。  
-**Then** 打开即调一次拉取（不用手动点击），使用表单当前值而非已存 providers.yaml；loading「拉取中…」；成功后显示 `拉取地址：<url>` 与 ModelSelectionList（已有目录 ID 勾选禁用并标注「已在模型目录」；可搜索/全选可见/清空全部/计数分母全部可选/归一按目录顺序）。  
+**Then** 打开即调一次拉取（不用手动点击），使用表单当前值而非已存 providers.yaml；请求经应用层注入的 HTTP client（生产跟随系统代理 `systemproxy.ForRequest`）；loading「拉取中…」；成功后显示 `拉取地址：<url>` 与 ModelSelectionList（已有目录 ID 勾选禁用并标注「已在模型目录」；可搜索/全选可见/清空全部/计数分母全部可选/归一按目录顺序）。  
 **When** 勾选新模型（不含已有）点 `加入已选（N）`。  
 **Then** emit 仅新勾选项（FetchedModel 含 name，按拉取顺序）；父层合并 `mergeFetchedModels`：新 model 以新 row 加入并保留字段，列表已有或本批重复（trim、大小写敏感）跳过；若有跳过弹 Confirm「部分模型未加入」列出 ID，只确认「知道了」；关闭拉取弹窗，模型目录出现新行。  
 **When** 拉取返回空列表。  
@@ -76,7 +76,7 @@
 
 ## PROV-08 models.dev 补全：唯一、多候选、未找到、失败
 
-**Given** 编辑行或手工新增传入 providerId/modelId，`FetchModelsdevCatalog` fake。  
+**Given** 编辑行或手工新增传入 providerId/modelId，`FetchModelsdevCatalog` fake；后端 models.dev 拉取经应用层注入的 HTTP client（生产跟随系统代理 `systemproxy.ForRequest`）并保持 24h 缓存/45s 超时。  
 **When** 打开补全弹窗（每次打开调用一次，forceRefresh=false）。  
 **Then** loading「获取数据中…」；若返回 exact+meta 直接回填父表单空缺并关闭弹窗（不显示候选选择）。  
 **When** 返回多个候选（candidates）。  
@@ -86,13 +86,13 @@
 
 ## PROV-09 应用到工具选择与阻断
 
-**Given** `state` 含多个工具（additive/single、applied/drifted/none、含替换对象、含 blockers：协议不兼容/无 Key/空目录）。  
+**Given** `state` 含多个目标（additive/single、applied/drifted/none、含替换对象、含 blockers：协议不兼容/无 Key/空目录）；DSH 的多个 profile 以独立目标行（`targetKey=app-profile`）出现。  
 **When** 点击提供商列表行「应用到工具」。  
-**Then** 若工具抽屉打开先关闭；打开目标选择弹窗（title 应用 X 到工具）；loading 显示读取中；**协议不支持当前提供商的工具不展示（行/勾选/批量均不含它）**；每工具行按 state.apps 顺序：checkbox（禁用条件 loading 或 blockers 非空）、工具名、模式徽标、非 additive 且存在其他 provider 条目显示「将替换」+ tooltip 当前提供商列表、状态徽标、动作按钮（applied/drifted 调整，none 应用）、默认模型/配置路径/协议支持行；blocked 行按钮禁用且 Tooltip/aria-label 列出 blockers（未设 Key、空模型目录等；协议不兼容行已隐藏）；所有工具协议均不兼容时显示空态「还没有可应用的工具。」；说明/批量按钮计数为当前无阻断勾选数，勾选顺序按 targets 排序。  
-**When** 点击单工具动作按钮。  
-**Then** 打开 ProviderApplyDialog，目标选择弹窗保持在下层；关闭应用弹窗返回目标选择。  
-**When** 勾选多个无阻断工具点「批量应用所选（N）」。  
-**Then** 打开 ProviderSyncDialog(mode=apply)，目标选择器保留在下层；关闭批量弹窗回目标选择；目标选择关闭才结束；弹窗叠放顺序符合 shared-ui；无可用工具显示空态「还没有可应用的工具。」。
+**Then** 若工具抽屉打开先关闭；打开目标选择弹窗（title 应用 X 到工具）；loading 显示读取中；**协议不支持当前提供商的目标不展示（行/勾选/批量均不含它）**；每目标行按 state.apps 顺序（DSH 各 profile 独立成行并固定带小鲸鱼 + profile tag，TestID 后缀 `dsh-{profile}`）：checkbox（Label `选择 {targetLabel}`，禁用条件 loading 或 blockers 非空）、目标名、DSH profile tag、模式徽标、非 additive 且存在其他 provider 条目显示「将替换」+ tooltip 当前提供商列表、状态徽标、动作按钮（applied/drifted 调整，none 应用）、默认模型/配置路径/协议支持行；勾选 DSH 行即选中该 profile，取消只影响该行；blocked 行按钮禁用且 Tooltip/aria-label 列出 blockers（未设 Key、空模型目录等；协议不兼容行已隐藏）；所有目标协议均不兼容时显示空态「还没有可应用的工具。」；说明/批量按钮计数为当前无阻断勾选数，勾选顺序按 targets 排序。  
+**When** 点击单个目标动作按钮。  
+**Then** 打开 ProviderApplyDialog（标题目标为 `targetLabel`，DSH 含 profile），目标选择弹窗保持在下层；关闭应用弹窗返回目标选择。  
+**When** 勾选多个无阻断目标（可同时包含同一 DSH 的不同 profile）点「批量应用所选（N）」。  
+**Then** 打开 ProviderSyncDialog(mode=apply)，目标选择器保留在下层；关闭批量弹窗回目标选择；目标选择关闭才结束；弹窗叠放顺序符合 shared-ui；无可用目标显示空态「还没有可应用的工具。」。
 
 ## PROV-10 单工具应用：初始选择、自动预览、确认与失败
 
@@ -102,7 +102,7 @@
 **When** 勾选变化（含取消当前默认模型/改选）。  
 **Then** 默认模型自动保持在选择内；自动重新 `PreviewProviderApply(currentInput)`（无预览按钮）；预览中已有 preview 保持显示并标「预览更新中…」，无 preview 标「生成预览中…」；输入变化中途旧响应被丢弃（latest-wins）；预览失败清空预览并显示 AppLoadError + 可重试；确认按钮仅在 !loading && 无 blockers && 预览完成非空时可用。  
 **When** 点击确认且 fake 成功。  
-**Then** 调用一次 ApplyProviderToApp，含 providerId/app/当前 modelIds/联动默认模型/defaultReasoningLevel/modelReasoningLevels（按已选过滤，空字符串表示不设置）/preserveDefaultModel=true（additive 强制当前工具默认，非 additive chosen 在候选集则保留否则 null）；additive 工具当前默认属于其他条目时落盘保留该默认及其默认思考等级，无默认或本次移除当前条目默认时按 defaultModelId 写已选首项；先单工具刷新 `GetProviderAppState(app)`（不进入整页 loading，其他卡不动）再关闭弹窗，并把预览 warnings 与结果 `ProviderMutationResult.Warnings` 合并去重后发 `provider-apply-warnings`（常驻手动关闭）；目标选择器仍在；成功后工具列表行状态更新。  
+**Then** 调用一次 ApplyProviderToApp，含 providerId/app/profile/当前 modelIds/联动默认模型/defaultReasoningLevel/modelReasoningLevels（按已选过滤，空字符串表示不设置）/preserveDefaultModel=true（additive 强制当前工具默认，非 additive chosen 在候选集则保留否则 null）；additive 工具当前默认属于其他条目时落盘保留该默认及其默认思考等级，无默认或本次移除当前条目默认时按 defaultModelId 写已选首项；先单目标刷新 `GetProviderAppState(app, profile)`（不进入整页 loading，其他目标卡不动）再关闭弹窗，并把预览 warnings 与结果 `ProviderMutationResult.Warnings` 合并去重后发 `provider-apply-warnings`（常驻手动关闭）；目标选择器仍在；成功后工具列表行状态更新。  
 **When** 后端 Apply 失败。  
 **Then** 弹窗保持 open，确认恢复可用可重试/取消；错误通过应用内错误通知 `provider-apply-error`（常驻手动关闭）展示，不在弹窗内预留错误位；关闭清预览/字段状态，重开重新初始化。  
 **When** 预览失败但 blockers 为空。  
@@ -114,15 +114,15 @@
 
 **Given** provider 有管理条目/漂移/无条目/外部无条目；state.apps 含协议阻断、无 Key 阻断、空目录；`providerSyncTargets` 计算。  
 **When** provider 列表行查看「同步模型」按钮。  
-**Then** 「同步模型」按钮常驻（未应用也显示，仅禁用，不隐藏）；disabled=runningAction 或无 targets（未应用 / 目标全部被阻断）；Tooltip 文案：runningAction「正在执行其他操作，请稍候。」、无 targets 时 buttonTitle（未应用「尚未应用到任何工具。」；全部阻断 `无法同步：{skipLines.join("；")}。`）；skipLines 文案 `${appLabel}（${blockers joined 去整体尾句号}）`（内部句号保留）；目标候选仅 applied/drifted 管理条目，不含 external，不因空目录阻断。  
+**Then** 「同步模型」按钮常驻（未应用也显示，仅禁用，不隐藏）；disabled=runningAction 或无 targets（未应用 / 目标全部被阻断）；Tooltip 文案：runningAction「正在执行其他操作，请稍候。」、无 targets 时 buttonTitle（未应用「尚未应用到任何工具。」；全部阻断 `无法同步：{skipLines.join("；")}。`）；skipLines 文案 `${targetLabel}（${blockers joined 去整体尾句号}）`（内部句号保留，DSH 目标名含 profile）；目标候选仅 applied/drifted 管理条目，不含 external，不因空目录阻断。  
 **When** 点击同步打开弹窗。  
 **Then** 标题「同步 X 的模型目录」、说明参与工具/未同步项/Codex 提示（任一目标 `perModelReasoning` 时尾句为默认模型保持当前值、默认思考等级按下方模型设置写入，否则沿用默认模型与思考等级保持当前值）；初始选择=参与工具该 provider 已写模型并集∩目录，空则整目录顺序；ModelSelectionList；空选择显示阻断「至少选择一个模型。」；只要至少一个目标 `perModelReasoning=true` 就在模型选择列表每行 Model Checkbox 后直接内联 Select（`provider-sync-model-reasoning-{modelId}`），并在列表下方显示灰色提示 `provider-sync-model-reasoning`（区分全支持/混合目标并说明不支持工具忽略设置；选项与默认最高档规则同单工具应用）；自动预览对 targetApps 顺序逐个调用 `PreviewProviderApply(providerSyncInput(state, provider, app, selectedIds, modelLevels))`，输入带 `preserveDefaultModel=true` 与按已选过滤的 `modelReasoningLevels`（不支持工具也带但后端忽略），默认模型当前仍在选择内保持、为空或本次被移除时顺延已选首项，默认档位沿用工具当前；修改某模型等级更新 `syncModelLevels` 并重新触发全部目标预览；预览展示多 app 分组、重新测算/过期丢弃/失败清空+重试；确认按钮仅 !loading && 选择非空 && previews 非空 && 预览完成。  
 **And** additive 工具当前默认模型属于其他提供商/外部条目时，同步保留该默认模型与其默认思考等级不覆盖（OpenCode 按 json/jsonc 合并后的生效 model 判断；Grok 默认模型显式不推理时保留已有 `default_reasoning_effort` 并发警告）；无默认模型或当前默认属于本次同步提供商且被移除时写入已选首项；单活动 Provider 工具替换旧配置时按已选首项写入。  
 **When** 点确认且逐工具全部成功。
-**Then** 按 targetApps 顺序串行 ApplyProviderToApp，每个工具 try/catch 不中断其他；写用 providerSyncInput(state, provider, app, selectedIds, modelLevels)（含各自默认/档位与按已选过滤的 modelReasoningLevels）；`reload` 整页状态先于 onSuccess；onSuccess 关闭同步弹窗（成功由刷新后的列表状态表达，不在列表行写结果徽标），并把预览 warnings 与结果 `ProviderMutationResult.Warnings` 合并去重后发 `provider-sync-warnings`（常驻手动关闭）；不追加成功提示；关闭重开同步弹窗重新取最新 targets/初始选择/预览。  
+**Then** 按 targetApps 顺序串行 ApplyProviderToApp，每个目标 try/catch 不中断其他；写用 providerSyncInput(state, provider, target, selectedIds, modelLevels)（含各自默认/档位与按已选过滤的 modelReasoningLevels）；`reload` 整页状态先于 onSuccess；onSuccess 关闭同步弹窗（成功由刷新后的列表状态表达，不在列表行写结果徽标），并把预览 warnings 与结果 `ProviderMutationResult.Warnings` 合并去重后发 `provider-sync-warnings`（常驻手动关闭）；不追加成功提示；关闭重开同步弹窗重新取最新 targets/初始选择/预览。  
 **When** 点确认且逐工具结果部分成功/部分失败。
-**Then** 保持同步弹窗打开、保留选择与说明可重试/关闭；结果句 `providerSyncResultText(synced, failures, skipLines, verb=sync)`（成功/跳过/失败结果句格式：仅成功/合成成功+跳过+失败/无成功动词/失败项 `${appLabel}：${error}`）写入应用内错误通知 `provider-sync-error`（常驻手动关闭，弹窗内不预留错误位）；预览 warnings 与结果 warnings 合并去重后发 `provider-sync-warnings`（常驻手动关闭；结果 warnings 按操作结果保留到手动关闭或下一次同步操作，仅预览 warnings 在取消关闭弹窗时清理）；`reload` 仍先于 onSuccess；onSuccess 发错误通知后重新发起预览；列表行不渲染任何同步结果徽标；若外层 action 抛错同样发 `provider-sync-error` 通知、选择/预览保留可重试。  
-**And** 某目标默认思考等级不兼容时只进入 preview warnings 并降档/跳过，不阻断该目标或其他目标同步；warnings 发应用内警告通知 `provider-sync-warnings`（常驻手动关闭，多目标时前缀 `{appLabel}：`），不在弹窗内占位。
+**Then** 保持同步弹窗打开、保留选择与说明可重试/关闭；结果句 `providerSyncResultText(synced, failures, skipLines, verb=sync)`（成功/跳过/失败结果句格式：仅成功/合成成功+跳过+失败/无成功动词/失败项 `${targetLabel}：${error}`）写入应用内错误通知 `provider-sync-error`（常驻手动关闭，弹窗内不预留错误位）；预览 warnings 与结果 warnings 合并去重后发 `provider-sync-warnings`（常驻手动关闭；结果 warnings 按操作结果保留到手动关闭或下一次同步操作，仅预览 warnings 在取消关闭弹窗时清理）；`reload` 仍先于 onSuccess；onSuccess 发错误通知后重新发起预览；列表行不渲染任何同步结果徽标；若外层 action 抛错同样发 `provider-sync-error` 通知、选择/预览保留可重试。  
+**And** 某目标默认思考等级不兼容时只进入 preview warnings 并降档/跳过，不阻断该目标或其他目标同步；warnings 发应用内警告通知 `provider-sync-warnings`（常驻手动关闭，多目标时前缀 `{targetLabel}：`），不在弹窗内占位。
 
 ## PROV-12 批量应用（apply 模式）
 
@@ -138,29 +138,29 @@
 
 ## PROV-14 工具配置抽屉：打开、筛选搜索、空态、定位
 
-**Given** providers state 含各工具 entries（applied/drifted/external、notes、protocol/modelIds/configPaths、defaultModelId、loadError 等）；有 `focusApp` 来自列表行已应用 chip。  
+**Given** providers state 含各目标 entries（applied/drifted/external、notes、protocol/modelIds/configPaths、defaultModelId、loadError 等；DSH 每个 profile 独立目标条目并带小鲸鱼 + profile tag）；有 `focusTarget` 来自列表行已应用 chip。  
 **When** 点击页头「工具配置」或 provider 列表行已应用 chip。  
-**Then** 抽屉以 DialogShell 打开（eyebrow 应用到工具/title 工具配置/关闭按钮）；带 focusApp 时打开后下一帧滚动到对应工具列表行（顶部留 8pt）且只首次挂载执行；说明段展示反读规则。  
+**Then** 抽屉以 DialogShell 打开（eyebrow 应用到工具/title 工具配置/关闭按钮）；带 focusTarget 时打开后下一帧滚动到对应目标列表行（顶部留 8pt）且只首次挂载执行；说明段展示反读规则。  
 **When** state 存在时查看工具栏。  
-**Then** 搜索框与状态筛选组（全部/已应用/配置有偏差/外部配置）随正文正常滚动而非吸顶（避免滚到底部出现空白条）；输入关键字/切状态：匹配规则为工具名/路径/协议/entry provider label/key/label/baseUrl/defaultModelId/modelIds/notes/protocol；无筛选时保留工具名命中工具；激活筛选且无条目匹配的工具隐藏；条目数显示在「已配置供应商：」标题行（匹配条目数 vs 条目数）；空态按 hasActiveFilter 区分 `没有匹配的工具配置。`/`还没有可查看的工具配置。`；loading 显示读取中；state 空且非 loading/error 时工具栏不渲染；关闭后重开重置筛选/错误/焦点。  
-**And** 每个工具列表行显示名称、模式徽标、行为说明 `?`（有 notes 时 hover Tooltip 直接展示 notes，不打开弹窗；工具头不显示条目数）；卡片内 loadError → AppLoadError `读取失败：{err}` 重试 reloadApp；appErrors[app] → `刷新失败：{err}` 重试 reloadApp；配置路径/支持协议/方言映射文本按规则显示。
+**Then** 搜索框与状态筛选组（全部/已应用/配置有偏差/外部配置）随正文正常滚动而非吸顶（避免滚到底部出现空白条）；输入关键字/切状态：匹配规则为工具名/profile/路径/协议/entry provider label/key/label/baseUrl/defaultModelId/modelIds/notes/protocol；无筛选时保留工具名命中工具；激活筛选且无条目匹配的工具隐藏；条目数显示在「已配置供应商：」标题行（匹配条目数 vs 条目数）；空态按 hasActiveFilter 区分 `没有匹配的工具配置。`/`还没有可查看的工具配置。`；loading 显示读取中；state 空且非 loading/error 时工具栏不渲染；关闭后重开重置筛选/错误/焦点。  
+**And** 每个工具列表行显示名称、模式徽标、行为说明 `?`（有 notes 时 hover Tooltip 直接展示 notes，不打开弹窗；工具头不显示条目数）；卡片内 loadError → AppLoadError `读取失败：{err}` 重试 reloadTarget；appErrors[target] → `刷新失败：{err}` 重试 reloadTarget；配置路径/支持协议/方言映射文本按规则显示。
 
 ## PROV-15 工具配置条目表与三类操作
 
 **Given** 工具条目列表含 managed applied/drifted、external、平台已删漂移等。  
 **Then** 条目使用紧凑表格（提供商/协议与地址/模型/操作 四列，协议与地址同列；模型列略宽且允许换行，表格本体相对工具头缩进 12pt；表格前始终显示与工具头对齐的标题：有条目时「已配置供应商：」+ 右侧条目数，无条目时「未配置供应商」且表格整体隐藏），缩进区域内允许表头下与行间 hairline，最后一行不加，工具之间仍只有一条全宽分隔线；表头仅在有条目时显示；模型列对 entry.modelReasoningLevels 中的模型如实显示 `{modelId}（{等级中文}）`（无等级保持 id，不融合全局默认思考等级；额外等级键按字典序补列）；提供商列显示主名称（external 显示 label 或「外部配置」、managed 显示当前 provider label（缺失回退 entry label/key）并在不同 key 时显示键）；notes 非空时名称右侧 `?` hover Tooltip 展示原始 notes（换行连接；无 notes 不显示问号；名称自身 Tooltip 只包名称文字，悬停问号时不触发名称气泡），不再把 notes 平铺在行内；key 仍作为名称下方元信息显示（等宽单行 + Tooltip）；drifted 徽标「配置有偏差」；地址列显示协议（最多 2 行）与 baseUrl（等宽最多 3 行换行截断 + Tooltip），空 baseUrl 不占位；模型列/地址列无内容显示 `—`；模型非空用 `、` 连接等宽最多 3 行换行截断；操作列右对齐显示按钮；操作按钮显示条件：重新应用仅 reapplyTarget 非空（有 providerId 且 provider 可解析；external/已删平台无）；移除仅 providerId 且非 external（含 drifted）；删除仅 external 且非 Claude；runningAction 时按钮禁用。  
 **When** 点「重新应用」。  
-**Then** 打开内嵌 ProviderApplyDialog（复用状态/动作），关闭后回抽屉；成功只刷新该工具列表行（GetProviderAppState），失败弹窗保持可重试、错误发应用内错误通知 `provider-apply-error`（常驻手动关闭，弹窗内不预留错误位）。  
-**When** 点 managed「移除」→ 确认弹窗标题「移除应用」/描述说明将移除条目及默认模型引用清空、loading；确认调用 RemoveProviderFromApp(providerId, app)，先单卡刷新后成功清 target；失败弹窗保持可重试，错误走应用内通知 `provider-remove-error`（常驻手动关闭，弹窗内不预留错误位）。  
-**When** 点 external「删除」→ 确认标题「删除外部条目」/描述说明直接删外部内容不可恢复；确认调用 RemoveExternalEntry(app, entryKey)；Claude 外部无删除按钮；失败弹窗保持可重试、错误发应用内错误通知 `provider-remove-error`（常驻手动关闭）；成功后单卡刷新、目标条目消失。  
+**Then** 打开内嵌 ProviderApplyDialog（复用状态/动作），关闭后回抽屉；成功只刷新该目标列表行（`GetProviderAppState(app, profile)`），失败弹窗保持可重试、错误发应用内错误通知 `provider-apply-error`（常驻手动关闭，弹窗内不预留错误位）。  
+**When** 点 managed「移除」→ 确认弹窗标题「移除应用」/描述说明将移除条目及默认模型引用清空、loading；确认调用 RemoveProviderFromApp(providerId, app, profile)，先单卡刷新后成功清 target；失败弹窗保持可重试，错误走应用内通知 `provider-remove-error`（常驻手动关闭，弹窗内不预留错误位）。  
+**When** 点 external「删除」→ 确认标题「删除外部条目」/描述说明直接删外部内容不可恢复；确认调用 RemoveExternalEntry(app, profile, entryKey)；Claude 外部无删除按钮；失败弹窗保持可重试、错误发应用内错误通知 `provider-remove-error`（常驻手动关闭）；成功后单卡刷新、目标条目消失。  
 **And** 关闭确认清 target；成功由单卡刷新/条目消失表达，失败通知手动关闭；确认弹窗叠在抽屉上。
 
 ## PROV-16 工具默认模型与默认思考等级
 
 **Given** 工具列表行 state 条目含不同 provider/modelIds/defaultModelId/defaultReasoningLevel、工具 supportedReasoningLevels、providers 含/不含对应 provider。  
-**Then** 默认模型下拉选项来自所有受管条目实际写入的 modelIds（跳过无 providerId/空 modelIds；一个模型一个候选；label provider.label/model.label 回退 id；即使 provider 删除或模型不在目录也出项；重复 provider+model 可出现重复 value）；value 为当前默认条目（JSON stringify pair）或空；placeholder「未设置」；disabled=runningAction 或 options 空。  
+**Then** 默认模型下拉选项来自所有受管条目实际写入的 modelIds（跳过无 providerId/空 modelIds；一个模型一个候选；label provider.label/model.label 回退 id；即使 provider 删除或模型不在目录也出项；重复 provider+model 可出现重复 value）；value 为当前默认条目（JSON stringify pair）或空；placeholder「未设置」；disabled=runningAction 或 options 空；支持搜索过滤选项（输入关键字仅显示匹配 label 的选项，无匹配显示「没有匹配的模型。」）。  
 **When** 切换默认模型。  
-**Then** 调用 ApplyProviderToApp，仅重写所选模型所属 provider 条目：modelIds=该条目原 modelIds、defaultModelId=所选模型、defaultReasoningLevel=当前工具默认档位（保持）、preserveDefaultModel=false（显式切换必须覆盖现有默认），不传其他条目；先 reloadApp，成功由刷新行表达，返回的 warnings 发应用内警告通知 `provider-tool-default-warnings-<app>`（常驻手动关闭）；失败发应用内错误通知 `provider-tool-default-error-<app>`（手动关闭），不改动卡片默认值，不静默。  
+**Then** 调用 ApplyProviderToApp（含该目标 `profile`），仅重写所选模型所属 provider 条目：modelIds=该条目原 modelIds、defaultModelId=所选模型、defaultReasoningLevel=当前工具默认档位（保持）、preserveDefaultModel=false（显式切换必须覆盖现有默认），不传其他条目；先 reloadApp，成功由刷新行表达，返回的 warnings 发应用内警告通知 `provider-tool-default-warnings-<targetKey>`（常驻手动关闭）；失败发应用内错误通知 `provider-tool-default-error-<targetKey>`（手动关闭），不改动卡片默认值，不静默。  
 **When** 后端 Apply 成功但返回非空 warnings（如默认思考等级不在默认模型菜单、已降档或跳过写入）。  
 **Then** 保存成功并刷新卡片，warnings 发应用内警告通知 `provider-tool-default-warnings-<app>`（常驻手动关闭，不在卡片内预留警告位）；错误与警告分别通过 `provider-tool-default-error-<app>` / `provider-tool-default-warnings-<app>` 通知表达。  
 **And** 默认思考等级控件只在 supportedReasoningLevels 非空时显示（ZCode 不显示）；选项含「不设置（应用不改档位）」空值与 supported 顺序各档（label 中文（wire）或带「写入 X」映射）；选项与当前默认模型能力匹配：默认模型 `reasoning=false` 或 `reasoning_levels` 不含的档位 disabled 不可选，模型缺失/无等级元数据时工具 supported 全可选，当前值不在 supported 集合时在末尾追加禁用选项（label 中文（wire），未知标签回退 wire）使当前值即使不支持仍显示但不可选；value 当前默认 raw level 或空；disabled=runningAction 或没有当前默认条目（providerId 且 defaultModelId 的条目）；切换写进当前默认条目（保持其 providerId/modelIds/defaultModelId），档位空→null；无当前默认条目时不发请求（控件 disabled/输入 null）。
@@ -169,7 +169,7 @@
 
 **Given** 后端 previews 含多个 app、多文件，`file = {path, exists, oldContent, newContent}` 原文（旧/新内容可含明文 API Key）；旧文件可能不存在；后端已就绪原文且未预计算 diff 行。  
 **When** 打开单工具应用或同步/批量应用预览（或直接对 `diffPreview` 组件 fixture 测试）。  
-**Then** 按 app 分组显示工具名；文件可折叠默认展开，路径 header 使用 `ui.ListRow` 并 sticky；展开区使用 NSGo `ui/diff` View（`FitContent: true`），完整保留其默认行为：split 双栏、行号/gutter、增删行 tint、行内词级高亮、按后缀语法高亮、默认 `ContextLines` 折叠未变行为可展开分隔条（允许 NSGo 默认英文文案如 `Expand all` / `N unchanged lines`）、竖条 indicators、每侧独立横向滚动；不渲染内部纵向 `diff-scroll`，纵向滚动由弹窗唯一滚动区承担；不再有自绘「当前/应用后」栏标题、`sideBySideRows` 配对、`+ `/`- ` 前缀或 `diff-cell-*` TestID。  
+**Then** 按 `(app, profile)` 分组显示目标名（DSH 另带小鲸鱼 + profile tag）；文件可折叠默认展开，路径 header 使用 `ui.ListRow` 并 sticky；展开区使用 NSGo `ui/diff` View（`FitContent: true`），完整保留其默认行为：split 双栏、行号/gutter、增删行 tint、行内词级高亮、按后缀语法高亮、默认 `ContextLines` 折叠未变行为可展开分隔条（允许 NSGo 默认英文文案如 `Expand all` / `N unchanged lines`）、竖条 indicators、每侧独立横向滚动；不渲染内部纵向 `diff-scroll`，纵向滚动由弹窗唯一滚动区承担；不再有自绘「当前/应用后」栏标题、`sideBySideRows` 配对、`+ `/`- ` 前缀或 `diff-cell-*` TestID。  
 **And** 预览直接展示真实内容：明文 API Key 原样出现在 old/new diff 文本中，不出现 `******`，弹窗标题为「变更预览」；目标文件不存在（`exists=false`、`oldContent=""`）时展示新增行，不显示读取失败；旧文件读取失败使预览失败显示错误并允许重试。  
 **And** 能力警告不进入 diff 组件，由应用内警告通知呈现（常驻手动关闭）；模板复用 DSH `.credentials.yaml` 无实际变化时旧/新原文相同，diff 无增减行。
 
@@ -182,10 +182,10 @@
 
 **Given** fake api，记录调用。  
 **Then** runProvidersAction 刷新语义（迁 Go 控制器单测）：
-- `reloadApp` 只调 GetProviderAppState(app)，不调整页/不进入整页 loadingState，action 期间 runningAction=true，结束后 false；onSuccess 在刷新完成后调用且此时新卡片已落位；刷新失败保留旧卡片、appErrors[app] 记录错误、仍调 onSuccess、runningAction 复位；
+- `reloadTarget` 只调 GetProviderAppState(app, profile)，不调整页/不进入整页 loadingState，action 期间 runningAction=true，结束后 false；onSuccess 在刷新完成后调用且此时新卡片已落位；刷新失败保留旧目标卡片、appErrors[target] 记录错误、仍调 onSuccess、runningAction 复位；
 - `reload` 调 GetProvidersState 一次在 onSuccess 前完成；失败写全局 error、仍调 onSuccess；不声明 reload/reloadApp 均不请求；
 - action 抛错：onError 收到 extractErrorMessage 优先文案（fallback options.error「保存失败。」等），跳过刷新与 onSuccess，runningAction 复位；空错误用兜底；无 onError 静默吞掉不上抛仍复位。
-**And** `useProvidersState`：整页重读 loadingState 置位/复位、error 成功清；背景/单卡刷新不改整页 loading；retry 清旧 error 再读；patch 单工具清对应 appErrors。
+**And** `useProvidersState`：整页重读 loadingState 置位/复位、error 成功清；背景/单卡刷新不改整页 loading；retry 清旧 error 再读；patch 单目标清对应 appErrors。
 
 ## PROV-20 模型/协议/思考等级纯规则单测矩阵
 
@@ -220,6 +220,19 @@
 **When** `GetProvidersState` / `GetProviderAppState` 反读 Codex，或打开工具配置抽屉/单工具应用弹窗。  
 **Then** Codex 卡片 `configPaths` 始终包含 `config.toml` 与 `reins-models.json` 两个路径（配置不存在时也展示）；`model_catalog_json` 指向 Reins 自有 `reins-models.json` 时活跃条目 `modelIds` = 目录 `models[].slug` 按目录顺序（重复 slug 保留首个），`defaultModelId` 仍取 `config.toml` 的 `model`，工具抽屉模型列与默认模型下拉、应用/同步弹窗初始选择据此包含全部已写模型；指针缺失或指向用户自有目录时回退 `modelIds = [model]`（非空）；指针指向 Reins 目录但文件缺失或 `models` 结构非法时 Codex 卡片进入读取错误（`loadError`），不静默回退。  
 **And** `reins-models.json` 的改动经单工具刷新（`GetProviderAppState`）与全量状态给出同一组 `modelIds`。
+
+## PROV-22 DSH profile 独立目标、发现与共享凭据
+
+**Given** `$DSH_HOME/profiles` 下存在多个 profile 目录（如 `web`、`desktop`、自定义名）以及应忽略的隐藏目录/`node_modules`/普通文件；或 profiles 目录不存在/为空；或同一 DSH 的 profile patch 中分别有 Reins 管理的条目与外部条目。  
+**When** 调用 `GetProvidersState` 或 `GetProviderAppState("dsh", profile)`。  
+**Then** 每个有效 profile 目录是一条独立 DSH `ProviderAppState`（`app=dsh`、`profile=<目录名>`、按名称排序；`configPaths` 指向该 profile 的 `cordis.patch.yml` 与共享 `.credentials.yaml`），非 DSH 工具仍只有一条 profile 空串的状态；忽略隐藏目录、`.name.staging-*`、`node_modules` 与普通文件；无可用 profile 目录时不生成 DSH 状态/预设（Reins 不创建 profile）；单个 profile patch 损坏只给该 profile 条目 `loadError`，不阻断其它 profile；DSH 空 profile 报「无效的 dsh profile」，非 DSH 传非空 profile 报错；DSH Apply 目标 profile 目录不存在报 `dsh profile 不存在：{profile}` 且不创建目录。  
+**When** `PreviewProviderApply` / `ApplyProviderToApp` 带 `profile` 应用同一提供商到两个 profile。  
+**Then** 预览与实际写入分别只指向 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`；两个 profile 的条目、默认模型、默认思考等级与漂移互不串扰；`.credentials.yaml` 共享同一 `REINS_*` ref 且保持 owner-only 0600；应用弹窗/同步弹窗输入带对应 profile；旧版全局 `cordis.patch.yml` 的 reins-only `llm-pi-ai` 行只作为文件输出清理（预览全量展示旧/新原文，不在预览时写盘）。  
+**When** 从一个 profile 执行 `RemoveProviderFromApp`（或 `RemoveExternalEntry`）且另一 profile 仍保留同一路由/外部条目。  
+**Then** 只改所移除 profile 的 patch 与该 profile 对应的默认引用；若其它 profile（或全局 patch）仍引用同一凭据 ref 则保留共享 `.credentials.yaml` 中的 ref，最后一个引用移除时才删除；外部条目删除在其它 profile 保持原样。  
+**When** 在 UI 中对含多个 DSH profile 的状态执行目标选择、单工具应用、批量应用/同步、工具抽屉查看与操作。  
+**Then** 每个 DSH profile 在 provider 行已应用 chip、目标选择行、单工具应用标题、工具抽屉卡片/默认设置/条目行与 diff 分组中均为独立目标（目标 key `dsh-{profile}`，含 `profile` 的 TestID）；每个 DSH 条目通过小鲸鱼 + profile name tag 标识（tag 组件固定显示 DeepSeek 官方文档站 favicon：https://api-docs.deepseek.com/zh-cn/img/favicon.svg + profile 名；provider 行已应用 chip 不带鲸鱼 logo，仅显示 `DeepSeek Harness · profile` 文本），非 DSH 无 tag；目标选择/勾选/批量计数/预览/确认/单目标刷新/移除/外部删除均携带该目标 profile；同一提供商可同时出现在多个 profile 的已应用 chip 与同步目标中，各自展示独立标签与结果；工具抽屉搜索匹配 profile，focus 精准定位对应 profile 卡片。  
+**And** 纯 UI 规则：`providerApplyInput`/`providerSyncInput` 带 target `profile`；`findAppState` 按 `(app, profile)` 精确匹配；目标展示标签非 DSH 为 `appLabel`、DSH 为 `appLabel · profile`；应用/同步 warnings 与失败结果的多目标前缀使用目标标签。
 
 ## 旧测试去向
 

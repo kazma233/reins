@@ -10,6 +10,7 @@ package providers
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"reins/internal/agents"
@@ -113,11 +114,9 @@ func ParseReasoningLevel(value string) (ReasoningLevel, bool) {
 // 未知取值在反序列化期报错，与 Rust serde 的 unknown variant 行为同向。
 func (l *ReasoningLevel) UnmarshalText(text []byte) error {
 	value := ReasoningLevel(text)
-	for _, known := range AllReasoningLevels() {
-		if value == known {
-			*l = value
-			return nil
-		}
+	if slices.Contains(AllReasoningLevels(), value) {
+		*l = value
+		return nil
 	}
 	return fmt.Errorf("unknown reasoning level %q", string(text))
 }
@@ -125,11 +124,9 @@ func (l *ReasoningLevel) UnmarshalText(text []byte) error {
 // ProviderProtocol 的反序列化校验同 ReasoningLevel。
 func (p *ProviderProtocol) UnmarshalText(text []byte) error {
 	value := ProviderProtocol(text)
-	for _, known := range AllProtocols() {
-		if value == known {
-			*p = value
-			return nil
-		}
+	if slices.Contains(AllProtocols(), value) {
+		*p = value
+		return nil
 	}
 	return fmt.Errorf("unknown provider protocol %q", string(text))
 }
@@ -244,7 +241,9 @@ type ProviderAppEntry struct {
 }
 
 type ProviderAppState struct {
-	App                      agents.ProviderApp     `json:"app"`
+	App agents.ProviderApp `json:"app"`
+	// Profile：仅 DSH 使用的 profile 维度；其它工具恒为空串。
+	Profile                  string                 `json:"profile,omitempty"`
 	ConfigPaths              []string               `json:"configPaths"`
 	ConfigExists             bool                   `json:"configExists"`
 	SupportedProtocols       []ProviderProtocol     `json:"supportedProtocols"`
@@ -309,11 +308,13 @@ type ProviderUpsertInput struct {
 
 // ApplyProviderInput：一次应用动作选择的模型与默认值；预览与实际写入共用。
 type ApplyProviderInput struct {
-	ProviderID            string             `json:"providerId"`
-	App                   agents.ProviderApp `json:"app"`
-	ModelIDs              []string           `json:"modelIds"`
-	DefaultModelID        string             `json:"defaultModelId"`
-	DefaultReasoningLevel *ReasoningLevel    `json:"defaultReasoningLevel"`
+	ProviderID string             `json:"providerId"`
+	App        agents.ProviderApp `json:"app"`
+	// Profile：DSH 目标 profile；其它工具留空。DSH 必须传实际存在的 profile 名。
+	Profile               string          `json:"profile,omitempty"`
+	ModelIDs              []string        `json:"modelIds"`
+	DefaultModelID        string          `json:"defaultModelId"`
+	DefaultReasoningLevel *ReasoningLevel `json:"defaultReasoningLevel"`
 	// ModelReasoningLevels：按模型覆盖默认思考等级；非 nil 时对缺失/空值的
 	// 已选模型不写默认思考等级（不再回退 DefaultReasoningLevel）。
 	ModelReasoningLevels map[string]ReasoningLevel `json:"modelReasoningLevels,omitempty"`
@@ -326,6 +327,7 @@ type ProviderMutationResult struct {
 	// App 指针且无 omitempty：Rust 该字段没有 skip_serializing_if，None
 	// 序列化为 null（TS 侧 ProviderAppId | null 非可选）。
 	App        *agents.ProviderApp `json:"app"`
+	Profile    string              `json:"profile,omitempty"`
 	ProviderID *string             `json:"providerId,omitempty"`
 	Action     string              `json:"action"`
 	Detail     string              `json:"detail"`
@@ -348,6 +350,7 @@ type ProviderFilePreview struct {
 
 type ProviderApplyPreview struct {
 	App      agents.ProviderApp    `json:"app"`
+	Profile  string                `json:"profile,omitempty"`
 	Files    []ProviderFilePreview `json:"files"`
 	Warnings []string              `json:"warnings"`
 }
@@ -418,4 +421,10 @@ func ProviderAppLabel(app ProviderApp) string {
 		panic("providers 工具未登记 agents 清单")
 	}
 	return spec.Label
+}
+
+// ProviderAppTargetLabel：带 profile 的目标展示名。非 DSH/空 profile 与产品名
+// 一致；DSH profile 用 ` · ` 连接，与 UI providerTarget.label 同一格式。
+func ProviderAppTargetLabel(app ProviderApp, profile string) string {
+	return agents.TargetLabel(ProviderAppLabel(app), profile)
 }

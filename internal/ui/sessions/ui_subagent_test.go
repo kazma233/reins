@@ -132,13 +132,13 @@ func familyMessages() []session.SessionMessage {
 		withText("Sub-agent session: Research\nchild-1"),
 		withPayload(map[string]any{"type": "subagent_started", "session_id": "child-1", "title": "Research"}),
 	))
-	marker.SessionID = strPtr("child-1")
+	marker.SessionID = new("child-1")
 	child := testMessage("m2", "assistant",
 		testBlock("tool_use", withTool("Read", "f1"), withPayload(map[string]any{"input": map[string]any{"file_path": "/tmp/child.go"}})),
 		testBlock("tool_use", withTool("Read", "f2"), withPayload(map[string]any{"input": map[string]any{"file_path": "/tmp/child2.go"}})),
 		testBlock("output_text", withText("Child conclusion")),
 	)
-	child.SessionID = strPtr("child-1")
+	child.SessionID = new("child-1")
 	return []session.SessionMessage{
 		testMessage("m0", "user", testBlock("text", withText("Root ask"))),
 		marker,
@@ -164,13 +164,13 @@ func agentMessagesFor(childSessionID string, title string) []session.SessionMess
 		withText("Sub-agent session: "+title+"\n"+childSessionID),
 		withPayload(map[string]any{"type": "subagent_started", "session_id": childSessionID, "title": title}),
 	))
-	marker.SessionID = strPtr(childSessionID)
+	marker.SessionID = new(childSessionID)
 	child := testMessage("gc-"+childSessionID, "assistant",
 		testBlock("tool_use", withTool("Read", "x1"), withPayload(map[string]any{"input": map[string]any{"file_path": "/tmp/x1.go"}})),
 		testBlock("tool_use", withTool("Read", "x2"), withPayload(map[string]any{"input": map[string]any{"file_path": "/tmp/x2.go"}})),
 		testBlock("output_text", withText("Child conclusion "+childSessionID)),
 	)
-	child.SessionID = strPtr(childSessionID)
+	child.SessionID = new(childSessionID)
 	return []session.SessionMessage{marker, child}
 }
 

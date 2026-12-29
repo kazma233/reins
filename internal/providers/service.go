@@ -6,6 +6,8 @@ package providers
 
 import (
 	"fmt"
+	"net/http"
+	"slices"
 	"unicode"
 
 	"reins/internal/agents"
@@ -16,12 +18,20 @@ import (
 // ProvidersService：聚合平台模型配置域的进程内入口。ProviderConfigStore
 // 由应用层（main）构造注入。
 type ProvidersService struct {
-	store *ProviderConfigStore
+	store      *ProviderConfigStore
+	httpClient *http.Client
 }
 
 // NewProvidersService 构造 service。
 func NewProvidersService(store *ProviderConfigStore) *ProvidersService {
 	return &ProvidersService{store: store}
+}
+
+// WithHTTPClient 注入模型目录拉取使用的 HTTP client；应用层借此跟随系统代理，
+// 业务域保持纯 Go 不导入 NSGo。nil 时各操作回落到带各自超时的默认 client。
+func (s *ProvidersService) WithHTTPClient(client *http.Client) *ProvidersService {
+	s.httpClient = client
+	return s
 }
 
 // env 对齐命令层每次 Environment::from_env() 的口径：环境视图不缓存。
@@ -34,13 +44,13 @@ func (s *ProvidersService) GetProvidersState() (*ProvidersState, error) {
 	return providersStateInner(s.store, s.env())
 }
 
-// GetProviderAppState 对齐 get_provider_app_state（单个工具的定点反显）。
-func (s *ProvidersService) GetProviderAppState(app string) (*ProviderAppState, error) {
+// GetProviderAppState 对齐 get_provider_app_state（单个目标的定点反显）。
+func (s *ProvidersService) GetProviderAppState(app string, profile string) (*ProviderAppState, error) {
 	parsedApp, err := parseProviderApp(app)
 	if err != nil {
 		return nil, err
 	}
-	return appStateInner(s.store, s.env(), parsedApp)
+	return appStateInner(s.store, s.env(), parsedApp, profile)
 }
 
 // UpsertProvider 对齐 upsert_provider：返回落库后的归一化平台 ID。
@@ -81,7 +91,7 @@ func (s *ProvidersService) FetchProviderModelsDirect(protocol string, baseURL st
 	if err != nil {
 		return nil, err
 	}
-	return fetchProviderModelsDirectInner(parsedProtocol, baseURL, apiKey)
+	return fetchProviderModelsDirectInner(s.httpClient, parsedProtocol, baseURL, apiKey)
 }
 
 // FetchModelsdevCatalog 对齐 fetch_modelsdev_catalog；forceRefresh nil = false。
@@ -90,7 +100,7 @@ func (s *ProvidersService) FetchModelsdevCatalog(providerID string, modelID stri
 	if forceRefresh != nil {
 		refresh = *forceRefresh
 	}
-	return matchModelsdev(s.store.AppDir(), providerID, modelID, refresh)
+	return matchModelsdev(s.httpClient, s.store.AppDir(), providerID, modelID, refresh)
 }
 
 // PreviewProviderApply 对齐 preview_provider_apply。
@@ -101,29 +111,29 @@ func (s *ProvidersService) PreviewProviderApply(input ApplyProviderInput) (*Prov
 // ApplyProviderToApp 对齐 apply_provider_to_app。
 func (s *ProvidersService) ApplyProviderToApp(input ApplyProviderInput) (ProviderMutationResult, error) {
 	logger.Info(fmt.Sprintf(
-		"apply_provider_to_app provider_id=%s app=%s", input.ProviderID, debugProviderApp(input.App),
+		"apply_provider_to_app provider_id=%s app=%s profile=%s", input.ProviderID, debugProviderApp(input.App), input.Profile,
 	))
 	return applyProviderInner(s.store, s.env(), &input)
 }
 
 // RemoveProviderFromApp 对齐 remove_provider_from_app。
-func (s *ProvidersService) RemoveProviderFromApp(providerID string, app string) (ProviderMutationResult, error) {
+func (s *ProvidersService) RemoveProviderFromApp(providerID string, app string, profile string) (ProviderMutationResult, error) {
 	parsedApp, err := parseProviderApp(app)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}
-	logger.Info(fmt.Sprintf("remove_provider_from_app provider_id=%s app=%s", providerID, debugProviderApp(parsedApp)))
-	return removeProviderFromAppInner(s.store, s.env(), providerID, parsedApp)
+	logger.Info(fmt.Sprintf("remove_provider_from_app provider_id=%s app=%s profile=%s", providerID, debugProviderApp(parsedApp), profile))
+	return removeProviderFromAppInner(s.store, s.env(), providerID, parsedApp, profile)
 }
 
 // RemoveExternalEntry 对齐 remove_external_entry。
-func (s *ProvidersService) RemoveExternalEntry(app string, entryKey string) (ProviderMutationResult, error) {
+func (s *ProvidersService) RemoveExternalEntry(app string, profile string, entryKey string) (ProviderMutationResult, error) {
 	parsedApp, err := parseProviderApp(app)
 	if err != nil {
 		return ProviderMutationResult{}, err
 	}
-	logger.Info(fmt.Sprintf("remove_external_entry app=%s key=%s", debugProviderApp(parsedApp), entryKey))
-	return removeExternalEntryInner(s.env(), parsedApp, entryKey)
+	logger.Info(fmt.Sprintf("remove_external_entry app=%s profile=%s key=%s", debugProviderApp(parsedApp), profile, entryKey))
+	return removeExternalEntryInner(s.env(), parsedApp, profile, entryKey)
 }
 
 // ---------------------------------------------------------------------------
@@ -142,10 +152,8 @@ func parseProviderApp(value string) (ProviderApp, error) {
 // parseProviderProtocol：协议 wire 串 → 枚举。
 func parseProviderProtocol(value string) (ProviderProtocol, error) {
 	protocol := ProviderProtocol(value)
-	for _, candidate := range AllProtocols() {
-		if candidate == protocol {
-			return protocol, nil
-		}
+	if slices.Contains(AllProtocols(), protocol) {
+		return protocol, nil
 	}
 	return "", fmt.Errorf("未知协议：%s", value)
 }

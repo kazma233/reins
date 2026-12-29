@@ -56,11 +56,11 @@ func assertHeaderColumnsAlign(t *testing.T, app *nsgotest.App, pairs [][2]string
 func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: strPtr("main"), Label: "https://github.com/acme/skills.git · main", Description: strPtr("官方技能库"), IncludeNamePatterns: []string{"agent-*"}, IncludePathPatterns: []string{"python/*"}, AssociatedPathCount: intPtr(1)},
+		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new("main"), Label: "https://github.com/acme/skills.git · main", Description: new("官方技能库"), IncludeNamePatterns: []string{"agent-*"}, IncludePathPatterns: []string{"python/*"}, AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/Users/example/.codex/skills"}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{"-y", "server"}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{"-y", "server"}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
@@ -229,16 +229,16 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 func TestWorkspaceTableRowsStackAndKeepActionsInside(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
-		{Type: "local", ID: "s2", RootPath: "/sources/two", Label: "来源二", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
+		{Type: "local", ID: "s2", RootPath: "/sources/two", Label: "来源二", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{
 		{Name: "codex", Dir: "/codex/skills"},
 		{Name: "claude", Dir: "/claude/skills"},
 	}
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
-		{Name: "beta", Transport: domain.TransportHTTP, URL: strPtr("https://beta.example.com/mcp"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "beta", Transport: domain.TransportHTTP, URL: new("https://beta.example.com/mcp"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{
 		{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
@@ -297,11 +297,11 @@ func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 	longDescription := "官方技能库（" + strings.Repeat("很长的来源说明标题", 6) + "）"
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "s1", RootPath: longDir, Label: longDir, Description: strPtr(longDescription), AssociatedPathCount: intPtr(1)},
+		{Type: "local", ID: "s1", RootPath: longDir, Label: longDir, Description: new(longDescription), AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "longpath", Dir: longDir}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "very-long-mcp-path-name-for-layout-testing", ConfigPath: longConfig, ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
@@ -369,7 +369,7 @@ func TestMCPSyncMatrixHeadersClampLongNames(t *testing.T) {
 	longPath := "very-long-mcp-path-name-that-must-not-overlap-cells"
 	state := emptyState()
 	state.Document.Config.Mcps = []domain.McpConfigView{{
-		Name: longServer, Transport: domain.TransportStdio, Command: strPtr("npx"),
+		Name: longServer, Transport: domain.TransportStdio, Command: new("npx"),
 		Args: []string{}, Env: map[string]string{}, Headers: map[string]string{},
 	}}
 	state.Document.Config.McpPaths = []domain.McpPathView{{
@@ -406,11 +406,11 @@ func TestMCPSyncMatrixHeadersClampLongNames(t *testing.T) {
 func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
-		{Name: "alpha", Transport: domain.TransportStdio, Command: strPtr("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	for i := 1; i <= 8; i++ {
 		name := "p" + itoa(i)
@@ -481,7 +481,7 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 func TestWorkspaceTableRowsHoverAndPressRegions(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
-		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: intPtr(1)},
+		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)

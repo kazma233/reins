@@ -14,7 +14,7 @@ import (
 func drawerState() *domain.ProvidersState {
 	alpha := domain.ProviderView{
 		ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-		BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+		BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 		Models: []domain.ProviderModelView{
 			{ID: "model-a", Label: "Model A"},
 			{ID: "model-b", Label: "Model B"},
@@ -36,8 +36,8 @@ func drawerState() *domain.ProvidersState {
 				s.DefaultReasoningLevel = levelPointer(domain.ReasoningLow)
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-a", "model-b"}
-					e.DefaultModelID = stringPointer("model-a")
-					e.BaseURL = stringPointer("https://alpha.test/v1")
+					e.DefaultModelID = new("model-a")
+					e.BaseURL = new("https://alpha.test/v1")
 					e.Protocol = protocolPointer(domain.ProtocolOpenaiResponses)
 				})}
 			}),
@@ -62,15 +62,15 @@ func drawerState() *domain.ProvidersState {
 				s.Entries = []domain.ProviderAppEntry{
 					entryFor("alpha", domain.EntryStatusDrifted, func(e *domain.ProviderAppEntry) {
 						e.Notes = []string{"base_url 与平台 alpha 当前配置不一致。"}
-						e.BaseURL = stringPointer("https://old-alpha.test/v1")
+						e.BaseURL = new("https://old-alpha.test/v1")
 						e.Protocol = protocolPointer(domain.ProtocolOpenaiChatCompletions)
 						e.ModelIDs = []string{"model-a"}
 					}),
 					entryFor("", domain.EntryStatusExternal, func(e *domain.ProviderAppEntry) {
 						e.ProviderID = nil
 						e.Key = "ext-manual"
-						e.Label = stringPointer("Ext Manual")
-						e.BaseURL = stringPointer("https://ext.test/v1")
+						e.Label = new("Ext Manual")
+						e.BaseURL = new("https://ext.test/v1")
 						e.Protocol = protocolPointer(domain.ProtocolAnthropicMessages)
 						e.ModelIDs = []string{"ext-model"}
 						e.Notes = []string{"手工添加说明"}
@@ -95,7 +95,8 @@ func drawerState() *domain.ProvidersState {
 	}
 }
 
-func protocolPointer(p domain.ProviderProtocol) *domain.ProviderProtocol { return &p }
+//go:fix inline
+func protocolPointer(p domain.ProviderProtocol) *domain.ProviderProtocol { return new(p) }
 
 func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	state := drawerState()
@@ -354,7 +355,7 @@ func TestPROV14ToolDrawerEmptyStateAndLoadErrors(t *testing.T) {
 		s.Additive = false
 		s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied)}
 	})
-	api2.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api2.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		mu.Lock()
 		appStateCalls++
 		fail := failAppState
@@ -434,7 +435,7 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 			for j := range cp.Entries {
 				if cp.Entries[j].ProviderID != nil && *cp.Entries[j].ProviderID == input.ProviderID {
 					cp.Entries[j].ModelIDs = append([]string{}, input.ModelIDs...)
-					cp.Entries[j].DefaultModelID = stringPointer(input.DefaultModelID)
+					cp.Entries[j].DefaultModelID = new(input.DefaultModelID)
 				}
 			}
 			if input.DefaultReasoningLevel != nil {
@@ -449,7 +450,7 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入"}, nil
 	}
 	appStateCalls := make(chan string, 8)
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		appStateCalls <- app
 		mu.Lock()
 		defer mu.Unlock()
@@ -529,15 +530,42 @@ func TestPROV16ToolDefaultsModelAndReasoning(t *testing.T) {
 	app.WaitForGone("id:provider-tools-drawer", time.Second)
 }
 
+// 工具默认模型下拉支持搜索过滤（Searchable）：输入关键字只保留匹配项，无匹配显示空态文案。
+func TestPROV16ToolDefaultModelSelectSearchable(t *testing.T) {
+	state := drawerState()
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:providers-open-tools")
+	app.WaitFor("id:provider-tools-drawer", time.Second)
+	app.WaitFor("id:tool-card-codex", time.Second)
+	app.Press("id:tool-default-model-codex")
+	app.WaitFor("label:搜索模型", time.Second)
+	app.Type("label:搜索模型", "model b")
+	app.WaitUntil(time.Second, func() bool {
+		return app.Exists("role:option /Alpha · Model B/") && !app.Exists("role:option /Alpha · Model A/")
+	})
+	app.Clear("label:搜索模型")
+	app.Type("label:搜索模型", "zzz")
+	app.WaitUntil(time.Second, func() bool { return app.Exists("text:没有匹配的模型。") })
+	if app.Exists("role:option /Alpha · Model B/") {
+		t.Fatal("search query should hide non-matching default model options")
+	}
+	app.Key("Escape")
+	app.Settle()
+	app.Press("id:tools-close")
+	app.WaitForGone("id:provider-tools-drawer", time.Second)
+}
+
 func TestPROV16ToolDefaultReasoningOptionsFollowDefaultModel(t *testing.T) {
 	state := &domain.ProvidersState{
 		ConfigPath: "providers.yaml",
 		Providers: []domain.ProviderView{{
 			ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-			BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+			BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 			Models: []domain.ProviderModelView{
-				{ID: "model-a", Label: "Model A", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
-				{ID: "model-b", Label: "Model B", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningMedium}},
+				{ID: "model-a", Label: "Model A", Reasoning: new(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+				{ID: "model-b", Label: "Model B", Reasoning: new(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningMedium}},
 			},
 		}},
 		Apps: []domain.ProviderAppState{
@@ -548,7 +576,7 @@ func TestPROV16ToolDefaultReasoningOptionsFollowDefaultModel(t *testing.T) {
 				s.DefaultReasoningLevel = levelPointer(domain.ReasoningLow)
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-a", "model-b"}
-					e.DefaultModelID = stringPointer("model-a")
+					e.DefaultModelID = new("model-a")
 					e.ModelReasoningLevels = map[string]domain.ReasoningLevel{
 						"model-a": domain.ReasoningHigh,
 						"model-b": domain.ReasoningMedium,
@@ -588,9 +616,9 @@ func TestPROV16ToolDefaultReasoningKeepsUnsupportedCurrentOption(t *testing.T) {
 		ConfigPath: "providers.yaml",
 		Providers: []domain.ProviderView{{
 			ID: "alpha", Label: "Alpha", Protocol: domain.ProtocolOpenaiResponses,
-			BaseURL: "https://alpha.test/v1", APIKey: stringPointer("sk-alpha"),
+			BaseURL: "https://alpha.test/v1", APIKey: new("sk-alpha"),
 			Models: []domain.ProviderModelView{
-				{ID: "model-a", Label: "Model A", Reasoning: boolPointer(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
+				{ID: "model-a", Label: "Model A", Reasoning: new(true), ReasoningLevels: []domain.ReasoningLevel{domain.ReasoningLow, domain.ReasoningHigh}},
 			},
 		}},
 		Apps: []domain.ProviderAppState{
@@ -601,7 +629,7 @@ func TestPROV16ToolDefaultReasoningKeepsUnsupportedCurrentOption(t *testing.T) {
 				s.DefaultReasoningLevel = levelPointer(domain.ReasoningOff)
 				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 					e.ModelIDs = []string{"model-a"}
-					e.DefaultModelID = stringPointer("model-a")
+					e.DefaultModelID = new("model-a")
 				})}
 			}),
 		},
@@ -636,7 +664,7 @@ func TestPROV16ToolDefaultReasoningWarningNotification(t *testing.T) {
 		applied <- input
 		return domain.ProviderMutationResult{Action: "apply", Detail: "已写入：…（1 条能力警告）", Warnings: ws}, nil
 	}
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		for i := range state.Apps {
 			if string(state.Apps[i].App) == app {
 				cp := state.Apps[i]
@@ -687,7 +715,7 @@ func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T
 	var mu sync.Mutex
 	removeFail := true
 	removeCalls := make(chan [2]string, 4)
-	api.removeProviderFn = func(providerID, app string) (domain.ProviderMutationResult, error) {
+	api.removeProviderFn = func(providerID, app, profile string) (domain.ProviderMutationResult, error) {
 		removeCalls <- [2]string{providerID, app}
 		mu.Lock()
 		fail := removeFail
@@ -698,7 +726,7 @@ func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T
 		return domain.ProviderMutationResult{Action: "remove", Detail: "已移除"}, nil
 	}
 	externalCalls := make(chan [2]string, 4)
-	api.removeExternalFn = func(app, entryKey string) (domain.ProviderMutationResult, error) {
+	api.removeExternalFn = func(app, profile, entryKey string) (domain.ProviderMutationResult, error) {
 		externalCalls <- [2]string{app, entryKey}
 		return domain.ProviderMutationResult{Action: "remove_external", Detail: "已删除"}, nil
 	}
@@ -708,14 +736,14 @@ func TestPROV15ToolEntryActionsReapplyRemoveExternalAndFailureStays(t *testing.T
 		s.Additive = false
 		s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 			e.ModelIDs = []string{"model-a", "model-b"}
-			e.DefaultModelID = stringPointer("model-a")
+			e.DefaultModelID = new("model-a")
 			e.Protocol = protocolPointer(domain.ProtocolOpenaiResponses)
 		})}
 	})
 	refreshedApp = &updated
 	mu.Unlock()
 	appStateCalls := make(chan string, 8)
-	api.getAppStateFn = func(app string) (*domain.ProviderAppState, error) {
+	api.getAppStateFn = func(app, profile string) (*domain.ProviderAppState, error) {
 		appStateCalls <- app
 		mu.Lock()
 		cp := *refreshedApp
@@ -803,7 +831,7 @@ func TestPROV14FocusAppScrollsIntoView(t *testing.T) {
 		if state.Apps[i].App == agents.ProviderZcode {
 			state.Apps[i].Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
 				e.ModelIDs = []string{"model-a"}
-				e.DefaultModelID = stringPointer("model-a")
+				e.DefaultModelID = new("model-a")
 			})}
 		}
 		if state.Apps[i].App == agents.ProviderGrokbuild {

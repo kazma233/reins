@@ -51,7 +51,7 @@ func TestNSGODialogPortBridgesFolderAndFilePickers(t *testing.T) {
 							return nil
 						}, func(error) {})
 					}},
-					ui.Textf(status.Get, 13, ui.Regular, ui.ColorsOf(cx).Text),
+					core.Text{ContentFunc: status.Get, Style: core.Style{FontSize: 13, FontWeight: ui.Regular, Color: core.ColorText}},
 				))},
 			}
 		})

@@ -6,6 +6,7 @@ package workspace
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -220,7 +221,11 @@ func resolveManagerConfig(
 	}
 
 	skillDefaults := builtinSkillPathDefaultsMap(env)
-	mcpDefaults := builtinMcpPathDefaultsMap(env)
+	mcpDefaults, err := builtinMcpPathDefaultsMap(env)
+	if err != nil {
+		fail(ConfigEntryMcpPath, "", err)
+		mcpDefaults = map[string]McpPathDefaults{}
+	}
 	sseUnsupported := buildSSEUnsupportedIndex(env)
 
 	configBaseDir := filepath.Dir(configPath)
@@ -694,8 +699,6 @@ func cloneStrings(values []string) []string {
 
 func cloneStringMap(values map[string]string) map[string]string {
 	cloned := make(map[string]string, len(values))
-	for key, value := range values {
-		cloned[key] = value
-	}
+	maps.Copy(cloned, values)
 	return cloned
 }

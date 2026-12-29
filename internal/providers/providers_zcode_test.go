@@ -219,7 +219,7 @@ func TestZcodeUnsupportedDefaultLevelWarnsNotBlocks(t *testing.T) {
 	home.seedProviderWithModels(t, "p1", ProtocolAnthropicMessages, "https://p1.test/v1", []string{"model-a"})
 
 	result, err := applyProviderInner(home.store, home.env,
-		plan("p1", agentsZcode, []string{"model-a"}, "model-a", levelPtr(ReasoningHigh)))
+		plan("p1", agentsZcode, []string{"model-a"}, "model-a", new(ReasoningHigh)))
 	if err != nil {
 		t.Fatalf("ZCode 不支持默认思考等级不应阻断应用：%v", err)
 	}

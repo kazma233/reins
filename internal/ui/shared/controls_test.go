@@ -11,6 +11,45 @@ import (
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
+// SecretInput 切换显隐只改输入框的 Masked 状态，节点本身不重建（焦点与输入保持）。
+func TestSecretInputToggleKeepsField(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Func(func(cx *core.Scope) core.Node {
+			value := core.NewSignal(cx, "sk-secret")
+			return core.View{
+				Style: ui.FillRest.Merge(core.Style{Padding: core.All(24)}),
+				Children: []core.Node{
+					SecretInput(value.Get, value.Set, "API Key", "输入密钥", "secret-field", func() bool { return false }),
+				},
+			}
+		})
+	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
+	field := app.Find("id:secret-field")
+	if !field.Input.Masked || field.Text != "sk-secret" {
+		t.Fatalf("initial secret = masked:%v value:%q", field.Input.Masked, field.Text)
+	}
+	app.Focus("id:secret-field")
+	nodeID := field.ID
+	app.Press("id:secret-field-toggle")
+	app.Settle()
+	field = app.Find("id:secret-field")
+	if field.Input.Masked || field.Text != "sk-secret" {
+		t.Fatalf("revealed secret = masked:%v value:%q", field.Input.Masked, field.Text)
+	}
+	if field.ID != nodeID {
+		t.Fatalf("reveal rebuilt the input field: id %v -> %v", nodeID, field.ID)
+	}
+	if !field.Focused {
+		t.Fatal("reveal moved focus away from the input")
+	}
+	app.Press("id:secret-field-toggle")
+	app.Settle()
+	field = app.Find("id:secret-field")
+	if !field.Input.Masked || field.ID != nodeID || !field.Focused {
+		t.Fatalf("hide secret = masked:%v id:%v focused:%v", field.Input.Masked, field.ID, field.Focused)
+	}
+}
+
 func TestResultBadgeAccessibilityAndTooltip(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Column, Padding: core.All(24), Gap: 8}), Children: []core.Node{

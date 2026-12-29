@@ -127,3 +127,11 @@ _Avoid_: 供应商、平台（单独使用太泛）
 **方言（dialect）**：
 一个归一化枚举（协议、思考档位）在某工具配置文件里的实际拼写知识：正向写入、反向识别（含只读别名与有损折叠）由同一张表派生，各适配器经 `AppAdapter` 声明（Pi 与 dsh 共用 pi-ai 方言），roundtrip 测试守卫正反互逆。
 _Avoid_: 映射函数（指散落在适配器里的正反函数对）
+
+**DSH profile**：
+DeepSeek Harness 在 `$DSH_HOME/profiles/<name>/` 下的一份独立运行组合（如 `desktop`、`web` 或自定义 profile），路由与默认模型的用户 patch 位于该目录的 `cordis.patch.yml`。在 providers 域它是仅 DSH 拥有的环境/目标维度；workspace MCP 也为每个发现的 profile 生成独立的 `mcp_paths` 路径（指向该 profile 的 patch 文件）。
+_Avoid_: 配置档案、工作区（workspace 域已有专指）
+
+**目标条目（provider target）**：
+providers 域一次应用/反显/同步/移除的目标身份 `(app, profile)`：非 DSH 工具的 profile 恒为空串；DSH 按每个发现的 profile 展开成独立条目，界面固定以小鲸鱼 + profile name tag 标识。
+_Avoid_: 工具条目（工具清单条目另有专指）、环境（单独使用太泛）

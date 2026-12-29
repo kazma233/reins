@@ -32,6 +32,20 @@ const (
 	cacheTTL         = 24 * time.Hour
 )
 
+// catalogHTTPClient 返回本次请求的 client：优先用应用层注入的 client（生产带
+// 系统代理 Transport），未设 Timeout 时补齐该操作的固定超时；未注入时用默认
+// Transport + 固定超时。
+func catalogHTTPClient(injected *http.Client, timeout time.Duration) *http.Client {
+	if injected != nil {
+		client := *injected
+		if client.Timeout == 0 {
+			client.Timeout = timeout
+		}
+		return &client
+	}
+	return &http.Client{Timeout: timeout}
+}
+
 // fetchProviderModelsInner：聚合平台模型列表：GET {base_url}/models。兼容
 // 两种返回形态：{ "data": [ { "id": ... } ] }（OpenAI/Anthropic 官方形态）
 // 与直接数组。
@@ -47,7 +61,7 @@ const (
 // 每次候选请求都记入 Attempts；全部候选失败时返回 Error 非空的结果而不是
 // error：error 只能带一条字符串，前端失败弹窗需要按顺序列举每一跳实际请求
 // 了什么、拿到什么响应，所以请求失败走返回值。
-func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *FetchedModelsResult {
+func fetchProviderModelsInner(injected *http.Client, provider *ResolvedProvider, apiKey string) *FetchedModelsResult {
 	base := strings.TrimRight(provider.BaseURL, "/")
 	type candidate struct {
 		url    string
@@ -70,7 +84,7 @@ func fetchProviderModelsInner(provider *ResolvedProvider, apiKey string) *Fetche
 		candidates = append(candidates, candidate{root + "/models", true})
 	}
 
-	client := &http.Client{Timeout: providerModelsTimeout}
+	client := catalogHTTPClient(injected, providerModelsTimeout)
 	attempts := make([]FetchModelsAttempt, 0, len(candidates))
 	fail := func(message string) *FetchedModelsResult {
 		return &FetchedModelsResult{Models: []FetchedModel{}, Attempts: attempts, Error: &message}
@@ -341,7 +355,7 @@ func cachePath(appDir string) string {
 	return filepath.Join(appDir, cacheFileName)
 }
 
-func loadModelsdevData(appDir string, forceRefresh bool) (any, error) {
+func loadModelsdevData(injected *http.Client, appDir string, forceRefresh bool) (any, error) {
 	path := cachePath(appDir)
 	if !forceRefresh {
 		if content, err := os.ReadFile(path); err == nil {
@@ -359,7 +373,7 @@ func loadModelsdevData(appDir string, forceRefresh bool) (any, error) {
 		}
 	}
 
-	client := &http.Client{Timeout: modelsdevTimeout}
+	client := catalogHTTPClient(injected, modelsdevTimeout)
 	data, err := fetchModelsdev(client, modelsdevURL)
 	if err != nil {
 		return nil, err
@@ -412,8 +426,8 @@ func fetchModelsdev(client *http.Client, url string) (any, error) {
 	return value, nil
 }
 
-func matchModelsdev(appDir string, providerID string, modelID string, forceRefresh bool) (*ModelsDevMatchResult, error) {
-	data, err := loadModelsdevData(appDir, forceRefresh)
+func matchModelsdev(injected *http.Client, appDir string, providerID string, modelID string, forceRefresh bool) (*ModelsDevMatchResult, error) {
+	data, err := loadModelsdevData(injected, appDir, forceRefresh)
 	if err != nil {
 		return nil, err
 	}

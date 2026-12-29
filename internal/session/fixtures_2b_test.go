@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -622,23 +623,8 @@ func summaryTitles(t *testing.T, entries []SessionFileEntry) []string {
 	return titles
 }
 
-func assertContains(t *testing.T, haystack []string, needle string) {
-	t.Helper()
-	for _, item := range haystack {
-		if item == needle {
-			return
-		}
-	}
-	t.Fatalf("%q not found in %v", needle, haystack)
-}
-
 func stringsContain(list []string, needle string) bool {
-	for _, item := range list {
-		if item == needle {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, needle)
 }
 
 // —— sqlite 夹具助手 ——

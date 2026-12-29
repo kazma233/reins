@@ -46,7 +46,7 @@ func (a *ClaudeAdapter) ID() ProviderApp {
 	return agents.ProviderClaude
 }
 
-func (a *ClaudeAdapter) ConfigPaths(env *support.Environment) ([]string, error) {
+func (a *ClaudeAdapter) ConfigPaths(env *support.Environment, _ string) ([]string, error) {
 	path, err := claudeSettingsPath(env)
 	if err != nil {
 		return nil, err
@@ -85,12 +85,12 @@ func (a *ClaudeAdapter) ProtocolDialect() *ProtocolDialect {
 	return nil
 }
 
-func (a *ClaudeAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider) (*ProviderAppState, error) {
+func (a *ClaudeAdapter) Inspect(env *support.Environment, providers map[string]*ResolvedProvider, _ string) (*ProviderAppState, error) {
 	path, err := claudeSettingsPath(env)
 	if err != nil {
 		return nil, err
 	}
-	state := EmptyState(agents.ProviderClaude, []string{path})
+	state := EmptyState(agents.ProviderClaude, "", []string{path})
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -258,7 +258,7 @@ func defaultModelInt64(model *ProviderModelRecord, pick func(*ProviderModelRecor
 	return pick(model)
 }
 
-func (a *ClaudeAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider) ([]FileOutput, error) {
+func (a *ClaudeAdapter) Remove(env *support.Environment, providerID string, provider *ResolvedProvider, _ string) ([]FileOutput, error) {
 	// 没有 base_url 比对就无法证明这条配置属于该平台，宁可拒绝也
 	// 不能误删用户自己的官方配置。
 	if provider == nil {
@@ -318,7 +318,7 @@ func (a *ClaudeAdapter) Remove(env *support.Environment, providerID string, prov
 	return []FileOutput{{Path: path, Content: content}}, nil
 }
 
-func (a *ClaudeAdapter) RemoveExternal(env *support.Environment, entryKey string) ([]FileOutput, error) {
+func (a *ClaudeAdapter) RemoveExternal(env *support.Environment, entryKey string, _ string) ([]FileOutput, error) {
 	_ = env
 	_ = entryKey
 	// Claude 的外部配置是 env 内嵌值，没有可结构化删除的独立条目。

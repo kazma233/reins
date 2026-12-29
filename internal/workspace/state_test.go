@@ -16,7 +16,7 @@ func testSnapshot() *SkillDiscoverySnapshot {
 
 func TestSkillDiscoveryStateEvictsOldestSnapshotBeyondCapacity(t *testing.T) {
 	state := &SkillDiscoveryState{}
-	for index := 0; index < maxSnapshots+2; index++ {
+	for index := range maxSnapshots + 2 {
 		state.Store(discoveryIDForIndex(index), testSnapshot())
 	}
 
@@ -36,7 +36,7 @@ func TestSkillDiscoveryStateEvictsOldestSnapshotBeyondCapacity(t *testing.T) {
 
 func TestSkillDiscoveryStateRemoveAllowsStoringMoreWithoutEviction(t *testing.T) {
 	state := &SkillDiscoveryState{}
-	for index := 0; index < maxSnapshots; index++ {
+	for index := range maxSnapshots {
 		state.Store(discoveryIDForIndex(index), testSnapshot())
 	}
 	state.Remove("id-0")

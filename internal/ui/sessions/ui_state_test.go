@@ -25,9 +25,7 @@ func startSessionsShell(t *testing.T, api API) *shellHarness {
 	t.Helper()
 	h := &shellHarness{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		h.st = NewStateWithAPI(cx, api)
 		h.mode = core.NewSignal(cx, "sessions")
-		colors := ui.ColorsOf(cx)
 		return core.View{
 			TestID: "test-shell",
 			Style:  core.Style{FlexGrow: 1, Direction: core.Column, MinHeight: core.Pt(0)},
@@ -44,8 +42,9 @@ func startSessionsShell(t *testing.T, api API) *shellHarness {
 					Children: []core.Node{
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							if h.mode.Get() == "other" {
-								return ui.Text("Other page", 13, ui.Regular, colors.Text)
+								return core.Text{Content: "Other page", Style: core.Style{FontSize: 13, FontWeight: ui.Regular, Color: core.ColorText}}
 							}
+							h.st = NewStateWithAPI(cx, api)
 							return View(cx, h.st)
 						}),
 					},
@@ -95,8 +94,9 @@ func TestSESS15ScrollAndStatePreservation(t *testing.T) {
 		t.Fatalf("initial calls = %+v", api.Calls())
 	}
 
-	// Scroll the list, switch modes, and come back to the same offset without
-	// re-running detection or the first page load.
+	// Scroll the list, open a session, scroll the detail, and return: the list
+	// view stays mounted while the detail is shown, so scroll and rows survive
+	// without re-fetching.
 	app.Scroll("id:sessions-list", 260)
 	app.Settle()
 	savedListOffset := app.Find("id:sessions-list").Offset.Y
@@ -106,26 +106,14 @@ func TestSESS15ScrollAndStatePreservation(t *testing.T) {
 	app.WaitUntil(2*time.Second, func() bool {
 		return readState(t, app, st, func(st *State) float64 { return st.listScrollY }) > 0
 	})
-	app.Press("id:test-other")
-	app.WaitForGone("id:sessions-list", 2*time.Second)
-	waitForText(t, app, "Other page")
-	if api.countMethod("DetectSources") != 1 || api.countMethod("ListSessions") != 1 {
-		t.Fatal("leaving sessions mode should not trigger requests")
-	}
-	app.Press("id:test-sessions")
-	app.WaitFor("id:session-card-codex:s00", 2*time.Second)
-	app.Settle()
-	restored := app.Find("id:sessions-list").Offset.Y
-	if restored <= 0 || restored < savedListOffset-2 || restored > savedListOffset+2 {
-		t.Fatalf("list scroll not restored: saved=%v restored=%v", savedListOffset, restored)
-	}
-	if api.countMethod("DetectSources") != 1 || api.countMethod("ListSessions") != 1 {
-		t.Fatalf("returning to sessions re-ran requests: %+v", api.Calls())
-	}
-
-	// Open detail, scroll it, switch mode, and restore the detail view + scroll.
 	app.Press("id:session-card-codex:s00")
 	app.WaitFor("id:sessions-detail-page", 2*time.Second)
+	if got := len(app.QueryMounted("id:sessions-list")); got != 1 {
+		t.Fatalf("list view must stay mounted while detail is shown: mounted=%d", got)
+	}
+	if host := app.FindMounted("id:sessions-list-host"); host == nil || !host.Style.Hidden {
+		t.Fatalf("list host must be hidden with VisibilityHidden while detail is shown: %+v", host)
+	}
 	waitForText(t, app, "已显示 30 条消息")
 	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:sessions-detail-loading") })
 	app.Scroll("id:sessions-detail-scroll", 220)
@@ -134,31 +122,52 @@ func TestSESS15ScrollAndStatePreservation(t *testing.T) {
 	if savedDetailOffset <= 0 {
 		t.Fatalf("detail did not scroll: offset=%v", savedDetailOffset)
 	}
-	app.WaitUntil(2*time.Second, func() bool {
-		return readState(t, app, st, func(st *State) float64 { return st.detailScrollY }) > 0
-	})
 	overviewCalls := api.countMethod("GetSessionOverview")
 	messageCalls := api.countMethod("GetSessionMessages")
-	app.Press("id:test-other")
-	app.WaitForGone("id:sessions-detail-page", 2*time.Second)
-	app.Press("id:test-sessions")
+	// Back to list restores the list scroll and keeps the mounted row views.
+	app.Press("id:sessions-back")
+	app.WaitFor("id:session-card-codex:s00", 2*time.Second)
+	app.Settle()
+	listAfterBack := app.Find("id:sessions-list").Offset.Y
+	if listAfterBack <= 0 || listAfterBack < savedListOffset-2 || listAfterBack > savedListOffset+2 {
+		t.Fatalf("list scroll after back: saved=%v restored=%v", savedListOffset, listAfterBack)
+	}
+	if api.countMethod("ListSessions") != 1 || api.countMethod("GetSessionOverview") != overviewCalls ||
+		api.countMethod("GetSessionMessages") != messageCalls {
+		t.Fatalf("detail round trip re-fetched data: %+v", api.Calls())
+	}
+
+	// Reopening the same session reuses overview and restores its detail scroll.
+	app.Press("id:session-card-codex:s00")
 	app.WaitFor("id:sessions-detail-page", 2*time.Second)
 	waitForText(t, app, "已显示 30 条消息")
+	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:sessions-detail-loading") })
+	app.Settle()
 	restoredDetail := app.Find("id:sessions-detail-scroll").Offset.Y
 	if restoredDetail <= 0 || restoredDetail < savedDetailOffset-2 || restoredDetail > savedDetailOffset+2 {
 		t.Fatalf("detail scroll not restored: saved=%v restored=%v", savedDetailOffset, restoredDetail)
 	}
-	if api.countMethod("GetSessionOverview") != overviewCalls || api.countMethod("GetSessionMessages") != messageCalls ||
-		api.countMethod("DetectSources") != 1 || api.countMethod("ListSessions") != 1 {
-		t.Fatalf("mode toggle re-fetched data: %+v", api.Calls())
+	if api.countMethod("GetSessionOverview") != overviewCalls || api.countMethod("GetSessionMessages") != messageCalls {
+		t.Fatalf("same session reopen re-fetched detail: %+v", api.Calls())
 	}
 
-	// Back to list restores the list scroll from before entering detail.
-	app.Press("id:sessions-back")
+	// Leaving the sessions mode destroys the page state; re-entering starts a
+	// fresh page, reloads sources/list, and lands on the list at the top.
+	app.Press("id:test-other")
+	app.WaitForGone("id:sessions-page", 2*time.Second)
+	waitForText(t, app, "Other page")
+	app.Press("id:test-sessions")
+	app.WaitFor("id:sessions-page", 2*time.Second)
 	app.WaitFor("id:session-card-codex:s00", 2*time.Second)
-	listAfterBack := app.Find("id:sessions-list").Offset.Y
-	if listAfterBack <= 0 || listAfterBack < savedListOffset-2 || listAfterBack > savedListOffset+2 {
-		t.Fatalf("list scroll after back: saved=%v restored=%v", savedListOffset, listAfterBack)
+	app.Settle()
+	if api.countMethod("DetectSources") != 2 || api.countMethod("ListSessions") != 2 {
+		t.Fatalf("re-entry should reload a fresh page: %+v", api.Calls())
+	}
+	if off := app.Find("id:sessions-list").Offset.Y; off != 0 {
+		t.Fatalf("fresh list offset = %v, want 0", off)
+	}
+	if app.Exists("id:sessions-detail-page") {
+		t.Fatal("re-entry must land on the session list, not the previous detail view")
 	}
 
 	// Opening another session starts detail at the top rather than applying the
@@ -197,9 +206,7 @@ func TestSESS18LazyEntryAndLeaveInvalidatesInFlightList(t *testing.T) {
 		return pageOf([]session.SessionSummary{summary}, offset, limit, 1, nil, false, nil), nil
 	}
 	var mode *core.Signal[string]
-	var st *State
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st = NewStateWithAPI(cx, api)
 		mode = core.NewSignal(cx, "other")
 		return core.View{
 			TestID: "lazy-shell",
@@ -208,7 +215,7 @@ func TestSESS18LazyEntryAndLeaveInvalidatesInFlightList(t *testing.T) {
 				if mode.Get() != "sessions" {
 					return core.View{TestID: "other-page", Style: ui.FillRest}
 				}
-				return View(cx, st)
+				return View(cx, NewStateWithAPI(cx, api))
 			})},
 		}
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop))
@@ -227,7 +234,7 @@ func TestSESS18LazyEntryAndLeaveInvalidatesInFlightList(t *testing.T) {
 	if api.countMethod("DetectSources") != 1 {
 		t.Fatalf("DetectSources calls = %d", api.countMethod("DetectSources"))
 	}
-	// 请求在途时离开会话页：迟到结果被丢弃，重新进入由入口触发一次重新加载。
+	// 请求在途时离开会话页：迟到结果被丢弃，重新进入新页面重新加载。
 	app.Post(func() { mode.Set("other") })
 	app.Settle()
 	app.WaitFor("id:other-page", 2*time.Second)
@@ -241,7 +248,7 @@ func TestSESS18LazyEntryAndLeaveInvalidatesInFlightList(t *testing.T) {
 	app.Settle()
 	app.WaitFor("id:sessions-page", 2*time.Second)
 	app.WaitFor("id:session-card-codex:alpha", 2*time.Second)
-	if api.countMethod("DetectSources") != 1 || api.countMethod("ListSessions") != 2 {
+	if api.countMethod("DetectSources") != 2 || api.countMethod("ListSessions") != 2 {
 		t.Fatalf("reentry calls = %+v", api.Calls())
 	}
 	if app.Exists("id:sessions-list-error") {

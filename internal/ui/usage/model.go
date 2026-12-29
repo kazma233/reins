@@ -97,7 +97,7 @@ func windowing(allSources []session.UsageSourceStats, axis []string, isToday boo
 
 func buildHourAxis() []string {
 	axis := make([]string, 24)
-	for hour := 0; hour < 24; hour++ {
+	for hour := range 24 {
 		axis[hour] = fmt.Sprintf("%02d", hour)
 	}
 	return axis
@@ -135,10 +135,7 @@ func buildDayAxis(days []string, windowDays int, today string) []string {
 	if windowDays > 1 {
 		windowStart = shiftDay(today, -(windowDays - 1))
 	}
-	start := windowStart
-	if present[0] > start {
-		start = present[0]
-	}
+	start := max(present[0], windowStart)
 	axis := make([]string, 0)
 	for day := start; day <= today; day = shiftDay(day, 1) {
 		axis = append(axis, day)

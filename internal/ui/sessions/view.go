@@ -19,24 +19,31 @@ const (
 	compressedHint  = "转录以压缩形式存储的冷会话，打开时会先解压。"
 )
 
-// View 在当前模式 scope 渲染会话工作区；持久状态在 State，本地信号随挂载树销毁重建。
+// View 在当前页面 scope 渲染会话工作区：State 随页面挂载生命周期持有，离开
+// 顶层模式随 scope 销毁；列表视图在进入详情时保持挂载（VisibilityHidden 不
+// 触发布局/裁剪，原生滚动偏移与行视图保持），返回时保留滚动位置。
 func View(cx *core.Scope, st *State) core.Node {
 	st.Enter()
 	cx.Cleanup(st.Leave)
-	colors := ui.ColorsOf(cx)
 	return core.View{
-		TestID:    "sessions-page",
-		Style:     ui.FillRest,
-		StyleFunc: ui.Filled(colors.Background),
-		Children: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				switch st.view.Get() {
-				case viewDetail:
-					return sessionDetailView(cx, st)
-				default:
-					return sessionListView(cx, st)
-				}
-			}),
+		TestID: "sessions-page", Style: (ui.FillRest).Merge(core.Style{Background: core.ColorBackground}), Children: []core.Node{
+			core.ZStack(ui.FillRest,
+				core.View{
+					TestID: "sessions-list-host",
+					StyleFunc: func() core.Style {
+						s := ui.FillRest
+						if st.view.Get() == viewDetail {
+							s.Visibility = core.VisibilityHidden
+						}
+						return s
+					},
+					Children: []core.Node{sessionListView(cx, st)},
+				},
+				core.Show{
+					When: func() bool { return st.view.Get() == viewDetail },
+					Then: func(cx *core.Scope) core.Node { return sessionDetailView(cx, st) },
+				},
+			),
 		},
 	}
 }
@@ -143,7 +150,7 @@ func sessionListView(cx *core.Scope, st *State) core.Node {
 			),
 			core.Show{
 				When: func() bool { return st.loadingSources.Get() },
-				Then: func(cx *core.Scope) core.Node { return sourcesLoadingView(cx, st) },
+				Then: func(*core.Scope) core.Node { return sourcesLoadingView(st) },
 				Else: func(cx *core.Scope) core.Node { return sessionListBody(cx, st) },
 			},
 		},
@@ -155,8 +162,7 @@ func sessionListView(cx *core.Scope, st *State) core.Node {
 	}
 }
 
-func sourcesLoadingView(cx *core.Scope, st *State) core.Node {
-	colors := ui.ColorsOf(cx)
+func sourcesLoadingView(st *State) core.Node {
 	return core.View{
 		TestID: "sessions-sources-loading",
 		Role:   core.RoleStatus,
@@ -166,7 +172,7 @@ func sourcesLoadingView(cx *core.Scope, st *State) core.Node {
 			core.View{Style: core.Style{Width: core.Pt(220)}, Children: []core.Node{
 				ui.Progress{Indeterminate: func() bool { return true }, Label: "正在检测会话来源", TestID: "sessions-sources-progress"},
 			}},
-			core.Text{Content: "正在扫描历史会话", Style: ui.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: "正在扫描历史会话", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 		},
 	}
 }
@@ -233,8 +239,8 @@ func sessionListBody(cx *core.Scope, st *State) core.Node {
 			}
 			return shared.EmptyStateFill(text, "sessions-list-empty")
 		}),
-		Footer: core.Dynamic(func(cx *core.Scope) core.Node {
-			return sessionListFooter(cx, st)
+		Footer: core.Dynamic(func(*core.Scope) core.Node {
+			return sessionListFooter(st)
 		}),
 	}
 
@@ -308,7 +314,6 @@ func sessionSummaryAt(st *State, row core.ListRow) (session.SessionSummary, bool
 }
 
 func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
-	colors := ui.ColorsOf(cx)
 	titleFunc := func() string {
 		if item, ok := sessionSummaryAt(st, row); ok {
 			return item.Title
@@ -326,9 +331,7 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 	title := core.Text{
 		ContentFunc:   titleFunc,
 		MaxLines:      4,
-		EllipsizeMode: core.EllipsizeTail,
-		Style:         ui.TypeTitle,
-		StyleFunc:     ui.Colored(colors.Text),
+		EllipsizeMode: core.EllipsizeTail, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}),
 	}
 
 	timeNode := core.Text{
@@ -337,9 +340,7 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 				return shared.FormatTimestamp(item.UpdatedAt)
 			}
 			return ""
-		},
-		Style:     noWrap(ui.TypeCaption),
-		StyleFunc: ui.Colored(colors.Muted),
+		}, Style: noWrap(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
 	}
 
 	sourceNode := core.Show{
@@ -351,9 +352,7 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 						return formatSourceAppName(item.SourceApp)
 					}
 					return ""
-				},
-				Style:     noWrap(ui.TypeCaption),
-				StyleFunc: ui.Colored(colors.Muted),
+				}, Style: noWrap(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
 			}
 		},
 	}
@@ -387,9 +386,7 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 				Trigger: core.Text{
 					ContentFunc:   badgeText,
 					MaxLines:      1,
-					EllipsizeMode: core.EllipsizeTail,
-					Style:         truncate(ui.TypeCode),
-					StyleFunc:     ui.Colored(colors.Code),
+					EllipsizeMode: core.EllipsizeTail, Style: truncate(ui.TypeCode).Merge(core.Style{Color: ui.ColorCode}),
 				},
 			}
 		},
@@ -434,12 +431,10 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 					return ""
 				},
 				MaxLines:      1,
-				EllipsizeMode: core.EllipsizeTail,
-				Style: ui.TypeCode.Merge(core.Style{
+				EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCode.Merge(core.Style{
 					FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
 					TextAlign: core.TextAlignRight, WhiteSpace: core.WhiteSpaceNoWrap,
-				}),
-				StyleFunc: ui.Colored(colors.Muted),
+				}).Merge(core.Style{Color: core.ColorTextMuted}),
 			}
 		},
 	}
@@ -462,8 +457,8 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 			base := core.Style{
 				Padding:      core.Symmetric(10, 14),
 				Gap:          8,
-				Hover:        ui.Hovered(cx),
-				FocusVisible: ui.FocusRing(cx, -2),
+				Hover:        ui.Hovered(),
+				FocusVisible: ui.FocusRing(-2),
 				Borders:      core.Edges{Bottom: 1},
 				BorderColors: core.EdgeColors{Bottom: keys.Line()},
 			}
@@ -493,8 +488,7 @@ func sessionListFooterRow(testID string, role core.Role, row core.Node) core.Nod
 	}
 }
 
-func sessionListFooter(cx *core.Scope, st *State) core.Node {
-	colors := ui.ColorsOf(cx)
+func sessionListFooter(st *State) core.Node {
 	sessions := st.sessions.Get()
 	if len(sessions) == 0 {
 		return core.Group(nil)
@@ -502,19 +496,17 @@ func sessionListFooter(cx *core.Scope, st *State) core.Node {
 	loaded := func() string {
 		return fmt.Sprintf("已加载 %d / %d", len(st.sessions.Get()), st.totalCount.Get())
 	}
-	loadedText := core.Text{ContentFunc: loaded, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
+	loadedText := core.Text{ContentFunc: loaded, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
 	if st.loadingMore.Get() {
 		return sessionListFooterRow("sessions-list-footer", core.RoleNone, shared.Toolbar(
 			loadedText,
-			core.Text{Content: "正在加载更多...", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: "正在加载更多...", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 		))
 	}
 	if errMsg := st.loadMoreError.Get(); errMsg != "" {
 		return sessionListFooterRow("sessions-load-more-error", core.RoleAlert, shared.Toolbar(
 			core.Text{
-				Content:   errMsg,
-				Style:     shrink(ui.TypeCaption),
-				StyleFunc: ui.Colored(colors.Danger),
+				Content: errMsg, Style: shrink(ui.TypeCaption).Merge(core.Style{Color: core.ColorDanger}),
 			},
 			ui.Button{
 				Text:    "重试",
@@ -528,7 +520,7 @@ func sessionListFooter(cx *core.Scope, st *State) core.Node {
 	if st.hasMore.Get() {
 		return sessionListFooterRow("sessions-list-footer", core.RoleNone, shared.Toolbar(
 			loadedText,
-			core.Text{Content: "向下滚动以加载更多", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: "向下滚动以加载更多", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 		))
 	}
 	if st.totalCount.Get() > 0 {
@@ -537,9 +529,7 @@ func sessionListFooter(cx *core.Scope, st *State) core.Node {
 			core.Text{
 				ContentFunc: func() string {
 					return fmt.Sprintf("共加载 %d 条会话", len(st.sessions.Get()))
-				},
-				Style:     ui.TypeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				}, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		))
 	}

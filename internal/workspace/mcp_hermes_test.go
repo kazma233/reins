@@ -211,7 +211,7 @@ func TestCommonYAMLRemoteEntryShapeAndValidation(t *testing.T) {
 	if _, err := UpdateWorkspaceMCPInner(store, "probe", RawMcpConfig{
 		Name:      "probe",
 		Transport: TransportHTTP,
-		URL:       strPtr("https://example.com/mcp"),
+		URL:       new("https://example.com/mcp"),
 		Headers:   map[string]string{"X-Key": "value"},
 	}); err != nil {
 		t.Fatalf("update mcp: %v", err)
