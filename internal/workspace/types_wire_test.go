@@ -223,3 +223,23 @@ func TestMcpConfigTypeSpellings(t *testing.T) {
 
 //go:fix inline
 func ptrInt64(value int64) *int64 { return new(value) }
+
+// WorkspaceState 新增全局拉取时间：有值时 camelCase 输出，nil 省略。
+func TestWorkspaceStateSkillSourcesLastFetchedAtWireShape(t *testing.T) {
+	withTime := WorkspaceState{SkillSourcesLastFetchedAt: ptrInt64(1_744_366_400_000)}
+	encoded, err := json.Marshal(withTime)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"skillSourcesLastFetchedAt":1744366400000`) {
+		t.Fatalf("skillSourcesLastFetchedAt 应输出 camelCase：%s", encoded)
+	}
+	withoutTime := WorkspaceState{}
+	encoded, err = json.Marshal(withoutTime)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), "skillSourcesLastFetchedAt") {
+		t.Fatalf("未拉取时应省略 skillSourcesLastFetchedAt：%s", encoded)
+	}
+}

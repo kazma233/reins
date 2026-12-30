@@ -164,6 +164,9 @@ type skillDiscoverSource struct {
 	Repo     string
 	RootPath string
 	Ref      string
+	// Refresh 只在新增来源扫描时为 true（拉取一次保证缓存存在）；编辑来源
+	// 预览只读现有缓存。
+	Refresh bool
 }
 
 func (p *skillPreview) discover(source skillDiscoverSource, fallback string, done func()) {
@@ -190,7 +193,7 @@ func (p *skillPreview) discover(source skillDiscoverSource, fallback string, don
 				copied := trimmed
 				ref = &copied
 			}
-			result, err = api.DiscoverGitSkills(repo, ref)
+			result, err = api.DiscoverGitSkills(repo, ref, source.Refresh)
 		} else {
 			root := strings.TrimSpace(source.RootPath)
 			if root == "" {

@@ -52,7 +52,11 @@ func TestSHELL06ClearCachesConfirmSuccess(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("calls=%d want 1", calls)
 	}
-	// 普通通知 1 秒后自动消失。
+	// 普通通知 3 秒后自动消失。
+	app.Advance(2 * time.Second)
+	if !app.Exists("id:about-clear-notice") {
+		t.Fatal("clear success notification should stay visible before 3s")
+	}
 	app.Advance(2 * time.Second)
 	app.WaitForGone("id:about-clear-notice", time.Second)
 }

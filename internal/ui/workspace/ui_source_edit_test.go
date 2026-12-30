@@ -24,7 +24,7 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 		{Kind: domain.ConfigEntrySkillSource, ID: "git-1", Message: "skill source id 重复：git-1"},
 	}, Warnings: []string{}}
 	api := newFakeAPI(state)
-	api.onDiscoverGitSkills = func(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
+	api.onDiscoverGitSkills = func(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error) {
 		return &domain.SkillDiscoveryResultView{DiscoveryID: "d-edit", Repo: repo, Ref: ref, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Skills: []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
 	}
 	api.onFilterDiscoveredSkills = func(id string, name, path []string) (*domain.SkillDiscoveryResultView, error) {
@@ -78,7 +78,6 @@ func TestSKILLS16RemoveAllExcludesSkippedRows(t *testing.T) {
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
 		return &domain.SourceAssociatedUpdatePreview{
-			CacheState: domain.SkillSourceCacheFresh,
 			Paths: []domain.SourceAssociatedUpdatePath{
 				{PathID: "codex", Dir: "/codex", AddCount: 1},
 				{PathID: "alias", Dir: "/alias", SkipReason: domain.SourceAssociatedSkipAlias},

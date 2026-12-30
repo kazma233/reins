@@ -175,8 +175,6 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					return core.Style{
-						Hover:        &core.Style{Background: c.Hover()},
-						Active:       &core.Style{Background: c.Pressed()},
 						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
@@ -325,8 +323,6 @@ func (p *mcpPanel) serversSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					return core.Style{
-						Hover:        &core.Style{Background: c.Hover()},
-						Active:       &core.Style{Background: c.Pressed()},
 						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}

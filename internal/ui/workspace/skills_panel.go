@@ -25,6 +25,8 @@ type skillsPanel struct {
 	searchDebounced *core.Signal[string]
 	searchTimerStop func() bool
 
+	borderPhase *marqueeBorderPhase
+
 	pathDialog   *skillPathDialog
 	importDialog *skillImportDialog
 	sourceEdit   *skillSourceEditDialog
@@ -40,6 +42,7 @@ func newSkillsPanel(cx *core.Scope, vm *workspaceVM) *skillsPanel {
 		api:             vm.api,
 		searchInput:     core.NewSignal(cx, ""),
 		searchDebounced: core.NewSignal(cx, ""),
+		borderPhase:     newMarqueeBorderPhase(cx),
 		pathDialog:      newSkillPathDialog(cx, vm),
 		importDialog:    newSkillImportDialog(cx, vm),
 		sourceEdit:      newSkillSourceEditDialog(cx, vm),
@@ -105,6 +108,11 @@ func (p *skillsPanel) visibleGitSources() []domain.SkillSourceConfigView {
 
 func (p *skillsPanel) homeHeader() core.Node {
 	vm := p.vm
+	manageSources := ui.Button{
+		Text: "管理来源", Variant: ui.ButtonSecondary, TestID: "skills-open-sources",
+		Disabled: func() bool { return vm.running.Get() },
+		OnPress:  func() { vm.skillsSourcesOpen.Set(true) },
+	}
 	return shared.PageHeader(
 		"Skills",
 		"把 skill 以目录链接装进各个技能路径；来源与落点互不绑定",
@@ -114,11 +122,10 @@ func (p *skillsPanel) homeHeader() core.Node {
 				Disabled: func() bool { return vm.running.Get() },
 				OnPress:  p.syncDetectedPaths,
 			},
-			ui.Button{
-				Text: "管理来源", Variant: ui.ButtonSecondary, TestID: "skills-open-sources",
-				Disabled: func() bool { return vm.running.Get() },
-				OnPress:  func() { vm.skillsSourcesOpen.Set(true) },
-			},
+			wrapWithActivityBorder(p.borderPhase, manageSources, "skills-open-sources-border",
+				func() bool { return vm.skillSourcesBusy() },
+				func() bool { return vm.hasSkillSourceErrors() },
+			),
 		),
 	)
 }
@@ -137,10 +144,34 @@ func (p *skillsPanel) syncDetectedPaths() {
 
 func (p *skillsPanel) sourcesHeader() core.Node {
 	vm := p.vm
+	globalSync := ui.Button{
+		Text: "全部拉取", Variant: ui.ButtonSecondary, TestID: "skills-sync-sources",
+		Busy: func() bool { return vm.skillSourcesSyncing.Get() }, BusyLabel: "拉取中...",
+		Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "拉取中...")},
+		Disabled: func() bool { return vm.running.Get() || vm.skillSourcesBusy() || !vm.hasGitSkillSources() },
+		OnPress:  func() { vm.startSkillSourcesSync(true) },
+	}
+	lastFetchedText := func() string {
+		state := vm.state.Get()
+		if state == nil || state.SkillSourcesLastFetchedAt == nil || *state.SkillSourcesLastFetchedAt == 0 {
+			return "上次拉取：尚未拉取"
+		}
+		return "上次拉取：" + shared.FormatTimestampValue(*state.SkillSourcesLastFetchedAt)
+	}
+	lastFetched := shared.Tooltip{
+		TextFunc: lastFetchedText,
+		Trigger: core.Text{
+			TestID:      "skills-sources-last-fetched",
+			ContentFunc: lastFetchedText,
+			MaxLines:    1, EllipsizeMode: core.EllipsizeTail,
+			Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+		},
+	}
 	return shared.PageHeaderWithBack(
 		shared.BackButton("返回 Skills", "skills-sources-back", func() { vm.skillsSourcesOpen.Set(false) }),
 		"技能来源",
 		"管理技能来源的地址、分支、匹配规则与已关联路径",
+		shared.ToolbarRow(globalSync, lastFetched),
 	)
 }
 
@@ -280,8 +311,6 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					return core.Style{
-						Hover:        &core.Style{Background: c.Hover()},
-						Active:       &core.Style{Background: c.Pressed()},
 						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
@@ -496,6 +525,35 @@ func (p *skillsPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 	})
 }
 
+func (p *skillsPanel) sourceForceUpdateButton(vm *workspaceVM, source domain.SkillSourceConfigView, idx int) core.Node {
+	title := skillSourceRowTitle(source)
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		hasError := vm.skillSourceError(source.ID) != ""
+		button := ui.Button{
+			Text: "强制更新", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+			Label:  "强制更新：" + title,
+			TestID: "source-force-update-" + itoa(idx),
+			Busy:   func() bool { return vm.skillSourceBusy(source.ID) }, BusyLabel: "更新中...",
+			Style:    core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeSmall, "更新中...")},
+			Disabled: func() bool { return vm.running.Get() || vm.skillSourcesBusy() },
+			OnPress:  func() { vm.refreshSkillSource(source) },
+		}
+		if hasError {
+			button.Variant = ui.ButtonOutline
+			button.TextStyle = core.Style{Color: ui.ColorsOf(cx).Warn()}
+		}
+		wrapped := wrapWithActivityBorder(p.borderPhase, button, "source-force-update-border-"+itoa(idx),
+			func() bool { return false },
+			func() bool { return vm.skillSourceError(source.ID) != "" },
+		)
+		return shared.Tooltip{
+			TextFunc:     func() string { return vm.skillSourceError(source.ID) },
+			BubbleTestID: "source-force-update-error-" + itoa(idx),
+			Trigger:      wrapped,
+		}
+	})
+}
+
 func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		c := ui.ColorsOf(cx)
@@ -516,7 +574,7 @@ func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 			var onDelete func()
 			if canDeleteConfigProblem(problem) {
 				onDelete = func() {
-					if vm.running.GetUntracked() {
+					if vm.running.GetUntracked() || vm.skillSourcesBusyNow() {
 						return
 					}
 					resolvable := false
@@ -531,7 +589,7 @@ func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 					p.sourceEdit.openDelete(problem.ID, problem.ID, duplicate, resolvable)
 				}
 			}
-			rows = append(rows, configProblemRow(problem, "", onDelete, func() bool { return vm.running.Get() }))
+			rows = append(rows, configProblemRow(problem, "", onDelete, func() bool { return vm.running.Get() || vm.skillSourcesBusy() }))
 		}
 		if len(visibleSources) == 0 && len(sourceProblems) == 0 {
 			rows = append(rows, shared.EmptyState("当前没有匹配的来源。", ""))
@@ -542,9 +600,9 @@ func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 			title := skillSourceRowTitle(source)
 			titleButton := core.View{
 				TestID: "source-card-edit-" + itoa(idx), Role: core.RoleButton, Label: "编辑来源：" + title,
-				Disabled: func() bool { return vm.running.Get() },
+				Disabled: func() bool { return vm.running.Get() || vm.skillSourcesBusy() },
 				OnPress: func(core.PressEvent) {
-					if vm.running.GetUntracked() {
+					if vm.running.GetUntracked() || vm.skillSourcesBusyNow() {
 						return
 					}
 					p.sourceEdit.openEdit(source)
@@ -552,8 +610,6 @@ func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 				Style: core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					return core.Style{
-						Hover:        &core.Style{Background: c.Hover()},
-						Active:       &core.Style{Background: c.Pressed()},
 						FocusVisible: ui.FocusRing(-2),
 						Disabled:     ui.Dimmed(),
 					}
@@ -630,15 +686,23 @@ func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 			if countZero {
 				manageNode = shared.Tooltip{Text: "这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。", Trigger: manageButton}
 			}
+			actionChildren := make([]core.Node, 0, 2)
+			if source.Type == "git" {
+				actionChildren = append(actionChildren, p.sourceForceUpdateButton(vm, source, idx))
+			}
+			actionChildren = append(actionChildren, manageNode)
 			actionCell := core.View{
-				TestID:   "source-actions-" + itoa(idx),
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, MinWidth: core.Pt(0)},
-				Children: []core.Node{manageNode},
+				TestID: "source-actions-" + itoa(idx),
+				Style: core.Style{
+					Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd,
+					Gap: 6, MinWidth: core.Pt(0),
+				},
+				Children: actionChildren,
 			}
 			rows = append(rows, core.View{
 				TestID: "source-card-" + itoa(idx),
 				OnPress: func(core.PressEvent) {
-					if vm.running.GetUntracked() {
+					if vm.running.GetUntracked() || vm.skillSourcesBusyNow() {
 						return
 					}
 					p.sourceEdit.openEdit(source)
@@ -684,26 +748,23 @@ func (p *skillsPanel) sourcesSection(vm *workspaceVM) core.Node {
 	})
 }
 
+// buildSourceRuleNodes：匹配规则列改为纯文字展示，名称与路径匹配写在同一段
+// 文本里（同一行起排，超宽自然换行），不再用 chips；都为空显示「匹配全部」。
 func buildSourceRuleNodes(source domain.SkillSourceConfigView) []core.Node {
 	namePatterns := source.IncludeNamePatterns
 	pathPatterns := source.IncludePathPatterns
 	if len(namePatterns) == 0 && len(pathPatterns) == 0 {
 		return []core.Node{core.Text{Content: "匹配全部", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}}
 	}
-	children := make([]core.Node, 0, 2)
+	parts := make([]string, 0, 2)
 	if len(namePatterns) > 0 {
-		chips := []core.Node{core.Text{Content: "名称", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}}
-		for _, pattern := range namePatterns {
-			chips = append(chips, boundedBadge(pattern))
-		}
-		children = append(children, shared.Toolbar(chips...))
+		parts = append(parts, "名称："+strings.Join(namePatterns, ", "))
 	}
 	if len(pathPatterns) > 0 {
-		chips := []core.Node{core.Text{Content: "路径", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}}
-		for _, pattern := range pathPatterns {
-			chips = append(chips, boundedBadge(pattern))
-		}
-		children = append(children, shared.Toolbar(chips...))
+		parts = append(parts, "路径："+strings.Join(pathPatterns, ", "))
 	}
-	return children
+	return []core.Node{core.Text{
+		Content: strings.Join(parts, "　"),
+		Style:   ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
+	}}
 }

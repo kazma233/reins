@@ -1,6 +1,6 @@
 // service_test.go：workspace 域入口的测试适配器（决策记录
 // 2026-12-13-service-shell-test-surface.md）。inner 行为由各域既有测试守护，
-// 这里只守入口内三件事：散参装配、wire 串解析报错、取消槽登记。
+// 这里只守入口内三件事：散参装配、wire 串解析报错、只读/串行入口。
 package workspace
 
 import (
@@ -14,7 +14,7 @@ func TestWorkspaceServiceShell(t *testing.T) {
 	if err := os.WriteFile(store.ConfigPath(), []byte("mcp_paths: {}\n"), 0o644); err != nil {
 		t.Fatalf("seed config: %v", err)
 	}
-	svc := NewWorkspaceService(store, &SkillDiscoveryState{}, &SkillSourceFetchCancelState{}, nil)
+	svc := NewWorkspaceService(store, &SkillDiscoveryState{}, nil)
 
 	// 正常路径：9 个位置参数装配成 RawMcpConfig——transport 在壳内解析、
 	// created_at 由壳填当前时间，其余字段原样透传。
@@ -55,12 +55,16 @@ func TestWorkspaceServiceShell(t *testing.T) {
 		t.Fatalf("解析报错不该落盘：%+v", config.Mcps)
 	}
 
-	// 取消槽：取数命令进壳即登记（先 Begin 再进 inner），取消命令空操作。
+	// 只读来源：GetSyncSkillOptions 仅读本地缓存。
 	if _, err := svc.GetSyncSkillOptions("ghost-source"); err == nil {
 		t.Fatal("ghost 来源应报错")
 	}
-	if svc.fetchCancel.cancel == nil {
-		t.Fatal("GetSyncSkillOptions 进壳应登记取消槽")
+	// 没有 git 来源时全局拉取为空操作（不刷新全局时间）。
+	result, err := svc.SyncSkillSources(true)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
 	}
-	svc.CancelSkillSourceFetch()
+	if result.Refreshed || result.FetchedAt != nil || len(result.Failed) != 0 {
+		t.Fatalf("无 git 来源应跳过：%+v", result)
+	}
 }

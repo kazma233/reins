@@ -10,9 +10,9 @@
 **And** 首页 MCP 路径表（标题「MCP 路径 · N 项」，`config.mcpPaths` 数量）：列 `名称 | 配置文件 | 前缀 | MCP`，先 `mcpPathProblems` 错误行再路径行（`mcp-path-card-N` 无卡片表面、表头对齐、hairline 分隔），空态「当前没有 MCP 路径。从预设（按工具预填）或自定义路径开始。」；服务子页 MCP 服务表（标题「MCP 服务 · N 项」，解析形态 `config.mcps` 数量，问题不计）：列 `服务 | 传输 | 摘要`，先 `mcpProblems` 错误行再服务行（`mcp-card-N`），无问题无服务显示「当前还没有 MCP 服务。」；页面上方文档级 `$zero` 问题提示条 hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。` 无删除且不成卡。  
 **And** 整页读取错误 AppLoadError（retrying=runningAction，重试 retryWorkspaceState）；不额外显示「正在检查状态...」面板级 loading 提示。  
 **When** 在服务子页渲染 MCP 服务表行。  
-**Then** 服务列 = 名称 + 有 createdAt 时第二行「新增于 {formatTimestamp}」；传输列 = `stdio`/`HTTP`/`SSE`；摘要列 = 命令或 URL（stdio `[command,...args].join(" ").trim()` 空则 `stdio`，远程 url 空则 `sse`/`http` 否则 url），有 homepage 时第二行 `主页 {homepage}`；整行或标题按钮（aria-label `编辑 MCP 服务：{name}`、disabled=loading/runningAction）打开编辑弹窗，整行 hover/active 高亮，行上无编辑/删除按钮。  
+**Then** 服务列 = 名称 + 有 createdAt 时第二行「新增于 {formatTimestamp}」；传输列 = `stdio`/`HTTP`/`SSE`；摘要列 = 命令或 URL（stdio `[command,...args].join(" ").trim()` 空则 `stdio`，远程 url 空则 `sse`/`http` 否则 url），有 homepage 时第二行 `主页 {homepage}`；整行或标题按钮（aria-label `编辑 MCP 服务：{name}`、disabled=loading/runningAction）打开编辑弹窗，整行 hover/active 高亮，标题按钮不叠加自身 hover/active 底色，行上无编辑/删除按钮。  
 **When** 在首页渲染 MCP 路径表行。  
-**Then** 名称单行截断 + Tooltip；配置文件列为等宽 `configPath` 最多两行换行截断 + Tooltip；前缀列 configPrefix 非空时等宽显示，空显示弱化 `—`；MCP 列只展示该路径配置文件里已存在的条目：登记的 server 已写入为成功色（绿色）pill `mcp-state-{name}-{pathId}`（title=detail），存在但不在登记/非 Reins 认领的条目为白色中性 pill `mcp-state-unmanaged-{name}-{pathId}`（title 说明非受管）；列内不显示「已关联 / 未关联 / 非受管」文字标签，分组只靠 pill 颜色区分；未关联（missing）不展示；路径读取失败显示 `读取失败` 危险提示（title=detail）；无可展示条目显示弱化 `—`；不显示 configType/格式说明；整行或标题按钮（aria-label `编辑 MCP 路径：{name}`、runningAction 禁用）打开编辑弹窗，整行 hover/active 高亮；无删除按钮。
+**Then** 名称单行截断 + Tooltip；配置文件列为等宽 `configPath` 最多两行换行截断 + Tooltip；前缀列 configPrefix 非空时等宽显示，空显示弱化 `—`；MCP 列只展示该路径配置文件里已存在的条目：登记的 server 已写入为成功色（绿色）pill `mcp-state-{name}-{pathId}`（title=detail），存在但不在登记/非 Reins 认领的条目为白色中性 pill `mcp-state-unmanaged-{name}-{pathId}`（title 说明非受管）；列内不显示「已关联 / 未关联 / 非受管」文字标签，分组只靠 pill 颜色区分；未关联（missing）不展示；路径读取失败显示 `读取失败` 危险提示（title=detail）；无可展示条目显示弱化 `—`；不显示 configType/格式说明；整行或标题按钮（aria-label `编辑 MCP 路径：{name}`、runningAction 禁用）打开编辑弹窗，整行 hover/active 高亮，标题按钮不叠加自身 hover/active 底色；无删除按钮。
 
 ## MCP-02 服务表单校验、解析与 payload
 
@@ -156,7 +156,7 @@
 ## MCP-18 与工作区共享行为及应用内通知
 
 **Given** 任一 MCP 写操作（创建/更新/删除服务或路径/同步）。  
-**Then** 整页锁（弹窗局部选择器/预演只锁弹窗）；成功由后台 `reloadWorkspaceState({background:true})` 与对象/矩阵状态表达；字段/表单错误与 LoadError 原位保留；操作结果错误/警告与无法归属的临时信息走应用内通知（错误与警告常驻手动关闭，其他通知 1 秒），不在列表/卡片/弹窗内预留临时结果或错误位；对话框栈叠放顺序遵循 shared-ui（确认/重命名确认叠在编辑弹窗上，预演确认叠在同步弹窗上）；Esc 只关栈顶；关闭按钮 loading/busy 时禁用；恢复焦点；无取消同步的旧批量/Abort 功能不复活。  
+**Then** 整页锁（弹窗局部选择器/预演只锁弹窗）；成功由后台 `reloadWorkspaceState({background:true})` 与对象/矩阵状态表达；字段/表单错误与 LoadError 原位保留；操作结果错误/警告与无法归属的临时信息走应用内通知（错误与警告常驻手动关闭，其他通知 3 秒），不在列表/卡片/弹窗内预留临时结果或错误位；对话框栈叠放顺序遵循 shared-ui（确认/重命名确认叠在编辑弹窗上，预演确认叠在同步弹窗上）；Esc 只关栈顶；关闭按钮 loading/busy 时禁用；恢复焦点；无取消同步的旧批量/Abort 功能不复活。  
 **And** workspace 共享状态/动作/问题卡/刷新/对话框规则由 [bdd-workspace](bdd-workspace.md) 覆盖；不重复实现格式/字段映射/判重/冲突判定于 UI，UI 只消费后端类型化结果。
 
 ## MCP-19 新增服务弹窗：未受管控 MCP 快捷回填

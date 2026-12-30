@@ -249,18 +249,42 @@ func toggleGroupChecked(checked map[string]bool, skills []domain.SyncSkillOption
 }
 
 func matchesSkillQuery(skill domain.SyncSkillOption, query string) bool {
+	description := ""
+	if skill.Description != nil {
+		description = *skill.Description
+	}
+	return matchesSkillFields(query, skill.Name, skill.RelativePath, description)
+}
+
+// matchesSkillFields 统一「搜索技能名、路径或描述」的字面口径：trim 后
+// 小写子串匹配任一字段。
+func matchesSkillFields(query string, fields ...string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(query))
 	if normalized == "" {
 		return true
 	}
-	if strings.Contains(strings.ToLower(skill.Name), normalized) ||
-		strings.Contains(strings.ToLower(skill.RelativePath), normalized) {
-		return true
-	}
-	if skill.Description != nil && strings.Contains(strings.ToLower(*skill.Description), normalized) {
-		return true
+	for _, field := range fields {
+		if strings.Contains(strings.ToLower(field), normalized) {
+			return true
+		}
 	}
 	return false
+}
+
+func matchesLinkQuery(link domain.SkillLinkAssociation, query string) bool {
+	description := ""
+	if link.Description != nil {
+		description = *link.Description
+	}
+	return matchesSkillFields(query, link.SkillName, link.SourcePath, description)
+}
+
+func matchesExternalSkillQuery(skill domain.ExternalSkillView, query string) bool {
+	description := ""
+	if skill.Description != nil {
+		description = *skill.Description
+	}
+	return matchesSkillFields(query, skill.Name, skill.Path, description)
 }
 
 func nextSectionToLoad(sections []managedSourceSection) *managedSourceSection {

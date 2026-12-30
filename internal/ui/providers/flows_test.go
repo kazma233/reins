@@ -153,6 +153,27 @@ func TestPROV01ProviderTableRowsAlignColumns(t *testing.T) {
 	}
 }
 
+func TestPROVProviderTitleAvoidsNestedHoverHighlight(t *testing.T) {
+	state := drawerState()
+	api := &fakeAPI{getStateFn: func() (*domain.ProvidersState, error) { return state, nil }}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	row := app.Find("id:provider-card-alpha")
+	title := app.Find("id:provider-edit-alpha")
+	baseRowBackground := row.Style.Background
+	baseTitleBackground := title.Style.Background
+	app.Hover("id:provider-edit-alpha")
+	row = app.Find("id:provider-card-alpha")
+	title = app.Find("id:provider-edit-alpha")
+	if !row.Hovered || row.Style.Background == baseRowBackground {
+		t.Fatalf("hovering provider title must highlight its row: hovered=%v base=%v hover=%v", row.Hovered, baseRowBackground, row.Style.Background)
+	}
+	if title.Style.Background != baseTitleBackground {
+		t.Fatalf("provider title must not add a nested hover highlight: base=%v hover=%v", baseTitleBackground, title.Style.Background)
+	}
+	app.HoverOut()
+}
+
 func TestPROV01PanelLoadSearchAndCards(t *testing.T) {
 	t.Run("loading then cards, search, sort, empty, error retry", func(t *testing.T) {
 		providerA := domain.ProviderView{

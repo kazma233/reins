@@ -35,7 +35,7 @@ type API interface {
 	SelectProjectDirectory(current *string) (*domain.WorkspaceSelection, error)
 	SelectMcpPathConfigFile(current *string) (*domain.WorkspaceSelection, error)
 
-	DiscoverGitSkills(repo string, ref *string) (*domain.SkillDiscoveryResultView, error)
+	DiscoverGitSkills(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error)
 	DiscoverLocalSkills(sourcePath string) (*domain.SkillDiscoveryResultView, error)
 	FilterDiscoveredSkills(discoveryID string, namePatterns, pathPatterns []string) (*domain.SkillDiscoveryResultView, error)
 	ImportDiscoveredSkills(discoveryID string, description *string, namePatterns, pathPatterns []string) (*domain.SkillDiscoveryResultView, error)
@@ -69,8 +69,8 @@ type API interface {
 	PreviewSourceAssociatedRemoval(sourceID string) (*domain.SourceAssociatedRemovalPreview, error)
 	UpdateSourceAssociated(sourceID string) ([]domain.SkillDistributionReceipt, error)
 	RemoveSourceSync(sourceID string, pathNames []string) (*domain.SourceSyncResult, error)
-	RefreshGitSkillSource(sourceID string) (*domain.SkillSourceRefreshResult, error)
-	CancelSkillSourceFetch() error
+	SyncSkillSources(force bool) (*domain.SkillSourceSyncResult, error)
+	RefreshGitSkillSource(sourceID string) error
 }
 
 type serviceAPI struct{ svc *domain.WorkspaceService }
@@ -123,8 +123,8 @@ func (a *serviceAPI) SelectMcpPathConfigFile(current *string) (*domain.Workspace
 	return a.svc.SelectMcpPathConfigFile(current)
 }
 
-func (a *serviceAPI) DiscoverGitSkills(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
-	return a.svc.DiscoverGitSkills(repo, ref)
+func (a *serviceAPI) DiscoverGitSkills(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error) {
+	return a.svc.DiscoverGitSkills(repo, ref, refresh)
 }
 
 func (a *serviceAPI) DiscoverLocalSkills(sourcePath string) (*domain.SkillDiscoveryResultView, error) {
@@ -241,11 +241,10 @@ func (a *serviceAPI) RemoveSourceSync(sourceID string, pathNames []string) (*dom
 	return a.svc.RemoveSourceSync(sourceID, pathNames)
 }
 
-func (a *serviceAPI) RefreshGitSkillSource(sourceID string) (*domain.SkillSourceRefreshResult, error) {
-	return a.svc.RefreshGitSkillSource(sourceID)
+func (a *serviceAPI) SyncSkillSources(force bool) (*domain.SkillSourceSyncResult, error) {
+	return a.svc.SyncSkillSources(force)
 }
 
-func (a *serviceAPI) CancelSkillSourceFetch() error {
-	a.svc.CancelSkillSourceFetch()
-	return nil
+func (a *serviceAPI) RefreshGitSkillSource(sourceID string) error {
+	return a.svc.RefreshGitSkillSource(sourceID)
 }

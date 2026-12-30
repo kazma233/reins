@@ -78,11 +78,11 @@ func (d *skillSourceEditDialog) modalBusy() bool {
 }
 
 func (d *skillSourceEditDialog) formBusy() bool {
-	return d.loading.Get() || d.vm.running.Get()
+	return d.loading.Get() || d.vm.running.Get() || d.vm.skillSourcesBusy()
 }
 
 func (d *skillSourceEditDialog) openEdit(source domain.SkillSourceConfigView) {
-	if d.vm.running.GetUntracked() {
+	if d.vm.running.GetUntracked() || d.vm.skillSourcesBusyNow() {
 		return
 	}
 	d.loading.Set(false)
@@ -252,7 +252,7 @@ func (d *skillSourceEditDialog) closeDelete() {
 }
 
 func (d *skillSourceEditDialog) confirmDelete() {
-	if d.vm.running.GetUntracked() {
+	if d.vm.running.GetUntracked() || d.vm.skillSourcesBusyNow() {
 		return
 	}
 	id := d.deleteState.targetID.GetUntracked()
@@ -405,7 +405,7 @@ func (d *skillSourceEditDialog) node() core.Node {
 		TitleFunc:       func() string { return "删除来源: " + d.deleteState.label.Get() },
 		DescriptionFunc: d.deleteDescription,
 		Busy:            func() bool { return d.vm.running.Get() },
-		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
+		Footer: confirmFooter(func() bool { return d.vm.running.Get() || d.vm.skillSourcesBusy() }, true, func() string {
 			return "确认删除"
 		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})

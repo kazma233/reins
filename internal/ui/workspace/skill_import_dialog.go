@@ -148,7 +148,7 @@ func (d *skillImportDialog) scanGit() {
 		return
 	}
 	source := skillDiscoverSource{
-		Kind: "git", Repo: d.repo.GetUntracked(), Ref: d.ref.GetUntracked(),
+		Kind: "git", Repo: d.repo.GetUntracked(), Ref: d.ref.GetUntracked(), Refresh: true,
 	}
 	d.scopedBusy.Set(true)
 	d.preview.discover(source, "发现 git skills 失败。", func() {

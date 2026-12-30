@@ -134,7 +134,7 @@ func TestDiscoverGitSkillsSmoke(t *testing.T) {
 	}
 	state := &SkillDiscoveryState{}
 	store := NewWorkspaceConfigStore()
-	result, err := DiscoverGitSkillsInner(store, state, "https://github.com/anthropics/skills.git", new("main"))
+	result, err := DiscoverGitSkillsInner(store, state, "https://github.com/anthropics/skills.git", new("main"), true)
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}

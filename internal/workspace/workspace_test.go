@@ -1818,29 +1818,43 @@ func TestGitCacheLastFetchedAtReadsRefreshMarker(t *testing.T) {
 	}
 }
 
-func TestGitCacheRefreshRespects24HourInterval(t *testing.T) {
+func TestSkillSourcesRefreshRespects12HourInterval(t *testing.T) {
 	now := time.Unix(2_000_000, 0)
-	recent := now.Add(-24*time.Hour + time.Second)
-	expired := now.Add(-24 * time.Hour)
+	recent := now.Add(-12*time.Hour + time.Second).UnixMilli()
+	expired := now.Add(-12 * time.Hour).UnixMilli()
 
-	if GitCacheRefreshIsDue(new("main"), new("main"), &recent, now) {
+	if SkillSourcesRefreshDue(&recent, now) {
 		t.Fatal("未到期不应刷新")
 	}
-	if !GitCacheRefreshIsDue(new("main"), new("main"), &expired, now) {
-		t.Fatal("到期应刷新")
+	if !SkillSourcesRefreshDue(&expired, now) {
+		t.Fatal("满 12 小时应刷新")
 	}
-	if !GitCacheRefreshIsDue(new("main"), new("release"), &recent, now) {
-		t.Fatal("ref 失配应刷新")
+	if !SkillSourcesRefreshDue(nil, now) {
+		t.Fatal("从未拉取应刷新")
 	}
-	if !GitCacheRefreshIsDue(nil, new("main"), &recent, now) {
-		t.Fatal("无 marker 应刷新")
-	}
-	if !GitCacheRefreshIsDue(new("main"), new("main"), nil, now) {
-		t.Fatal("无时间戳应刷新")
-	}
-	future := now.Add(time.Second)
-	if !GitCacheRefreshIsDue(new("main"), new("main"), &future, now) {
+	future := now.Add(time.Second).UnixMilli()
+	if !SkillSourcesRefreshDue(&future, now) {
 		t.Fatal("时钟回拨应刷新")
+	}
+}
+
+func TestSkillSourcesGlobalMarkerTimestamp(t *testing.T) {
+	store, _ := newTestStore(t, "skill-sources-global-marker")
+	if got := skillSourcesLastFetchedAtMs(store); got != nil {
+		t.Fatalf("无全局 marker 应为 nil：%+v", got)
+	}
+	if err := writeSkillSourcesRefreshMarker(store); err != nil {
+		t.Fatalf("write marker: %v", err)
+	}
+	markerPath := skillSourcesRefreshMarkerPath(store)
+	info, err := os.Stat(markerPath)
+	if err != nil {
+		t.Fatalf("stat marker: %v", err)
+	}
+	expected := info.ModTime().UnixMilli()
+	got := skillSourcesLastFetchedAtMs(store)
+	if got == nil || *got != expected {
+		t.Fatalf("全局时间：%+v != %d", got, expected)
 	}
 }
 

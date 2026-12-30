@@ -37,14 +37,14 @@ task install    # 安装到当前用户（macOS ~/Applications/Reins.app）
 - 用 NSGo 控件：优先 `ui`，其次 `base`，缺失才用 `core` 原语；不写 CSS 文件/CSS 变量/内联样式字符串、不做 DOM 测量或自写 z-index/焦点陷阱/Teleport。弹窗用 `ui.Dialog`（共享 `ConfirmDialog` 封装），浮层用 `Tooltip`/`Popover`/`Select`，列表/矩阵用 `core.List`/`core.Scroll`，图表用 `core.Canvas`。
 - 颜色/字体/圆角只从 NSGo 语义令牌取（`ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`cx.Palette()`、`ui.Type*`、`ui.Radius*`、`ui.CardStyle`），不维护自定义 `core.Theme` palette 或 `theme.go`，不写死 hex（来源固定色等少数契约除外）；浅/深色跟随系统。图标统一 `icons/lucide`，图标按钮必须有 `Label`。关键控件设置 `TestID`/`Role`/`Label` 供 `nsgotest` 选择。
 - 不做 i18n：无 `locales/` 目录与生成函数，中文文案用 Go 常量/字面量（NSGo 本地化约定的显式偏差）。
-- 交互文案/反馈遵循「页面状态优先、应用内通知兜底」（见 [2026-12-27 决策](docs/decisions/2026-12-27-feedback-principles.md)）：字段校验/表单字段错误与区域加载失败原位常驻并按输入/重试清除，加载态优先绑定触发元素 Busy/占位，操作结果错误与警告走应用内通知（常驻手动关闭，其他兜底通知 1 秒），不预留临时结果位；弹窗内失败保持打开可重试/取消；busy 时禁关。
+- 交互文案/反馈遵循「页面状态优先、应用内通知兜底」（见 [2026-12-27 决策](docs/decisions/2026-12-27-feedback-principles.md)）：字段校验/表单字段错误与区域加载失败原位常驻并按输入/重试清除，加载态优先绑定触发元素 Busy/占位，操作结果错误与警告走应用内通知（常驻手动关闭，其他兜底通知 3 秒），不预留临时结果位；弹窗内失败保持打开可重试/取消；busy 时禁关。
 - 主题/设计细节以 [ui-design-language.md](docs/context/ui-design-language.md) 与 `docs/features/shared-ui.md` 为准；旧 Wails/Vue 前端与 old `build/` 已移除，历史决策/归档文档只作背景参考，不再作为实现或行为对照来源。
 
 ## 凭据与存储边界
 
 - `providers.yaml` 的 API Key 为明文，文件即凭据边界（2026-12-26 起预览与拉取模型错误摘要不再做 `******` 脱敏，直接展示真实内容；编辑表单 `SecretInput` 仍默认遮蔽输入）。日志仍不记录请求头/响应体或 Key；预览与错误摘要属于本地可信展示面，见 [decision](docs/decisions/2026-12-26-remove-provider-key-masking.md)。
 - Reins 写入各工具配置一律用 `reins-` 前缀条目，与用户手工配置隔离。
-- 写入用户磁盘的名称是产品契约，改名即换存储位置：应用数据目录 `reins`（`config.yaml`、`providers.yaml`、git cache 所在，由 `support.ConfigDirInApp` 推导，**不得改用 NSGo 的 `cx.ConfigDir()`/`cx.DataDir()`**）、`~/.reins/session-summary-cache_v5.db`、`~/.reins/session-rows-cache_v1.db`、`~/.reins/usage-day-cache_v3.db`、git 刷新标记 `reins-last-fetch`（[完整清单](docs/context/2026-09-09-storage-and-dev-constraints.md)）。
+- 写入用户磁盘的名称是产品契约，改名即换存储位置：应用数据目录 `reins`（`config.yaml`、`providers.yaml`、git cache 所在，由 `support.ConfigDirInApp` 推导，**不得改用 NSGo 的 `cx.ConfigDir()`/`cx.DataDir()`**）、`~/.reins/session-summary-cache_v5.db`、`~/.reins/session-rows-cache_v1.db`、`~/.reins/usage-day-cache_v3.db`、git 刷新标记 `reins-last-fetch`（每来源 `<cache>/.git/` 与全局 `<appDir>/git/`，[完整清单](docs/context/2026-09-09-storage-and-dev-constraints.md)）。
 - `SessionSummary` 字段变更必须 bump 摘要缓存文件名（缓存键只看 mtime），否则旧缓存会继续反出旧字段。
 - 环境重定向（`CODEX_HOME` 等）由 `internal/agents` 持有并驱动各域路径解析；禁止 UI 另拼 HOME/默认路径，也不得把会话发现口径重新定义在副本里。
 

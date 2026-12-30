@@ -71,11 +71,11 @@
 
 ### 2.3 域入口与界面适配
 
-- 各域 `service.go` 是进程内域入口，保留参数归一/校验、诊断日志与取消槽登记：
+- 各域 `service.go` 是进程内域入口，保留参数归一/校验与诊断日志（不生成 TS 绑定；workspace 的 git 浅克隆经服务级互斥串行，无取消槽）：
   - 不生成 TS 绑定；
   - 参数使用域内 Go 类型（枚举用 `ProviderApp`/`ProviderProtocol`/`McpTransport`/`ConfigEntryKind` 等），只为确实来自配置/文件的 wire 串保留解析并保留对应报错测试；
-  - 保留诊断日志、取消槽登记（如 `CancelSkillSourceFetch`）、参数归一/校验与原有错误文案；
-  - 对应 `*_service_test.go` 继续守住入口装配/解析/取消槽。
+  - 保留诊断日志、参数归一/校验与原有错误文案；
+  - 对应 `*_service_test.go` 继续守住入口装配/解析。
 - 每个 UI 域有 `api.go`（或 `backend.go`）作为唯一域调用面：组件/控制器不直接触碰 store，只经它调用域入口；便于测试时替换 fake 入口与记录调用。
 - 旧 wire-only 约束：JSON tag 只保留给持久化/缓存仍需要的 DTO；只为 TS 绑定存在的 wire 形状断言、`$zero` 枚举占位、camelCase/omitempty 约束清理或改写。
 
@@ -100,12 +100,12 @@
   - paged list：刷新/加载更多/淘汰旧请求；`refresh` 是接管式操作；加载更多失败后停止自动重试直到错误清除或下一次成功；
   - 搜索防抖：会话列表 200ms、详情搜索 300ms（现有值，作为行为契约保留或在新功能文档中明确变更）；用 `cx.AfterFunc` + 取消信号；测试使用 `cx.Now()`/`core.AfterFunc` 与 `app.Advance`；
   - 加载耗时：共享 `LoadElapsed` 控制器保留（开始计时、定期更新已过秒数、结束停止；测试可推进时钟），生产界面不再展示“已用时”；加载态由关联元素、骨架或进度条表达；
-  - 长时间动作（skill source git 拉取）显示进度/忙碌态并支持取消，取消槽由 workspace 域管理。
+  - 长时间动作（skill source git 浅克隆拉取）显示忙碌态并串行执行，不提供取消；其他技能使用路径只读本地缓存。
 - 写操作用统一 action controller 表达忙碌/禁用、错误落位、成功后重读；错误处理遵循“页面状态优先、通知兜底”：
   - 字段校验错误在字段下方常驻、随字段变化清空、提交时一次显示全部字段错误；
   - 区域加载失败原位 `LoadError` 带重试；
   - 写成功由界面状态（列表/卡片/弹窗/矩阵/条目变化）表达，不弹提示；
-  - 操作结果类错误/警告（同步、应用、删除、导入、更新、清缓存等）与无法归属的临时信息走应用内通知：错误与警告常驻手动关闭，其他通知 1 秒；不在列表行/底部栏/弹窗内预留临时结果位或逐对象结果标记；
+  - 操作结果类错误/警告（同步、应用、删除、导入、更新、清缓存等）与无法归属的临时信息走应用内通知：错误与警告常驻手动关闭，其他通知 3 秒；不在列表行/底部栏/弹窗内预留临时结果位或逐对象结果标记；
   - 加载态优先绑定到触发按钮、关联行/单元格/内容区、骨架或进度条，不放独立状态条或“已用时”；
   - 弹窗内操作完成前不关闭弹窗，失败可重试/取消；结果文案不挤动按钮位置。
 
@@ -159,7 +159,7 @@
 - `~/.reins/session-summary-cache_v5.db`（summary v5）
 - `~/.reins/session-rows-cache_v1.db`
 - `~/.reins/usage-day-cache_v3.db`
-- git 刷新标记 key `reins-last-fetch`
+- git 刷新标记 key `reins-last-fetch`（每来源 `<cache>/.git/` 与全局 `<appDir>/git/`，全局文件内容 `skills`、mtime 为全局上次拉取时间）
 - 日志：`<config_dir>/reins/logs/app.log`，行格式 `[unix秒] LEVEL message`，静默失败；`logger.Init/Info/Error` 继续使用。
 - 5 个 env redirect（`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`、`PI_CODING_AGENT_DIR`、`DSH_HOME`）及 `HERMES_HOME` 等由 `internal/agents` 持有，经 `support.Environment` 解析；UI 不得另拼路径。
 - 不得把应用数据改到 NSGo 的 `cx.DataDir()/ConfigDir()`；不新增迁移/兼容层；旧 `agent-tools` 数据不迁移。
@@ -176,7 +176,7 @@
 
 ## 6. 测试与文档约定
 
-- 业务域：保留现有 Go 测试文件的断言与夹具；入口壳测试（service shell）守护域入口装配/解析/取消槽；wire 测试只保留持久化/缓存仍依赖的 JSON 形状。
+- 业务域：保留现有 Go 测试文件的断言与夹具；入口壳测试（service shell）守护域入口装配/解析；wire 测试只保留持久化/缓存仍依赖的 JSON 形状。
 - 界面：`nsgotest` 无窗口驱动（`Main`/`MainFunc`、`Start`/`StartApp`、`Find`/`Exists`/`Texts`/`Press`/`Type`/`Key`/`WaitFor`/`WaitForGone`/`WaitUntil`），覆盖 BDD 场景；目标平台测试（`-target macos -offscreen`/`macos`）覆盖原生 picker、输入、滚动、弹窗；`nsgo test -target macos` 首帧视觉/布局可用 `LayoutTree`/`SpanStyle`/`Drawing` 断言（不需要截图）。
 - 旧 41 个 vitest 文件的去向已在 `docs/context/nsgo-parity-matrix.md` 逐项登记（旧前端已于 2026-12-24 删除）：纯逻辑迁 Go 单测、状态机迁 Go 控制器测试、DOM 行为改写 `nsgotest`、删除需理由。
 - 文档：功能文档（`docs/features/`）写清流程、状态矩阵、校验/错误、异步/竞态、数据调用、持久化、无障碍/键盘、BDD 索引与历史背景；BDD（`docs/context/bdd-*.md`）按用户可观察结果写场景与选择器/测试名；矩阵按实现与测试证据持续更新。

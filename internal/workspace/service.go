@@ -1,23 +1,25 @@
 // service.go：workspace 域的进程内入口（命令面覆盖技能路径/MCP 路径/MCP 注册
-// 等散装模型）。职责：诊断日志、来源拉取的取消槽登记、散参 → 域内 Input 的
+// 等散装模型）。职责：诊断日志、来源拉取串行化、散参 → 域内 Input 的
 // 组装；核心行为全部在 *Inner 与共享的 BuildSync* 里。错误经 error 返回，文案
 // 由 inner 保证与既有契约逐字一致。
 package workspace
 
 import (
 	"fmt"
+	"sync"
 
 	"reins/internal/agents"
 	"reins/internal/logger"
 	"reins/internal/support"
 )
 
-// WorkspaceService：工作区分发域的进程内入口。三个运行时状态（配置
-// store、发现快照缓存、单槽取消）与对话框端口都由应用层（main）注入。
+// WorkspaceService：工作区分发域的进程内入口。运行时状态（配置 store、
+// 发现快照缓存）与对话框端口都由应用层（main）注入；git 浅克隆刷新经
+// skillSyncMu 串行，避免缓存替换相互踩踏。
 type WorkspaceService struct {
 	store       *WorkspaceConfigStore
 	discovery   *SkillDiscoveryState
-	fetchCancel *SkillSourceFetchCancelState
+	skillSyncMu sync.Mutex
 	dialog      DialogPort
 }
 
@@ -25,14 +27,12 @@ type WorkspaceService struct {
 func NewWorkspaceService(
 	store *WorkspaceConfigStore,
 	discovery *SkillDiscoveryState,
-	fetchCancel *SkillSourceFetchCancelState,
 	dialog DialogPort,
 ) *WorkspaceService {
 	return &WorkspaceService{
-		store:       store,
-		discovery:   discovery,
-		fetchCancel: fetchCancel,
-		dialog:      dialog,
+		store:     store,
+		discovery: discovery,
+		dialog:    dialog,
 	}
 }
 
@@ -119,9 +119,15 @@ func (s *WorkspaceService) SyncMcpsToPaths(input McpSyncInput) (*McpSyncResult, 
 	return SyncMcpsToPathsInner(s.store, input)
 }
 
-// DiscoverGitSkills 对齐 discover_git_skills（clone/pull 到持久缓存再扫描）。
-func (s *WorkspaceService) DiscoverGitSkills(repo string, reference *string) (*SkillDiscoveryResultView, error) {
-	return DiscoverGitSkillsInner(s.store, s.discovery, repo, reference)
+// DiscoverGitSkills 对齐 discover_git_skills：refresh=true（新增来源扫描）
+// 浅克隆到持久缓存再扫描；refresh=false（编辑来源预览）只读现有缓存。
+// 浅克隆与全局/单来源拉取共用 skillSyncMu，避免替换同一缓存目录时互相踩踏。
+func (s *WorkspaceService) DiscoverGitSkills(repo string, reference *string, refresh bool) (*SkillDiscoveryResultView, error) {
+	if refresh {
+		s.skillSyncMu.Lock()
+		defer s.skillSyncMu.Unlock()
+	}
+	return DiscoverGitSkillsInner(s.store, s.discovery, repo, reference, refresh)
 }
 
 // DiscoverLocalSkills 对齐 discover_local_skills。
@@ -148,8 +154,11 @@ func (s *WorkspaceService) ImportDiscoveredSkills(
 	return ImportDiscoveredSkillsInner(s.store, s.discovery, discoveryID, description, includeNamePatterns, includePathPatterns)
 }
 
-// ImportBatchGitSkills 对齐 import_batch_git_skills。
+// ImportBatchGitSkills 对齐 import_batch_git_skills。每个来源浅克隆与拉取共用
+// skillSyncMu 串行。
 func (s *WorkspaceService) ImportBatchGitSkills(input BatchGitSkillImportInput) (*BatchGitSkillImportResult, error) {
+	s.skillSyncMu.Lock()
+	defer s.skillSyncMu.Unlock()
 	return ImportBatchGitSkillsInner(s.store, input)
 }
 
@@ -280,12 +289,16 @@ func (s *WorkspaceService) DeleteWorkspaceMCP(serverName string) (*WorkspaceMcpM
 // DeleteSkillSource 对齐 delete_skill_source。
 func (s *WorkspaceService) DeleteSkillSource(sourceID string) (*WorkspaceState, error) {
 	logger.Info(fmt.Sprintf("delete_skill_source source_id=%s", sourceID))
+	s.skillSyncMu.Lock()
+	defer s.skillSyncMu.Unlock()
 	return DeleteSkillSourceInner(s.store, sourceID)
 }
 
 // DeleteSkillSources 对齐 delete_skill_sources。
 func (s *WorkspaceService) DeleteSkillSources(sourceIDs []string) error {
 	logger.Info(fmt.Sprintf("delete_skill_sources count=%d", len(sourceIDs)))
+	s.skillSyncMu.Lock()
+	defer s.skillSyncMu.Unlock()
 	return DeleteSkillSourcesInner(s.store, sourceIDs)
 }
 
@@ -301,8 +314,7 @@ func (s *WorkspaceService) RemoveSkillPathEntry(pathName string, entryName strin
 }
 
 // PreviewSourceAssociatedUpdate：preview_source_associated_update。来源侧
-// 「管理关联」的只读预演：只读来源的本地内容、不拉取，所以不登记取消槽
-// （拉取由前端走 refresh_git_skill_source，取消槽在那里）。
+// 「管理关联」的只读预演：只读本地缓存、不拉取。
 func (s *WorkspaceService) PreviewSourceAssociatedUpdate(sourceID string) (*SourceAssociatedUpdatePreview, error) {
 	return PreviewSourceAssociatedUpdateInner(s.store, sourceID)
 }
@@ -312,15 +324,13 @@ func (s *WorkspaceService) PreviewSourceAssociatedRemoval(sourceID string) (*Sou
 	return PreviewSourceAssociatedRemovalInner(s.store, sourceID)
 }
 
-// GetSyncSkillOptions 对齐 get_sync_skill_options：进入取数前登记取消槽，
-// 与 Rust 命令层的 fetch_cancel.begin() 同位。
+// GetSyncSkillOptions 对齐 get_sync_skill_options：只读本地缓存，不拉取。
 func (s *WorkspaceService) GetSyncSkillOptions(sourceID string) (*SyncSkillOptionsResult, error) {
-	ctx := s.fetchCancel.Begin()
-	return BuildSyncSkillOptions(ctx, s.store, sourceID)
+	return BuildSyncSkillOptions(s.store, sourceID)
 }
 
 // UpdateSourceAssociated：update_source_associated。来源侧「更新已关联路径」
-// 的执行，一次返回逐路径回执。只扫描本地目录、不拉取，所以不登记取消槽
+// 的执行，一次返回逐路径回执。只扫描本地缓存/目录、不拉取
 // （2026-12-12 新增，见决策记录 2026-12-12-skill-distribution-plan.md）。
 func (s *WorkspaceService) UpdateSourceAssociated(sourceID string) ([]SkillDistributionReceipt, error) {
 	return UpdateSourceAssociatedInner(s.store, sourceID)
@@ -344,20 +354,26 @@ func (s *WorkspaceService) RemoveSourceSync(sourceID string, pathNames []string)
 	return RemoveSourceSyncInner(s.store, sourceID, pathNames)
 }
 
-// RefreshGitSkillSource 对齐 refresh_git_skill_source：同 get_sync_skill_options，
-// 先登记取消槽再进入拉取。
-func (s *WorkspaceService) RefreshGitSkillSource(sourceID string) (*SkillSourceRefreshResult, error) {
-	ctx := s.fetchCancel.Begin()
-	return RefreshGitSkillSourceInner(ctx, s.store, sourceID)
+// SyncSkillSources 全局拉取：force=false 时按 12 小时刷新时间判断，force=true
+// 强制执行；所有 git 来源逐个浅克隆。经 skillSyncMu 串行，重入的自动检查
+// 在锁内重新判断是否到期，不会重复拉取。
+func (s *WorkspaceService) SyncSkillSources(force bool) (*SkillSourceSyncResult, error) {
+	s.skillSyncMu.Lock()
+	defer s.skillSyncMu.Unlock()
+	return SyncSkillSourcesInner(s.store, force)
 }
 
-// CancelSkillSourceFetch 对齐 cancel_skill_source_fetch：无在途拉取时是
-// 空操作，无返回值。
-func (s *WorkspaceService) CancelSkillSourceFetch() {
-	s.fetchCancel.Cancel()
+// RefreshGitSkillSource 单个来源强制浅克隆更新（不改变全局拉取时间）。
+func (s *WorkspaceService) RefreshGitSkillSource(sourceID string) error {
+	s.skillSyncMu.Lock()
+	defer s.skillSyncMu.Unlock()
+	return RefreshGitSkillSourceInner(s.store, sourceID)
 }
 
-// UpdateSkillSource 对齐 update_skill_source。
+// UpdateSkillSource 对齐 update_skill_source。改来源的 repo/ref 会改变缓存归属，
+// 与浅克隆互斥，避免替换/删除缓存时与配置变更交错。
 func (s *WorkspaceService) UpdateSkillSource(input SkillSourceMutationInput) (*WorkspaceState, error) {
+	s.skillSyncMu.Lock()
+	defer s.skillSyncMu.Unlock()
 	return UpdateSkillSourceInner(s.store, input)
 }

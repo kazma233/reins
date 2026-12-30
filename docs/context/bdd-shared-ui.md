@@ -108,7 +108,7 @@
 **When** 触发错误通知 `Error(id, message)` 或警告 `Warning(id, message)`。  
 **Then** 右下角通知浮层显示对应 TestID 通知与关闭按钮（Label「关闭通知」）；错误/警告常驻，不随 `Advance` 消失，必须点击关闭按钮（或 Esc/同 ID 替换）才移除，`Dismiss(id)` 可移除；通知文本可被读屏作为 alert 访问（所有类型均为 alert）。  
 **When** 触发普通通知 `Info(id, message)` 或 `Success(id, message)`。  
-**Then** 展示 1 秒后自动消失；同 ID 重复触发替换旧通知并重新计时。  
+**Then** 展示 3 秒后自动消失；同 ID 重复触发替换旧通知并重新计时。  
 **When** 预览/后台重读等数据状态变化导致派生 warnings 变空，或对应弹窗关闭。  
 **Then** 通过 `Dismiss(id)` 关闭同 ID 警告通知；文本未变的后台重读不重复触发；确认阶段后端 mutation warnings 与预览 warnings 合并去重后发通知。  
 **And** 通知浮层不参与页面布局、不预留占位，不挤动按钮/列表几何；根视图只挂载一个 `app-notifications` 浮层；浮层带 `Topmost`，在 Modal/弹窗打开时仍保持可见在最前且可点击关闭。

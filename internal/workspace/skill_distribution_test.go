@@ -4,7 +4,6 @@
 package workspace
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -280,9 +279,8 @@ func TestSourceUpdateRejectsUnreadableSourceContent(t *testing.T) {
 	}
 }
 
-// 执行不拉取：git 来源的缓存标记已过期时，执行仍用现有缓存——reins-last-fetch
-// 不被改写，远端新提交的技能不会出现。对照：标记确实到期——预演带回 stale
-// 但不拉取，拉取命令才把新提交带下来。
+// 执行与预演都不拉取：git 来源的缓存按本地内容出计划，远端新提交的技能
+// 直到全局/单来源浅克隆刷新才出现。
 func TestSourceUpdateExecutionDoesNotFetch(t *testing.T) {
 	_, root := newTestStore(t, "source-associated-git")
 	remote := localGitRemote(t, root)
@@ -291,7 +289,7 @@ func TestSourceUpdateExecutionDoesNotFetch(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 	store := NewWorkspaceConfigStoreAt(root)
-	store.inner.env = supportFromEnv(t)
+	store.inner.env = envOf(t)
 	writeSkillPathsConfig(t, store, fmt.Sprintf(`skill_paths:
   codex:
     dir: %s
@@ -301,7 +299,7 @@ skill_sources:
     repo: %s
 `, pathDir, quoteYAML(remote)))
 
-	if _, err := RefreshGitSkillSourceInner(context.Background(), store, "git-src"); err != nil {
+	if err := RefreshGitSkillSourceInner(store, "git-src"); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
 	cacheDir := mustGitCacheDir(t, store, remote)
@@ -338,19 +336,18 @@ skill_sources:
 		t.Fatalf("远端新提交的技能不该在执行里出现：%v", err)
 	}
 
-	// 对照：标记确实到期了——预演如实带回 stale，但同样不拉取；把远端的新
-	// 提交带下来的是拉取命令。
+	// 预演同样只读本地缓存，不拉取；单来源浅克隆更新后才带下远端新提交。
 	preview, err := PreviewSourceAssociatedUpdateInner(store, "git-src")
 	if err != nil {
 		t.Fatalf("PreviewSourceAssociatedUpdateInner: %v", err)
 	}
-	if preview.CacheState != SkillSourceCacheStale {
-		t.Fatalf("缓存已过期，预演应带回 stale：%q", preview.CacheState)
+	if len(preview.Paths) != 1 || preview.Paths[0].PathID != "codex" {
+		t.Fatalf("预演应按本地缓存给计划：%+v", preview.Paths)
 	}
 	if pathExistsFollow(filepath.Join(cacheDir, "beta")) {
 		t.Fatal("预演不该拉取")
 	}
-	if _, err := RefreshGitSkillSourceInner(context.Background(), store, "git-src"); err != nil {
+	if err := RefreshGitSkillSourceInner(store, "git-src"); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
 	if !pathExistsFollow(filepath.Join(cacheDir, "beta")) {
@@ -358,9 +355,8 @@ skill_sources:
 	}
 }
 
-// 预演只读本地缓存、不碰远端，并把缓存新鲜度带回：还没有缓存、已过期、是新
-// 的三种状态下远端不可达都照常返回。打开弹窗因此不等网络，是否拉取由前端按
-// 新鲜度决定。
+// 预演只读本地缓存、不碰远端：还没有缓存时按来源本地内容不可读报错（降级
+// 只移除）；已有缓存时无论远端是否可达、marker 是否过期都直接出计划。
 func TestSourceAssociatedPreviewReadsLocalCacheOnly(t *testing.T) {
 	_, root := newTestStore(t, "source-associated-freshness")
 	remote := localGitRemote(t, root)
@@ -369,7 +365,7 @@ func TestSourceAssociatedPreviewReadsLocalCacheOnly(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 	store := NewWorkspaceConfigStoreAt(root)
-	store.inner.env = supportFromEnv(t)
+	store.inner.env = envOf(t)
 	writeSkillPathsConfig(t, store, fmt.Sprintf(`skill_paths:
   codex:
     dir: %s
@@ -392,33 +388,21 @@ skill_sources:
 			t.Fatalf("show remote: %v", err)
 		}
 	}
-	previewWithRemoteHidden := func(want SkillSourceCacheState) *SourceAssociatedUpdatePreview {
-		t.Helper()
-		hideRemote()
-		defer showRemote()
-		preview, err := PreviewSourceAssociatedUpdateInner(store, "git-src")
-		if err != nil {
-			t.Fatalf("缓存「%s」时预演不应碰远端：%v", want, err)
-		}
-		if preview.CacheState != want {
-			t.Fatalf("缓存新鲜度：得到 %q，应为 %q（%+v）", preview.CacheState, want, preview)
-		}
-		return preview
+
+	hideRemote()
+	_, err := PreviewSourceAssociatedUpdateInner(store, "git-src")
+	if _, updateErr := UpdateSourceAssociatedInner(store, "git-src"); updateErr == nil || !strings.Contains(updateErr.Error(), "读取来源的本地内容失败") {
+		t.Fatalf("没有缓存时执行也应报来源本地内容不可读：%v", updateErr)
 	}
-	cacheGitDir := func() string {
-		t.Helper()
-		return filepath.Join(mustGitCacheDir(t, store, remote), ".git")
+	showRemote()
+	if err == nil || !strings.Contains(err.Error(), "读取来源的本地内容失败") {
+		t.Fatalf("没有缓存时预演应报来源本地内容不可读：%v", err)
+	}
+	if pathExistsFollow(filepath.Join(mustGitCacheDir(t, store, remote), ".git")) {
+		t.Fatal("预演/执行不该 clone")
 	}
 
-	// 还没有缓存：没有内容可预演，也不去 clone。
-	if preview := previewWithRemoteHidden(SkillSourceCacheMissing); len(preview.Paths) != 0 {
-		t.Fatalf("没有缓存时无可预演：%+v", preview.Paths)
-	}
-	if pathExistsFollow(cacheGitDir()) {
-		t.Fatal("预演不该 clone")
-	}
-
-	if _, err := RefreshGitSkillSourceInner(context.Background(), store, "git-src"); err != nil {
+	if err := RefreshGitSkillSourceInner(store, "git-src"); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
 	mustSymlink(t, filepath.Join(mustGitCacheDir(t, store, remote), "alpha"), filepath.Join(pathDir, "alpha"))
@@ -428,14 +412,24 @@ skill_sources:
 			t.Fatalf("预演应按本地缓存给出计划：%+v", preview)
 		}
 	}
-	assertCachedPlan(previewWithRemoteHidden(SkillSourceCacheFresh))
+	previewWithRemoteHidden := func() *SourceAssociatedUpdatePreview {
+		t.Helper()
+		hideRemote()
+		defer showRemote()
+		preview, err := PreviewSourceAssociatedUpdateInner(store, "git-src")
+		if err != nil {
+			t.Fatalf("已有缓存时预演不应碰远端：%v", err)
+		}
+		return preview
+	}
+	assertCachedPlan(previewWithRemoteHidden())
 
-	// 已过期：照样按现有缓存出计划，只是带回 stale。
+	// 即使 marker 已过期，也直接按缓存出计划、不拉取。
 	stale := time.Now().Add(-48 * time.Hour)
 	if err := os.Chtimes(refreshMarkerPath(t, store, remote), stale, stale); err != nil {
 		t.Fatalf("age marker: %v", err)
 	}
-	assertCachedPlan(previewWithRemoteHidden(SkillSourceCacheStale))
+	assertCachedPlan(previewWithRemoteHidden())
 }
 
 func receiptSkillNames(items []SkillSyncItem) []string {

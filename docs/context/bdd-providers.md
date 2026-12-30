@@ -16,7 +16,7 @@
 
 **Given** 有提供商列表行与 provider 详情。  
 **When** 点击行主体或标题按钮（aria-label 编辑提供商：名称）/键盘 Enter。  
-**Then** 打开编辑弹窗并回填该提供商（ID/label/protocol/baseUrl/apiKey/models/keyPresent）；动作 button（应用/同步）阻止冒泡不触发编辑；无 Key 时 Key 徽章与表单提示正确；runningAction 时不能打开编辑。  
+**Then** 打开编辑弹窗并回填该提供商（ID/label/protocol/baseUrl/apiKey/models/keyPresent）；动作 button（应用/同步）阻止冒泡不触发编辑；无 Key 时 Key 徽章与表单提示正确；runningAction 时不能打开编辑；标题按钮仅保留焦点环/禁用态，不叠加自身 hover/active 底色（整行高亮内无二次高亮）。  
 **And** 编辑弹窗左下「删除提供商」打开 ConfirmDialog：标题「删除提供商」，描述说明删除元数据与明文 Key、已写入工具配置不自动清理、Claude 引用会拒绝；取消不删除；确认调用 `DeleteProvider(id)`，loading 时按钮禁用，失败时弹窗保持并恢复可重试、错误走应用内通知 `provider-delete-error`（常驻手动关闭，弹窗内不预留错误位），成功关闭并后台整页 **先重读后** 回调；删除按钮创建态不显示。  
 **And** 删除被 Claude 引用时后端错误文案透传，平台保留。
 

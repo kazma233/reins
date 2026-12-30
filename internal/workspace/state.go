@@ -1,12 +1,8 @@
-// state.go：workspace 域的运行时状态（对齐 Rust 版 state/skill_discovery.rs
-// 与 skill_source_fetch.rs）：发现快照的容量上限缓存，与来源 git 拉取的单槽
-// 取消标记。两者都是进程内状态，不落盘。
+// state.go：workspace 域的运行时状态（对齐 Rust 版 state/skill_discovery.rs）：
+// 发现快照的容量上限缓存。进程内状态，不落盘。
 package workspace
 
-import (
-	"context"
-	"sync"
-)
+import "sync"
 
 // maxSnapshots：发现快照只在弹窗打开期间被消费，id 重新发现后不复用；限制
 // 容量防止反复点击「发现」把快照无界堆积。
@@ -72,34 +68,4 @@ func (s *SkillDiscoveryState) Remove(discoveryID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.snapshots.remove(discoveryID)
-}
-
-// SkillSourceFetchCancelState：skill 来源 git 拉取的取消槽。同一时刻只有一个
-// 在途拉取（弹窗 busy 串行保证），单槽足够：Begin 每次换新 context，被换下
-// 的旧拉取自然不可再取消；Cancel 只作用于当前槽，没有在途拉取时是无害的
-// 空操作。Rust 的 CancelCheck+AtomicBool 在 Go 侧统一为 context.Context +
-// context.Canceled（与 session/providers 域同惯例）。
-type SkillSourceFetchCancelState struct {
-	mu     sync.Mutex
-	cancel context.CancelFunc
-}
-
-// Begin 登记一次新拉取并返回它的 context；上一次在途拉取被永久换下（不取消
-// ——Rust 语义：被换下的旧标记不再有人能置位，旧拉取自己跑完）。换下的
-// cancel 不再被调用，context 资源随拉取方一同消亡，可接受。
-func (s *SkillSourceFetchCancelState) Begin() context.Context {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
-	return ctx
-}
-
-// Cancel 取消当前在途拉取；没有在途拉取时是空操作。
-func (s *SkillSourceFetchCancelState) Cancel() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cancel != nil {
-		s.cancel()
-	}
 }

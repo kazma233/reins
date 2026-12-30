@@ -336,13 +336,6 @@ func (d *skillPathManageDialog) retrySection(sourceID string) {
 	d.pumpSectionLoading()
 }
 
-func (d *skillPathManageDialog) cancelFetch() {
-	api := d.api
-	scopedAction(d.cx, func() (bool, error) {
-		return true, api.CancelSkillSourceFetch()
-	}, func(bool, error) {})
-}
-
 func (d *skillPathManageDialog) setSearch(value string) {
 	d.search.Set(value)
 	trimmed := strings.TrimSpace(value)
@@ -355,6 +348,11 @@ func (d *skillPathManageDialog) setSearch(value string) {
 	copy(next, sections)
 	for i := range next {
 		if !next[i].Loaded {
+			// 未加载来源也展开以进入加载队列，搜索才能覆盖所有来源。
+			if !next[i].Expanded {
+				next[i].Expanded = true
+				changed = true
+			}
 			continue
 		}
 		for _, skill := range next[i].Skills {
@@ -369,6 +367,9 @@ func (d *skillPathManageDialog) setSearch(value string) {
 	}
 	if changed {
 		d.sections.Set(next)
+	}
+	if !d.readOnly() {
+		d.pumpSectionLoading()
 	}
 }
 
@@ -534,6 +535,9 @@ func (d *skillPathManageDialog) executeApply(input domain.SkillPathChangeInput, 
 			d.vm.reload(d.vm.cx, true, func() {
 				if !d.cx.Disposed() {
 					d.applying.Set(false)
+					if strings.TrimSpace(d.search.GetUntracked()) != "" {
+						d.pumpSectionLoading()
+					}
 				}
 			})
 		})
@@ -612,8 +616,8 @@ func (d *skillPathManageDialog) removalPrompt() (eyebrow, title, desc, confirm s
 	return "移除确认", "移除 " + name, "只删除这条目录链接，来源目录和其中的技能内容不会被删除。", "确认移除"
 }
 
-func (d *skillPathManageDialog) node() core.Node {
-	searchInput := ui.Input{
+func (d *skillPathManageDialog) searchInput() core.Node {
+	return ui.Input{
 		Value: d.search.Get, OnChange: d.setSearch,
 		Placeholder: "搜索技能名、路径或描述", Label: "搜索技能",
 		TestID: "skill-manage-search",
@@ -622,13 +626,10 @@ func (d *skillPathManageDialog) node() core.Node {
 		},
 		Style: core.Style{Width: core.Pt(280)},
 	}
+}
+
+func (d *skillPathManageDialog) node() core.Node {
 	body := []core.Node{
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			if len(d.sections.Get()) == 0 {
-				return core.Group(nil)
-			}
-			return searchInput
-		}),
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			if d.loading.Get() && d.content.Get() == nil {
 				return loadingNote("", "正在读取技能路径内容...")
@@ -755,21 +756,39 @@ func (d *skillPathManageDialog) footerNodes() []core.Node {
 
 func (d *skillPathManageDialog) contentBody(cx *core.Scope, content *domain.SkillPathContent) core.Node {
 	children := []core.Node{}
+	var note core.Node
 	if content.DirLinkTarget != nil {
-		note := "该技能路径的目录是软链接，内容由链接另一端负责"
+		noteText := "该技能路径的目录是软链接，内容由链接另一端负责"
 		if content.LinkedPathID != nil {
-			note += "（归属于技能路径 " + *content.LinkedPathID + "）"
+			noteText += "（归属于技能路径 " + *content.LinkedPathID + "）"
 		}
-		note += "。这里只读展示，请到所有者路径管理。"
-		children = append(children, core.View{TestID: "skill-manage-alias-note", Children: []core.Node{
-			core.Text{Content: note, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
-		}})
+		noteText += "。这里只读展示，请到所有者路径管理。"
+		note = core.View{TestID: "skill-manage-alias-note", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Text{Content: noteText, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
+		}}
 	} else {
-		children = append(children, core.HStack(core.Style{Gap: 6},
-			core.Text{Content: "勾选即为期望状态；取消已装技能会在应用时移除", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
+		note = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+			shared.Tooltip{
+				Text:    "勾选即为期望状态；取消已装技能会在应用时移除",
+				Trigger: core.Text{Content: "勾选即为期望状态；取消已装技能会在应用时移除", MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
+			},
 			shared.InfoTip("未勾选的新技能不会安装。每个来源独立收敛，失败不影响其他来源。单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加。"),
-		))
+		}}
 	}
+	searchSlot := core.View{
+		Style: core.Style{FlexShrink: core.NoShrink},
+		Children: []core.Node{core.Show{
+			When: func() bool { return len(d.sections.Get()) > 0 },
+			Then: func(*core.Scope) core.Node { return d.searchInput() },
+		}},
+	}
+	children = append(children, core.View{
+		TestID: "skill-manage-toolbar",
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(0),
+		},
+		Children: []core.Node{note, searchSlot},
+	})
 	children = append(children, core.Dynamic(func(cx *core.Scope) core.Node {
 		return d.sectionsView(cx, content)
 	}))
@@ -916,7 +935,13 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			Children: sourcesChildren,
 		})
 	}
-	unmanaged := unmanagedLinks(links, sectionsOrder)
+	unmanagedAll := unmanagedLinks(links, sectionsOrder)
+	unmanaged := make([]domain.SkillLinkAssociation, 0, len(unmanagedAll))
+	for _, link := range unmanagedAll {
+		if matchesLinkQuery(link, search) {
+			unmanaged = append(unmanaged, link)
+		}
+	}
 	if len(unmanaged) > 0 {
 		rows := make([]core.Node, 0, len(unmanaged)+1)
 		rows = append(rows, core.View{
@@ -945,13 +970,19 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			c, "skill-manage-unmanaged-section", "非受管链接", itoa(len(unmanaged))+" 项", rows,
 		))
 	}
-	if len(content.ExternalSkills) > 0 {
-		rows := make([]core.Node, 0, len(content.ExternalSkills)+1)
+	external := make([]domain.ExternalSkillView, 0, len(content.ExternalSkills))
+	for _, skill := range content.ExternalSkills {
+		if matchesExternalSkillQuery(skill, search) {
+			external = append(external, skill)
+		}
+	}
+	if len(external) > 0 {
+		rows := make([]core.Node, 0, len(external)+1)
 		rows = append(rows, core.View{
 			Style:    core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 6}},
 			Children: []core.Node{shared.Muted("这些是路径里直接存在的真实技能目录，不是 Reins 写入的链接。删除会移除目录内容。")},
 		})
-		for _, snapshotSkill := range content.ExternalSkills {
+		for _, snapshotSkill := range external {
 			skill := snapshotSkill
 			var action core.Node
 			if !readOnly {
@@ -972,16 +1003,19 @@ func (d *skillPathManageDialog) sectionsView(cx *core.Scope, content *domain.Ski
 			)))
 		}
 		sectionsOut = append(sectionsOut, manageFlatSection(
-			c, "skill-manage-external-section", "外部技能", itoa(len(content.ExternalSkills))+" 项", rows,
+			c, "skill-manage-external-section", "外部技能", itoa(len(external))+" 项", rows,
 		))
 	}
-	if len(sections) == 0 && len(unmanaged) == 0 && len(content.ExternalSkills) == 0 {
+	if len(sections) == 0 && len(unmanagedAll) == 0 && len(content.ExternalSkills) == 0 {
 		if !readOnly {
 			if len(d.sourcesSnapshot()) == 0 {
 				return shared.Muted("还没有登记技能来源。先在来源列表「新增来源」，再回来管理技能。")
 			}
 			return shared.Muted("这个路径还是空的。")
 		}
+	}
+	if len(sectionsOut) == 0 && strings.TrimSpace(search) != "" {
+		return shared.Muted("没有匹配的技能。")
 	}
 	return shared.StackGap(14, sectionsOut...)
 }
@@ -1084,10 +1118,8 @@ func (d *skillPathManageDialog) sectionBody(
 ) []core.Node {
 	children := []core.Node{}
 	if section.Loading {
-		children = append(children, withTestID("skill-manage-section-loading", shared.Row(
-			shared.Muted("正在读取来源技能..."),
-			ui.Button{Text: "取消拉取", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "skill-manage-cancel-fetch", OnPress: d.cancelFetch},
-		)))
+		children = append(children, withTestID("skill-manage-section-loading",
+			shared.Muted("正在读取来源技能...")))
 		return children
 	}
 	if !section.Loaded {
@@ -1099,7 +1131,17 @@ func (d *skillPathManageDialog) sectionBody(
 			children = append(children, shared.Muted("这个路径还没有该来源的技能。"))
 			return children
 		}
-		for _, snapshotLink := range sectionLinksList {
+		visibleLinks := make([]domain.SkillLinkAssociation, 0, len(sectionLinksList))
+		for _, link := range sectionLinksList {
+			if matchesLinkQuery(link, search) {
+				visibleLinks = append(visibleLinks, link)
+			}
+		}
+		if len(visibleLinks) == 0 {
+			children = append(children, shared.Muted("没有匹配的技能。"))
+			return children
+		}
+		for _, snapshotLink := range visibleLinks {
 			link := snapshotLink
 			info := skillLinkStateLabel(link.State)
 			var action core.Node
@@ -1125,22 +1167,14 @@ func (d *skillPathManageDialog) sectionBody(
 	}
 	visibleMatched := make([]domain.SyncSkillOption, 0)
 	visibleUnmatched := make([]domain.SyncSkillOption, 0)
-	totalUnmatched := 0
 	for _, skill := range section.Skills {
 		if skill.Matched {
 			if matchesSkillQuery(skill, search) {
 				visibleMatched = append(visibleMatched, skill)
 			}
-		} else {
-			totalUnmatched++
-			if matchesSkillQuery(skill, search) {
-				visibleUnmatched = append(visibleUnmatched, skill)
-			}
+		} else if matchesSkillQuery(skill, search) {
+			visibleUnmatched = append(visibleUnmatched, skill)
 		}
-	}
-	if len(visibleMatched) == 0 && len(visibleUnmatched) == 0 {
-		children = append(children, shared.Muted("没有匹配的技能。"))
-		return children
 	}
 	renderSkillRow := func(skill domain.SyncSkillOption) core.Node {
 		link := installedLinkForSkill(links, section.SourceID, sourceOrder, skill)
@@ -1225,7 +1259,7 @@ func (d *skillPathManageDialog) sectionBody(
 			}(),
 		}))
 	}
-	if totalUnmatched > 0 {
+	if len(visibleUnmatched) > 0 {
 		children = append(children, skillGroup(skillGroupProps{
 			selectAll: ui.Checkbox{
 				Checked:       func() bool { return d.groupSelection(section.SourceID, false).Checked },
@@ -1249,12 +1283,18 @@ func (d *skillPathManageDialog) sectionBody(
 				expanded:      func() bool { return d.unmatchedIsOpen(section.SourceID) },
 				onToggle:      func() { d.toggleUnmatched(section.SourceID) },
 				testID:        "skill-manage-unmatched-toggle-" + section.SourceID,
-				expandLabel:   "展开未匹配 " + itoa(totalUnmatched) + " 项",
-				collapseLabel: "收起未匹配 " + itoa(totalUnmatched) + " 项",
+				expandLabel:   "展开未匹配 " + itoa(len(visibleUnmatched)) + " 项",
+				collapseLabel: "收起未匹配 " + itoa(len(visibleUnmatched)) + " 项",
 			},
 		}))
 	}
-	missingLinks := sourceMissingLinks(links, section.SourceID, sourceOrder)
+	missingAll := sourceMissingLinks(links, section.SourceID, sourceOrder)
+	missingLinks := make([]domain.SkillLinkAssociation, 0, len(missingAll))
+	for _, link := range missingAll {
+		if matchesLinkQuery(link, search) {
+			missingLinks = append(missingLinks, link)
+		}
+	}
 	if len(missingLinks) > 0 {
 		rows := make([]core.Node, 0, len(missingLinks))
 		for _, snapshotLink := range missingLinks {
@@ -1278,6 +1318,9 @@ func (d *skillPathManageDialog) sectionBody(
 			core.Text{Content: "待清理 " + itoa(len(missingLinks)) + " 项", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold}).Merge(core.Style{Color: core.ColorTextMuted})},
 			shared.Muted("链接还在，但来源里已经没有这个技能。移除只删链接，来源目录不受影响。"),
 		}, rows...)...)))
+	}
+	if len(visibleMatched) == 0 && len(visibleUnmatched) == 0 && len(missingLinks) == 0 {
+		children = append(children, shared.Muted("没有匹配的技能。"))
 	}
 	return children
 }

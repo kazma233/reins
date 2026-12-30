@@ -27,7 +27,7 @@ type fakeWorkspaceAPI struct {
 	onSelectProjectDirectory          func(current *string) (*domain.WorkspaceSelection, error)
 	onSelectMcpPathConfigFile         func(current *string) (*domain.WorkspaceSelection, error)
 
-	onDiscoverGitSkills      func(repo string, ref *string) (*domain.SkillDiscoveryResultView, error)
+	onDiscoverGitSkills      func(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error)
 	onDiscoverLocalSkills    func(path string) (*domain.SkillDiscoveryResultView, error)
 	onFilterDiscoveredSkills func(id string, name, path []string) (*domain.SkillDiscoveryResultView, error)
 	onImportDiscoveredSkills func(id string, description *string, name, path []string) (*domain.SkillDiscoveryResultView, error)
@@ -59,8 +59,8 @@ type fakeWorkspaceAPI struct {
 	onPreviewSourceAssociatedRemoval func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error)
 	onUpdateSourceAssociated         func(sourceID string) ([]domain.SkillDistributionReceipt, error)
 	onRemoveSourceSync               func(sourceID string, pathNames []string) (*domain.SourceSyncResult, error)
-	onRefreshGitSkillSource          func(sourceID string) (*domain.SkillSourceRefreshResult, error)
-	onCancelSkillSourceFetch         func() error
+	onSyncSkillSources               func(force bool) (*domain.SkillSourceSyncResult, error)
+	onRefreshGitSkillSource          func(sourceID string) error
 }
 
 func newFakeAPI(state *domain.WorkspaceState) *fakeWorkspaceAPI {
@@ -189,10 +189,10 @@ func (f *fakeWorkspaceAPI) SelectMcpPathConfigFile(current *string) (*domain.Wor
 	}
 	return nil, nil
 }
-func (f *fakeWorkspaceAPI) DiscoverGitSkills(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
-	f.record("DiscoverGitSkills", repo, ref)
+func (f *fakeWorkspaceAPI) DiscoverGitSkills(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error) {
+	f.record("DiscoverGitSkills", repo, ref, refresh)
 	if f.onDiscoverGitSkills != nil {
-		return f.onDiscoverGitSkills(repo, ref)
+		return f.onDiscoverGitSkills(repo, ref, refresh)
 	}
 	return nil, nil
 }
@@ -362,7 +362,7 @@ func (f *fakeWorkspaceAPI) PreviewSourceAssociatedUpdate(sourceID string) (*doma
 	if f.onPreviewSourceAssociatedUpdate != nil {
 		return f.onPreviewSourceAssociatedUpdate(sourceID)
 	}
-	return &domain.SourceAssociatedUpdatePreview{Paths: []domain.SourceAssociatedUpdatePath{}, Warnings: []string{}, CacheState: domain.SkillSourceCacheFresh}, nil
+	return &domain.SourceAssociatedUpdatePreview{Paths: []domain.SourceAssociatedUpdatePath{}, Warnings: []string{}}, nil
 }
 func (f *fakeWorkspaceAPI) PreviewSourceAssociatedRemoval(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
 	f.record("PreviewSourceAssociatedRemoval", sourceID)
@@ -385,17 +385,18 @@ func (f *fakeWorkspaceAPI) RemoveSourceSync(sourceID string, pathNames []string)
 	}
 	return &domain.SourceSyncResult{Removed: []domain.SkillSyncItem{}}, nil
 }
-func (f *fakeWorkspaceAPI) RefreshGitSkillSource(sourceID string) (*domain.SkillSourceRefreshResult, error) {
+func (f *fakeWorkspaceAPI) SyncSkillSources(force bool) (*domain.SkillSourceSyncResult, error) {
+	f.record("SyncSkillSources", force)
+	if f.onSyncSkillSources != nil {
+		return f.onSyncSkillSources(force)
+	}
+	return &domain.SkillSourceSyncResult{Refreshed: false, Failed: []domain.SkillSourceSyncFailure{}}, nil
+}
+
+func (f *fakeWorkspaceAPI) RefreshGitSkillSource(sourceID string) error {
 	f.record("RefreshGitSkillSource", sourceID)
 	if f.onRefreshGitSkillSource != nil {
 		return f.onRefreshGitSkillSource(sourceID)
-	}
-	return &domain.SkillSourceRefreshResult{}, nil
-}
-func (f *fakeWorkspaceAPI) CancelSkillSourceFetch() error {
-	f.record("CancelSkillSourceFetch")
-	if f.onCancelSkillSourceFetch != nil {
-		return f.onCancelSkillSourceFetch()
 	}
 	return nil
 }

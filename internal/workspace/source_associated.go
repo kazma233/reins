@@ -12,10 +12,8 @@ import (
 )
 
 // PreviewSourceAssociatedUpdateInner：来源侧「更新已关联路径」预演，即分发
-// 计划的呈现。只读来源的本地内容（git 来源读现有缓存），不 fetch / clone——
-// 打开弹窗不等网络，是否拉取由前端决定。git 缓存的新鲜度随预演带回：
-// missing = 还没有缓存，没有内容可预演，需先拉取；stale = 到了刷新时间。
-// 冲突路径整条跳过（skipReason=conflict），别名路径跳过（skipReason=alias）。
+// 计划的呈现。只读本地缓存，不 fetch / clone。冲突路径整条跳过
+// （skipReason=conflict），别名路径跳过（skipReason=alias）。
 // 计数是净变化：新增=匹配但未装，移除=已装但不再匹配，刷新=已装且仍匹配。
 func PreviewSourceAssociatedUpdateInner(
 	store *WorkspaceConfigStore,
@@ -37,15 +35,6 @@ func PreviewSourceAssociatedUpdateInner(
 	preview := &SourceAssociatedUpdatePreview{
 		Paths:    []SourceAssociatedUpdatePath{},
 		Warnings: []string{},
-	}
-	if source.Kind == rawSourceKindGit {
-		preview.CacheState, err = gitCacheFreshness(store, source)
-		if err != nil {
-			return nil, err
-		}
-		if preview.CacheState == SkillSourceCacheMissing {
-			return preview, nil
-		}
 	}
 	discovered, err := DiscoverSkillsInDirectory(sourceRoot)
 	if err != nil {

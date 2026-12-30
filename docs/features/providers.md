@@ -41,7 +41,7 @@
 - 列表表格以 provider.id 为稳定键；过滤后无结果：`没有匹配的提供商。`；无任何提供商：`还没有聚合提供商。点击「新增提供商」添加 OpenRouter、自建网关等。`。
 - 表格式列表（`providers-table`）：单行表头 `providers-table-header`（提供商 / 协议 / Base URL / 模型 / Key / 已应用 / 操作，caption 弱化）+ 每个 provider 一行（`provider-card-{id}`，保留原 TestID 供既有交互测试），行间 hairline，整行 hover/active 高亮；不渲染卡片表面/阴影/网格。列宽用 flex 分配（提供商与 Base URL 可伸缩、协议/模型/Key/操作固定列宽），长值在单元格内单行尾省略 + 完整 Tooltip。
 - 行内容：
-  - 整行可点击打开编辑（runningAction 忽略点击）；提供商列上行为标题按钮（Label `编辑提供商：{label}`，disabled=runningAction，动作按钮阻止触发编辑），标题单行尾省略 + 完整 Tooltip；下行为 `ID：{id}`（等宽单行尾省略 + 完整 Tooltip）。
+  - 整行可点击打开编辑（runningAction 忽略点击）；提供商列上行为标题按钮（Label `编辑提供商：{label}`，disabled=runningAction，动作按钮阻止触发编辑，仅保留焦点环与禁用态、不叠加自身 hover/active 底色避免整行高亮内二次高亮），标题单行尾省略 + 完整 Tooltip；下行为 `ID：{id}`（等宽单行尾省略 + 完整 Tooltip）。
   - 协议列：`protocolLabel(protocol)`（caption 最多 2 行尾省略 + Tooltip）；Base URL 列：`{baseUrl}`（等宽最多 3 行尾省略 + Tooltip）。
   - 模型列：`{模型数} 个模型`（caption）；Key 列：「已设 Key」（`apiKey.trim()` 非空、applied 语义色）/「未设 Key」（muted）徽章。
   - 已应用列：`providerAppliedTargets(state, provider.id)` 非空（已应用 + 配置有偏差的受管条目，外部不计）→ 每个目标 chip（非 DSH 为 `appLabel`；DSH 显示 `appLabel · profile`，不带鲸鱼 logo；按钮点击阻止冒泡并打开工具配置抽屉并定位对应目标卡片 `Ref.ScrollTo`，TestID 目标 key 后缀）；无 →「尚未应用到任何工具」；多 chip（含同一 DSH 的多个 profile）在列内自动换行，整行仍保持对齐。

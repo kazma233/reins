@@ -17,6 +17,10 @@ import (
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
+// testClockBase 是 nsgotest 默认 ManualClock 的起点（2026-01-01 UTC）；涉及
+// 全局拉取 12 小时判断的夹具都相对它计算，不依赖真实墙钟。
+var testClockBase = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
 func emptyState() *domain.WorkspaceState {
 	return &domain.WorkspaceState{
 		Document: &domain.WorkspaceConfigDocument{
@@ -385,7 +389,7 @@ func TestSKILLS04SkillPathCreateEditValidationAndDelete(t *testing.T) {
 
 func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 	api := newFakeAPI(emptyState())
-	api.onDiscoverGitSkills = func(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
+	api.onDiscoverGitSkills = func(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error) {
 		return &domain.SkillDiscoveryResultView{
 			DiscoveryID: "disc-1", Repo: repo, Ref: ref,
 			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
@@ -435,6 +439,9 @@ func TestSKILLS07ImportDialogModesAndDebounce(t *testing.T) {
 	app.Type("id:skill-import-repo", "https://example.com/acme/skills.git")
 	app.Press("id:skill-import-scan")
 	waitExists(t, app, "text:将导入 2 个 skills · 排除 1 项")
+	if args := api.args("DiscoverGitSkills"); len(args) != 3 || args[2] != true {
+		t.Fatalf("新增来源扫描应带 refresh=true：%#v", args)
+	}
 	if app.Exists("id:discovery-included-list") == false || app.Exists("id:discovery-excluded-list") == false {
 		t.Fatal("discovery preview columns missing")
 	}
@@ -508,7 +515,7 @@ func TestSKILLS09SourceEditDeleteAndExport(t *testing.T) {
 		{Type: "git", ID: "git-2", Repo: "https://github.com/acme/other.git", Ref: nil, Label: "https://github.com/acme/other.git · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
 	api := newFakeAPI(state)
-	api.onDiscoverGitSkills = func(repo string, ref *string) (*domain.SkillDiscoveryResultView, error) {
+	api.onDiscoverGitSkills = func(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error) {
 		return &domain.SkillDiscoveryResultView{DiscoveryID: "d-edit", Repo: repo, Ref: ref, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Skills: []domain.DiscoveredSkill{{Name: "alpha", RelativePath: "alpha"}}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
 	}
 	api.onFilterDiscoveredSkills = func(id string, name, path []string) (*domain.SkillDiscoveryResultView, error) {
@@ -603,6 +610,9 @@ func TestSKILLS09SourceEditDeleteAndExport(t *testing.T) {
 	waitExists(t, app, "text:将导入 1 个 skills · 匹配 2 项")
 	if api.count("DiscoverGitSkills") != 1 || api.count("FilterDiscoveredSkills") != 1 {
 		t.Fatalf("auto preview calls discover=%d filter=%d", api.count("DiscoverGitSkills"), api.count("FilterDiscoveredSkills"))
+	}
+	if args := api.args("DiscoverGitSkills"); len(args) != 3 || args[2] != false {
+		t.Fatalf("编辑来源预览应只读缓存（refresh=false）：%#v", args)
 	}
 	if got := app.Find("id:source-edit-ref").Text; got != "dev" {
 		t.Fatalf("source edit ref = %q", got)
@@ -1713,14 +1723,15 @@ func TestMCP10MCPMatrixSyncPreviewConfirmExecuteAndPureRefresh(t *testing.T) {
 
 func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 	state := emptyState()
+	recent := testClockBase.Add(-time.Hour).UnixMilli()
+	state.SkillSourcesLastFetchedAt = &recent
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new("main"), Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
 		return &domain.SourceAssociatedUpdatePreview{
-			CacheState: domain.SkillSourceCacheFresh,
-			Warnings:   []string{"来源警告1"},
+			Warnings: []string{"来源警告1"},
 			Paths: []domain.SourceAssociatedUpdatePath{
 				{PathID: "codex", Dir: "/codex", AddCount: 1, RemoveCount: 1, RefreshCount: 0},
 				{PathID: "brokenpath", Dir: "/broken", AddCount: 0, RemoveCount: 0, RefreshCount: 1},
@@ -1766,8 +1777,8 @@ func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 	if api.count("PreviewSourceAssociatedUpdate") != 1 || api.count("PreviewSourceAssociatedRemoval") != 1 {
 		t.Fatalf("dual previews not loaded in parallel: %d / %d", api.count("PreviewSourceAssociatedUpdate"), api.count("PreviewSourceAssociatedRemoval"))
 	}
-	if api.count("RefreshGitSkillSource") != 0 {
-		t.Fatal("fresh cache must not pull")
+	if api.count("RefreshGitSkillSource") != 0 || api.count("SyncSkillSources") != 0 {
+		t.Fatal("管理关联打开不得拉取任何来源")
 	}
 	waitExists(t, app, "text:将更新 2 条，跳过 2 条")
 	waitExists(t, app, "text:关联路径 5 条")
@@ -1844,45 +1855,33 @@ func TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval(t *testing.T) {
 	}
 }
 
-func TestSKILLS16SourceAssociatedStaleCancelAndDegraded(t *testing.T) {
-	// Stale cache auto pull canceled -> notice and no auto pull again.
+func TestSKILLS16SourceAssociatedNoPullAndDegraded(t *testing.T) {
+	// 预演只读本地缓存：不自动拉取，也没有强制刷新/取消拉取入口。
 	state := emptyState()
+	recent := testClockBase.Add(-time.Hour).UnixMilli()
+	state.SkillSourcesLastFetchedAt = &recent
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Label: "repo · main", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
-		return &domain.SourceAssociatedUpdatePreview{CacheState: domain.SkillSourceCacheStale, Paths: []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex"}}}, nil
+		return &domain.SourceAssociatedUpdatePreview{Paths: []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex", AddCount: 1}}}, nil
 	}
 	api.onPreviewSourceAssociatedRemoval = func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
 		return &domain.SourceAssociatedRemovalPreview{Paths: []domain.SourceAssociatedRemovalPath{{PathID: "codex", Links: []domain.SkillSyncItem{{SkillName: "old"}}}}}, nil
-	}
-	api.onRefreshGitSkillSource = func(sourceID string) (*domain.SkillSourceRefreshResult, error) {
-		return &domain.SkillSourceRefreshResult{Cancelled: true}, nil
 	}
 	app := startSkillsView(t, api)
 	openSkillSources(t, app)
 	waitExists(t, app, "id:source-manage-0")
 	app.Press("id:source-manage-0")
 	waitExists(t, app, "id:source-associated-dialog")
-	waitExists(t, app, "id:source-associated-pull")
-	if !app.Exists("id:source-associated-pull >> text:已取消拉取，当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。") {
-		t.Fatal("cancel pull info notification missing")
+	waitExists(t, app, "text:将更新 1 条，跳过 0 条")
+	if api.count("RefreshGitSkillSource") != 0 || api.count("SyncSkillSources") != 0 {
+		t.Fatalf("管理关联不得主动拉取：refresh=%d global=%d", api.count("RefreshGitSkillSource"), api.count("SyncSkillSources"))
 	}
-	if app.Exists("id:source-associated-dialog >> text:已取消拉取") {
-		t.Fatal("pull cancel notice must not occupy a dialog slot")
+	if app.Exists("id:source-associated-force-refresh") || app.Exists("id:source-associated-cancel-fetch") {
+		t.Fatal("管理关联弹窗不应再有拉取相关按钮")
 	}
-	if api.count("RefreshGitSkillSource") != 1 {
-		t.Fatalf("auto pull calls = %d", api.count("RefreshGitSkillSource"))
-	}
-	// Ordinary notification disappears after 1s; force refresh still pulls again.
-	app.Advance(2 * time.Second)
-	waitGone(t, app, "id:source-associated-pull")
-	api.onRefreshGitSkillSource = func(sourceID string) (*domain.SkillSourceRefreshResult, error) {
-		return &domain.SkillSourceRefreshResult{}, nil
-	}
-	app.Press("id:source-associated-force-refresh")
-	app.WaitUntil(3*time.Second, func() bool { return api.count("RefreshGitSkillSource") == 2 })
 	app.Press("id:source-associated-close")
 	waitGone(t, app, "id:source-associated-dialog")
 
@@ -1920,9 +1919,8 @@ func TestSKILLS16SourceAssociatedWarningsFollowDataAndClose(t *testing.T) {
 		ws := append([]string{}, warnings...)
 		mu.Unlock()
 		return &domain.SourceAssociatedUpdatePreview{
-			CacheState: domain.SkillSourceCacheFresh,
-			Warnings:   ws,
-			Paths:      []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex", AddCount: 1}},
+			Warnings: ws,
+			Paths:    []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex", AddCount: 1}},
 		}, nil
 	}
 	api.onPreviewSourceAssociatedRemoval = func(sourceID string) (*domain.SourceAssociatedRemovalPreview, error) {
@@ -2012,7 +2010,7 @@ func TestMCP13RealServiceMatrixSyncWritesAndRemovesConfig(t *testing.T) {
 	if err := os.WriteFile(store.ConfigPath(), []byte(yaml), 0o666); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	svc := domain.NewWorkspaceService(store, &domain.SkillDiscoveryState{}, &domain.SkillSourceFetchCancelState{}, fakeDialogPort{})
+	svc := domain.NewWorkspaceService(store, &domain.SkillDiscoveryState{}, fakeDialogPort{})
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		notifier := shared.NewNotifier(cx)
 		return workspaceTestRoot(notifier, McpView(cx, svc, notifier))
@@ -2120,6 +2118,13 @@ func TestSKILLS03OverviewErrorAliasReadOnly(t *testing.T) {
 	if app.Exists("id:skill-manage-unloaded-remove-alpha") {
 		t.Fatal("alias path must not offer remove")
 	}
+	app.Type("id:skill-manage-search", "zzz")
+	waitExists(t, app, "text:没有匹配的技能。")
+	if app.Exists("text:/sources\\/s1\\/alpha/") {
+		t.Fatal("alias path must filter existing link rows by search")
+	}
+	app.Clear("id:skill-manage-search")
+	waitExists(t, app, "text:/sources\\/s1\\/alpha/")
 }
 
 func TestSKILLS03PathTableMergesExternalAndPendingCounts(t *testing.T) {

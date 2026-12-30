@@ -71,13 +71,14 @@ source ID 由后端生成 UUID。配置只保存 source 定义与 include patter
 
 git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 repo 的不同 source/ref 共用一个 cache 工作树。支持 HTTPS、SSH、scp-style 与 `owner/repo` 形式。
 
-- cache 不存在时 `git clone`；有 ref 时 `--branch <ref>`。
-- 常规发现/同步只在距上次成功刷新满 24 小时、ref 变化、刷新记录缺失或系统时间回退时刷新。
-- 刷新依次执行 `git fetch origin`、可选 `git checkout <ref>`、`git pull --ff-only`。
-- 刷新记录为 `<cache>/.git/reins-last-fetch`（内容保存 ref，mtime 用于 24 小时判断）。
-- 路径侧展开来源沿用 24 小时自动刷新策略：缓存过期时读取会先拉取，读取在途提供取消拉取。
-- 来源侧「管理关联」打开不等网络：预演只读本地缓存，并带回缓存新鲜度（还没有缓存 / 已过期 / 是新的）。过期时弹窗先显示本地内容，再在后台拉取，拉完重读预演；拉取在途同样可取消，取消或失败都保留本地内容并注明。还没有缓存时没有内容可看，整窗显示拉取中。「强制刷新」按钮走同一条后台拉取，绕过 24 小时间隔。
-- 拉取只发生在读取阶段：路径侧展开来源、来源侧的后台拉取与「强制刷新」、导入时的发现。两条入口的**执行**只扫描本地目录（git 来源读现有缓存），不 fetch / clone；来源的本地内容不可读时执行报错，不回退成「来源里没有技能」——否则计划会把已装链接全判成净移除。
+2026-12-29 起拉取策略改为进入 Skills 顶层页检查的全局浅克隆（详见 [决策](../decisions/2026-12-29-skills-source-global-fetch.md)）：
+
+- 全局上次拉取时间保存在 `<系统 config 目录>/reins/git/reins-last-fetch`（内容 `skills`，mtime 即时间），随 `GetWorkspaceState` 返回为 `skillSourcesLastFetchedAt`。
+- 进入 Skills 顶层页（不是 MCP 顶层页）首次加载成功后检查一次：无 git 来源跳过；从未拉取、满 12 小时或时钟回退时后台调用 `SyncSkillSources(force=false)`。
+- 全局拉取按配置顺序逐个浅克隆每个 git 来源：`git clone --depth 1 [--branch <ref>]` 到临时目录，成功后写来源标记 `<cache>/.git/reins-last-fetch`（内容 ref，mtime 为来源拉取时间），再以备份目录换位替换旧缓存；失败清理临时目录并保留旧缓存。部分或全部来源失败仍刷新全局标记；结果返回 `{refreshed, fetchedAt, failed}`。
+- 来源子页页头有全局「全部拉取」（force=true）与全局上次拉取时间；git 来源行有只更新该来源的「强制更新」（不写全局标记）；拉取经 `WorkspaceService.skillSyncMu` 串行，无取消能力。
+- 路径侧「管理技能」(`GetSyncSkillOptions`)、来源侧「管理关联」双预演与执行、来源编辑预览（`DiscoverGitSkills(refresh=false)`）一律只读本地缓存，不检查新鲜度、不 fetch/clone、不提供取消/强制刷新。
+- 新增加 git 来源时拉取一次：导入弹窗扫描调用 `DiscoverGitSkills(refresh=true)` 浅克隆并写缓存；批量导入 `ImportBatchGitSkills` 对每个来源浅克隆。两条入口的**执行**只扫描本地目录（git 来源读现有缓存），不 fetch / clone；来源的本地内容不可读时执行报错，不回退成「来源里没有技能」——否则计划会把已装链接全判成净移除。
 
 ## 4. 路径侧：管理技能
 
@@ -90,7 +91,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 ### 4.2 来源区块与勾选
 
-- 来源技能按需加载：展开来源区块时调用 `get_sync_skill_options`，未加载的区块也可以点标题行的「加载技能」。多个来源串行加载：同一时刻只有一个在途拉取，加载中被展开的来源在前一个结束后自动接续，避免多个 git 来源同时拉取互相取消。
+- 来源技能按需加载：展开来源区块时调用 `get_sync_skill_options`（只读本地缓存，不拉取）；多个来源串行读取：同一时刻只有一个在途读取，加载中被展开的来源在前一个结束后自动接续。
 - 每个来源区块的勾选集合 = 该路径对该来源的期望安装集合：
   - 已装且仍匹配 → 默认勾选；
   - 已装但被 patterns 排除 → 默认不勾选，标注“应用将移除”；
@@ -128,7 +129,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 ### 5.2 预演与数据组装
 
-1. 打开弹窗并行加载双预演，都只读本地：`preview_source_associated_update`（git 来源读现有缓存、不拉取，带回缓存新鲜度 `cacheState`）与 `preview_source_associated_removal`（只解析缓存路径，不校验存在、不拉网）。`cacheState` 为过期时，弹窗在后台调 `refresh_git_skill_source`，拉完重读双预演；「强制刷新」按钮同样调它，只是不看新鲜度。拉取在途时可取消；取消或失败都保留本地内容并注明，本次打开不再自动拉取。
+1. 打开弹窗并行加载双预演，都只读本地，不 fetch/clone 也不检查缓存新鲜度：`preview_source_associated_update`（git 来源读现有缓存）与 `preview_source_associated_removal`（只解析缓存路径，不校验存在、不拉网）。弹窗没有取消拉取/强制刷新控件；git 来源缓存缺失时 update 预演失败而 removal 成功，按既有降级为仅可移除，需先在来源子页用全局/单来源拉取恢复缓存。
 2. 行集 = 双预演 pathId **并集**：新增/净移除/刷新计数、跳过原因与冲突来自 update 预演（新增 = matched 但未装，净移除 = 已装但不在 matched，刷新 = 已装且仍 matched；冲突路径 `skipReason=conflict`、别名路径 `skipReason=alias`）；移除目标集（行内移除、全部移除的确认计数与执行范围）来自移除预演。只在移除预演出现的路径（指进来源但不匹配规则）也要可见，否则「全部移除」会清掉用户看不见的路径。
 3. 「开始更新」调用一次 `update_source_associated`（只收来源 id）：后端重算与预演同一份分发计划并落盘，逐路径回执一次返回；只扫描本地目录（git 来源读现有缓存），不 fetch / clone。某个路径落盘失败不影响其余路径；冲突与别名路径按规则跳过并在回执里带原因。结果全部回写到各自的路径行，不设底部汇总提示栏：更新成功标绿色「已更新」与移除 / 写入刷新摘要（无变化标「没有链接变化」），更新失败 / 跳过标红色状态并在行内展示原因；单技能移除成功标绿色「已移除」与链接名，路径级移除成功后该路径随重演从列表消失，移除失败仍留在该行并标红色原因。冲突路径不提供覆盖重试，用户回到路径侧处理。预演与执行之间盘面漂移不设重试：执行时新出现冲突的路径回执为跳过，用户重新发起即可。
 4. 来源内出现两个相对路径不同的同名 matched 技能时，更新与预演整份拒绝并列出同名技能（与路径侧同一套计划校验）；此前只警告并按相对路径顺序后者覆盖前者。
@@ -141,8 +142,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 
 ### 5.4 降级（来源不可发现）
 
-- update 预演失败而移除预演成功（典型：本地来源目录被删）：降级为**仅可移除**——横幅说明原因，隐藏「开始更新」与「强制刷新」，行 meta 退化为移除计数；行展开与三层移除照常可用。移除预演不依赖来源发现，这条救赎路径必须保留。
-- git 来源还没有本地缓存（首次）：没有内容可预演，也不算降级。弹窗显示拉取中，拉完重读双预演；取消显示「已取消拉取，未执行更新」并可重试，失败进入整体错误态。
+- update 预演失败而移除预演成功（典型：本地来源目录被删、git 来源尚无本地缓存或缓存不可读）：降级为**仅可移除**——横幅说明原因，隐藏「开始更新」，行 meta 退化为移除计数；行展开与三层移除照常可用。移除预演不依赖来源发现，这条救赎路径必须保留。
 - 双预演都失败 → 整体错误态，错误区内联「重试」重跑（或重开弹窗）。
 
 ### 5.5 口径差异（有意保留，呈现时不抹平）
@@ -173,7 +173,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 - `internal/workspace/skill_paths.go`：路径摘要/内容/单条移除与外部技能识别。
 - `internal/workspace/source_associated.go`：来源更新的预演与执行、来源移除预演。
 - `internal/workspace/skill_distribution.go`：分发计划（单元、同名竞争校验、执行与回执）。
-- `internal/workspace/skills.go`：来源发现、git cache、按来源清理。
+- `internal/workspace/skills.go`：来源发现、git 浅克隆缓存/全局与来源标记、`SyncSkillSources`/`RefreshGitSkillSource`、按来源清理。
 - `internal/workspace/skill_install.go`：安装面（落点分类、冲突、装/卸）。
 - `internal/workspace/paths.go`：技能路径寻址、别名与 skip 判定。
 - `internal/workspace/service.go`：Wails 命令面。

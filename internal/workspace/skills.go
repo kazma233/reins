@@ -4,7 +4,6 @@ package workspace
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,18 +23,22 @@ import (
 
 // Discover all skills in a source root, without applying include filters.
 // The sync dialog lists every skill and tags each with its match state.
-func discoverSourceSkillsRaw(ctx context.Context, store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition) (string, []DiscoveredSkill, error) {
+// 只读本地内容：git 来源直接读浅克隆缓存，不再在读取时 fetch/pull。
+func discoverSourceSkillsRaw(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition) (string, []DiscoveredSkill, error) {
 	switch source.Kind {
 	case rawSourceKindLocal:
 		skills, err := DiscoverSkillsInDirectory(source.RootPath)
 		return source.RootPath, skills, err
 	case rawSourceKindGit:
-		cache, err := cloneGitRepoToCache(ctx, store, source.Repo, source.Ref)
+		cacheDir, err := store.GitCacheDirForRepo(source.Repo)
 		if err != nil {
 			return "", nil, err
 		}
-		skills, err := DiscoverSkillsInDirectory(cache.CacheDir)
-		return cache.CacheDir, skills, err
+		if err := assertSourceContent(cacheDir); err != nil {
+			return "", nil, err
+		}
+		skills, err := DiscoverSkillsInDirectory(cacheDir)
+		return cacheDir, skills, err
 	}
 	return "", nil, fmt.Errorf("未知 skill source type：%s", source.Kind)
 }
@@ -219,8 +222,8 @@ func classifySkillLink(destination string, sourcePath string, sources []skillLin
 }
 
 // BuildSyncSkillOptions：路径侧「管理技能」弹窗的 skill 候选集，逐个标注是否
-// 命中来源的 include patterns（命中的默认勾选，未命中的折叠展示）。
-func BuildSyncSkillOptions(ctx context.Context, store *WorkspaceConfigStore, sourceID string) (*SyncSkillOptionsResult, error) {
+// 命中来源的 include patterns（命中的默认勾选，未命中的折叠展示）。只读本地缓存。
+func BuildSyncSkillOptions(store *WorkspaceConfigStore, sourceID string) (*SyncSkillOptionsResult, error) {
 	config, err := store.Parse()
 	if err != nil {
 		return nil, err
@@ -229,7 +232,7 @@ func BuildSyncSkillOptions(ctx context.Context, store *WorkspaceConfigStore, sou
 	if err != nil {
 		return nil, err
 	}
-	_, skills, err := discoverSourceSkillsRaw(ctx, store, sourceDefinition)
+	_, skills, err := discoverSourceSkillsRaw(store, sourceDefinition)
 	if err != nil {
 		return nil, err
 	}
@@ -434,15 +437,24 @@ func sourceDefinitionFromConfig(config *ResolvedManagerConfig, sourceID string) 
 // Skill discovery commands（import 弹窗的预览链路）
 // ---------------------------------------------------------------------------
 
-// DiscoverGitSkillsInner：git 来源发现（clone/pull 到持久缓存再扫描）。
-func DiscoverGitSkillsInner(store *WorkspaceConfigStore, state *SkillDiscoveryState, repo string, reference *string) (*SkillDiscoveryResultView, error) {
-	// 导入弹窗尚未接入取消机制；走 Background 即不可取消。
-	cache, err := cloneGitRepoToCache(context.Background(), store, repo, reference)
+// DiscoverGitSkillsInner：git 来源发现。refresh=true（新增来源扫描）时先
+// 浅克隆刷新一次保证缓存存在；refresh=false（编辑来源预览）只读现有缓存。
+func DiscoverGitSkillsInner(store *WorkspaceConfigStore, state *SkillDiscoveryState, repo string, reference *string, refresh bool) (*SkillDiscoveryResultView, error) {
+	var cacheDir string
+	var err error
+	if refresh {
+		cacheDir, err = shallowCloneGitRepo(store, repo, reference)
+	} else {
+		cacheDir, err = store.GitCacheDirForRepo(repo)
+		if err == nil {
+			err = assertSourceContent(cacheDir)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	discoveryID := mustNewUUID()
-	skills, err := DiscoverSkillsInDirectory(cache.CacheDir)
+	skills, err := DiscoverSkillsInDirectory(cacheDir)
 	if err != nil {
 		return nil, err
 	}
@@ -709,13 +721,12 @@ func ImportBatchGitSkillsInner(store *WorkspaceConfigStore, input BatchGitSkillI
 func importGitSource(store *WorkspaceConfigStore, rawConfig *RawManagerConfig, source *BatchGitSkillImportSourceInput) (BatchGitSkillImportItemResult, error) {
 	namePatterns := source.IncludeNamePatterns
 	pathPatterns := source.IncludePathPatterns
-	// 批量导入尚未接入取消机制；走 Background 即不可取消。
 	ref := source.Ref
-	cache, err := cloneGitRepoToCache(context.Background(), store, source.Repo, &ref)
+	cacheDir, err := shallowCloneGitRepo(store, source.Repo, &ref)
 	if err != nil {
 		return BatchGitSkillImportItemResult{}, err
 	}
-	discovered, err := DiscoverSkillsInDirectory(cache.CacheDir)
+	discovered, err := DiscoverSkillsInDirectory(cacheDir)
 	if err != nil {
 		return BatchGitSkillImportItemResult{}, err
 	}
@@ -1029,15 +1040,8 @@ func ensureSkillSource(config *RawManagerConfig, source *RawSkillSourceConfig) e
 // ---------------------------------------------------------------------------
 
 const (
-	gitAutoRefreshInterval = 24 * time.Hour
-	gitCacheRefreshMarker  = "reins-last-fetch"
-)
-
-type gitCacheRefreshPolicy int
-
-const (
-	refreshIfStale gitCacheRefreshPolicy = iota
-	refreshForce
+	skillSourcesAutoRefreshInterval = 12 * time.Hour
+	gitCacheRefreshMarker           = "reins-last-fetch"
 )
 
 func discoverySourceLabel(source *DiscoverySourceDefinition) string {
@@ -1081,157 +1085,163 @@ func discoverySourceToRawDefinition(
 	}
 }
 
-// gitCacheRefresh：一次缓存解析的结果：CacheDir 指向可用的本地缓存；
-// FetchCancelled 说明远端刷新被取消、缓存停留在旧内容（marker 未写，下次
-// 仍会重试远端）。
-type gitCacheRefresh struct {
-	CacheDir       string
-	FetchCancelled bool
+// shallowCloneGitRepo：按 ref 浅克隆（--depth 1）到临时目录，写来源标记后以
+// 备份换位替换旧缓存（cache→备份、临时→cache、删备份）；克隆或标记写入失败
+// 清理临时目录并保留旧缓存，替换失败尽力换回备份，保证使用路径始终有可用内容。
+func shallowCloneGitRepo(store *WorkspaceConfigStore, repo string, reference *string) (string, error) {
+	cacheDir, err := store.GitCacheDirForRepo(repo)
+	if err != nil {
+		return "", err
+	}
+	parentDir := filepath.Dir(cacheDir)
+	if err := os.MkdirAll(parentDir, 0o777); err != nil {
+		return "", err
+	}
+	// git clone 接受已存在的空目录；MkdirTemp 先占一个唯一名字，避免并发/残留碰撞。
+	tempDir, err := os.MkdirTemp(parentDir, ".reins-clone-*")
+	if err != nil {
+		return "", fmt.Errorf("拉取 git 仓库失败：%v", err)
+	}
+	cloneArgs := []string{"clone", "--depth", "1"}
+	if reference != nil && strings.TrimSpace(*reference) != "" {
+		cloneArgs = append(cloneArgs, "--branch", strings.TrimSpace(*reference))
+	}
+	cloneArgs = append(cloneArgs, repo, tempDir)
+	cloneCmd := exec.Command("git", cloneArgs...)
+	if err := runCommand(cloneCmd, "拉取 git 仓库失败"); err != nil {
+		_ = removeExistingPath(tempDir)
+		return "", err
+	}
+	if err := writeGitCacheRefreshMarker(tempDir, reference); err != nil {
+		_ = removeExistingPath(tempDir)
+		return "", err
+	}
+	backupDir := ""
+	if pathExistsFollow(cacheDir) {
+		backupDir = filepath.Join(parentDir, ".reins-old-"+mustNewUUID())
+		if err := os.Rename(cacheDir, backupDir); err != nil {
+			_ = removeExistingPath(tempDir)
+			return "", fmt.Errorf("替换 git 仓库缓存失败：%v", err)
+		}
+	}
+	if err := os.Rename(tempDir, cacheDir); err != nil {
+		if backupDir != "" {
+			if restoreErr := os.Rename(backupDir, cacheDir); restoreErr != nil {
+				_ = removeExistingPath(tempDir)
+				return "", fmt.Errorf("替换 git 仓库缓存失败：%v（旧缓存保留在 %s）", err, support.DisplayPath(backupDir))
+			}
+		}
+		_ = removeExistingPath(tempDir)
+		return "", fmt.Errorf("替换 git 仓库缓存失败：%v", err)
+	}
+	if backupDir != "" {
+		_ = removeExistingPath(backupDir)
+	}
+	return cacheDir, nil
 }
 
-// cloneGitRepoToCache：常规发现的缓存解析。已有缓存只在间隔到期后刷新，
-// 打开工作区保持本地。刷新被取消时退回现有缓存（哪怕过期）：本地数据是
-// 真实的，只是可能落后。
-func cloneGitRepoToCache(ctx context.Context, store *WorkspaceConfigStore, repo string, reference *string) (*gitCacheRefresh, error) {
-	return refreshGitRepoCache(ctx, store, repo, reference, refreshIfStale)
+// RefreshGitSkillSourceInner：单个来源强制更新（浅克隆替换），不改变全局
+// 拉取时间。
+func RefreshGitSkillSourceInner(store *WorkspaceConfigStore, sourceID string) error {
+	config, err := store.Parse()
+	if err != nil {
+		return err
+	}
+	source, err := sourceDefinitionFromConfig(config, sourceID)
+	if err != nil {
+		return err
+	}
+	if source.Kind != rawSourceKindGit {
+		return fmt.Errorf("来源不是 git：%s", sourceID)
+	}
+	_, err = shallowCloneGitRepo(store, source.Repo, source.Ref)
+	return err
 }
 
-// RefreshGitSkillSourceInner：强制拉取。首次克隆被取消：没有本地缓存可用，
-// 但对「强制拉取」本身而言就是未完成而已，如实报取消而不是错误。
-func RefreshGitSkillSourceInner(ctx context.Context, store *WorkspaceConfigStore, sourceID string) (*SkillSourceRefreshResult, error) {
+// SyncSkillSourcesInner：进入 Skills 页面的全局拉取。force=false 时按 12 小时
+// 全局刷新时间判断；所有 git 来源按配置顺序排队浅克隆，单个失败继续其余
+// 来源，结束后无论是否有失败都刷新全局时间。
+func SyncSkillSourcesInner(store *WorkspaceConfigStore, force bool) (*SkillSourceSyncResult, error) {
 	config, err := store.Parse()
 	if err != nil {
 		return nil, err
 	}
-	source, err := sourceDefinitionFromConfig(config, sourceID)
-	if err != nil {
-		return nil, err
+	type gitSource struct {
+		id     string
+		source *ResolvedSkillSourceDefinition
 	}
-	if source.Kind != rawSourceKindGit {
-		return nil, fmt.Errorf("来源不是 git：%s", sourceID)
-	}
-
-	refreshed, err := refreshGitRepoCache(ctx, store, source.Repo, source.Ref, refreshForce)
-	if err != nil {
-		// 首次克隆被取消：没有本地缓存可用，但对「强制拉取」本身而言就是
-		// 未完成而已，如实报取消而不是错误。
-		if errors.Is(err, context.Canceled) {
-			return &SkillSourceRefreshResult{Cancelled: true}, nil
+	sources := make([]gitSource, 0)
+	for _, id := range sortedSkillSourceIDs(config.SkillSources) {
+		source := config.SkillSources[id]
+		if source.Kind == rawSourceKindGit {
+			sources = append(sources, gitSource{id: id, source: source})
 		}
+	}
+	result := &SkillSourceSyncResult{Failed: []SkillSourceSyncFailure{}}
+	if len(sources) == 0 {
+		result.FetchedAt = skillSourcesLastFetchedAtMs(store)
+		return result, nil
+	}
+	last := skillSourcesLastFetchedAtMs(store)
+	if !force && !SkillSourcesRefreshDue(last, time.Now()) {
+		result.FetchedAt = last
+		return result, nil
+	}
+	result.Refreshed = true
+	for _, item := range sources {
+		if _, err := shallowCloneGitRepo(store, item.source.Repo, item.source.Ref); err != nil {
+			result.Failed = append(result.Failed, SkillSourceSyncFailure{SourceID: item.id, Error: err.Error()})
+		}
+	}
+	if err := writeSkillSourcesRefreshMarker(store); err != nil {
 		return nil, err
 	}
-
-	return &SkillSourceRefreshResult{Cancelled: refreshed.FetchCancelled}, nil
+	result.FetchedAt = skillSourcesLastFetchedAtMs(store)
+	return result, nil
 }
 
-func refreshGitRepoCache(
-	ctx context.Context,
-	store *WorkspaceConfigStore,
-	repo string,
-	reference *string,
-	policy gitCacheRefreshPolicy,
-) (*gitCacheRefresh, error) {
-	cacheDir, err := store.GitCacheDirForRepo(repo)
-	if err != nil {
-		return nil, err
-	}
+func skillSourcesRefreshMarkerPath(store *WorkspaceConfigStore) string {
+	return joinPath(store.GitCacheRoot(), gitCacheRefreshMarker)
+}
+
+func writeSkillSourcesRefreshMarker(store *WorkspaceConfigStore) error {
 	if err := os.MkdirAll(store.GitCacheRoot(), 0o777); err != nil {
-		return nil, err
+		return err
 	}
+	markerPath := skillSourcesRefreshMarkerPath(store)
+	if err := os.WriteFile(markerPath, []byte("skills"), 0o666); err != nil {
+		return fmt.Errorf("记录 Skills 来源更新时间失败：%s", support.DisplayPath(markerPath))
+	}
+	return nil
+}
 
-	// A path that already exists but isn't a git worktree would break checkout,
-	// so wipe it and fall through to a clean clone.
-	gitDir := joinPath(cacheDir, ".git")
-	if pathExistsFollow(cacheDir) && !pathExistsFollow(gitDir) {
-		if err := removeExistingPath(cacheDir); err != nil {
-			return nil, err
-		}
+func skillSourcesLastFetchedAtMs(store *WorkspaceConfigStore) *int64 {
+	metadata, err := os.Stat(skillSourcesRefreshMarkerPath(store))
+	if err != nil {
+		return nil
 	}
+	modified := metadata.ModTime().UnixMilli()
+	if modified < 0 {
+		// Rust duration_since(UNIX_EPOCH) 失败按 None 处理。
+		return nil
+	}
+	return &modified
+}
 
-	if pathExistsFollow(cacheDir) {
-		recordedReference, lastRefreshedAt := readGitCacheRefreshRecord(cacheDir)
-		shouldRefresh := policy == refreshForce
-		if !shouldRefresh {
-			shouldRefresh = GitCacheRefreshIsDue(recordedReference, reference, lastRefreshedAt, time.Now())
-		}
-
-		if shouldRefresh {
-			if err := updateGitCache(ctx, cacheDir, reference); err != nil {
-				if errors.Is(err, context.Canceled) {
-					// 取消不是失败：缓存原样可用，marker 不写（保持过期，下次重试）。
-					return &gitCacheRefresh{CacheDir: cacheDir, FetchCancelled: true}, nil
-				}
-				return nil, err
-			}
-			if err := writeGitCacheRefreshMarker(cacheDir, reference); err != nil {
-				return nil, err
-			}
-		}
-		return &gitCacheRefresh{CacheDir: cacheDir, FetchCancelled: false}, nil
+// SkillSourcesRefreshDue：从未拉取、满 12 小时或时钟回拨都判定需要全局拉取。
+func SkillSourcesRefreshDue(lastFetchedAtMs *int64, now time.Time) bool {
+	if lastFetchedAtMs == nil {
+		return true
 	}
-
-	// Fresh clone. 取消后 git 留下的半成品会让下一次更新当成已有仓库去
-	// fetch，必须清掉才能恢复干净重试。
-	cloneArgs := []string{"clone"}
-	if reference != nil && strings.TrimSpace(*reference) != "" {
-		cloneArgs = append(cloneArgs, "--branch", strings.TrimSpace(*reference))
+	elapsed := now.Sub(time.UnixMilli(*lastFetchedAtMs))
+	if elapsed < 0 {
+		return true
 	}
-	cloneArgs = append(cloneArgs, repo, cacheDir)
-	cloneCmd := exec.CommandContext(ctx, "git", cloneArgs...)
-	if err := runCommand(ctx, cloneCmd, "拉取 git 仓库失败"); err != nil {
-		if errors.Is(err, context.Canceled) {
-			if cleanupErr := removeExistingPath(cacheDir); cleanupErr != nil {
-				return nil, fmt.Errorf("已取消拉取，且清理未完成的仓库缓存失败：%w", cleanupErr)
-			}
-			return nil, fmt.Errorf("已取消拉取，本地没有可用的仓库缓存：%w", err)
-		}
-		return nil, err
-	}
-	if err := writeGitCacheRefreshMarker(cacheDir, reference); err != nil {
-		return nil, err
-	}
-
-	return &gitCacheRefresh{CacheDir: cacheDir, FetchCancelled: false}, nil
+	return elapsed >= skillSourcesAutoRefreshInterval
 }
 
 func gitCacheRefreshMarkerPath(cacheDir string) string {
 	return joinPath(joinPath(cacheDir, ".git"), gitCacheRefreshMarker)
-}
-
-// readGitCacheRefreshRecord：缓存上记的刷新记录——上次拉取时的 ref（marker
-// 内容）与时间（marker 修改时间）。没有 marker 时两者都是 nil，判定为需要
-// 刷新。
-func readGitCacheRefreshRecord(cacheDir string) (*string, *time.Time) {
-	markerPath := gitCacheRefreshMarkerPath(cacheDir)
-	var recordedReference *string
-	if content, err := os.ReadFile(markerPath); err == nil {
-		text := string(content)
-		recordedReference = &text
-	}
-	var lastRefreshedAt *time.Time
-	if metadata, err := os.Stat(markerPath); err == nil {
-		modified := metadata.ModTime()
-		lastRefreshedAt = &modified
-	}
-	return recordedReference, lastRefreshedAt
-}
-
-// gitCacheFreshness：git 来源本地缓存的新鲜度，只看盘上状态、不碰远端。与
-// 拉取共用同一份刷新判定，预演据它告诉前端要不要在后台拉取。目录在但不是
-// git 工作树时拉取会清掉它重新 clone，对预演而言等于没有缓存。
-func gitCacheFreshness(store *WorkspaceConfigStore, source *ResolvedSkillSourceDefinition) (SkillSourceCacheState, error) {
-	cacheDir, err := store.GitCacheDirForRepo(source.Repo)
-	if err != nil {
-		return "", err
-	}
-	if !pathExistsFollow(joinPath(cacheDir, ".git")) {
-		return SkillSourceCacheMissing, nil
-	}
-	recordedReference, lastRefreshedAt := readGitCacheRefreshRecord(cacheDir)
-	if GitCacheRefreshIsDue(recordedReference, source.Ref, lastRefreshedAt, time.Now()) {
-		return SkillSourceCacheStale, nil
-	}
-	return SkillSourceCacheFresh, nil
 }
 
 // gitCacheLastFetchedAtMs：列表展示复用刷新 marker 的修改时间，避免为展示
@@ -1263,58 +1273,6 @@ func writeGitCacheRefreshMarker(cacheDir string, reference *string) error {
 		return fmt.Errorf("记录 git 仓库更新时间失败：%s", support.DisplayPath(markerPath))
 	}
 	return nil
-}
-
-// GitCacheRefreshIsDue：ref 失配、无 marker、超期或时钟回拨都判定需要刷新。
-func GitCacheRefreshIsDue(
-	recordedReference *string,
-	requestedReference *string,
-	lastRefreshedAt *time.Time,
-	now time.Time,
-) bool {
-	requested := ""
-	if requestedReference != nil {
-		requested = strings.TrimSpace(*requestedReference)
-	}
-	recorded := ""
-	if recordedReference != nil {
-		recorded = strings.TrimSpace(*recordedReference)
-	}
-	if recorded != requested {
-		return true
-	}
-	if lastRefreshedAt == nil {
-		return true
-	}
-	elapsed := now.Sub(*lastRefreshedAt)
-	if elapsed < 0 {
-		// 时钟回拨（Rust duration_since Err）。
-		return true
-	}
-	return elapsed >= gitAutoRefreshInterval
-}
-
-// updateGitCache：bare fetch then checkout handles both branches and tags;
-// if the ref is missing remotely the fetch/pull surfaces the git error to
-// the user.
-func updateGitCache(ctx context.Context, cacheDir string, reference *string) error {
-	if err := runCommand(ctx, gitCommandIn(ctx, cacheDir, "fetch", "origin"), "更新 git 仓库失败"); err != nil {
-		return err
-	}
-
-	if reference != nil && strings.TrimSpace(*reference) != "" {
-		if err := runCommand(ctx, gitCommandIn(ctx, cacheDir, "checkout", strings.TrimSpace(*reference)), "切换 git 分支失败"); err != nil {
-			return err
-		}
-	}
-
-	return runCommand(ctx, gitCommandIn(ctx, cacheDir, "pull", "--ff-only"), "更新 git 仓库失败")
-}
-
-func gitCommandIn(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	return cmd
 }
 
 // ---------------------------------------------------------------------------

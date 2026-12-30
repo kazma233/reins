@@ -31,7 +31,10 @@ func WorkspaceStateInner(store *WorkspaceConfigStore) (*WorkspaceState, error) {
 	if err != nil {
 		return nil, err
 	}
-	state := &WorkspaceState{Document: document}
+	state := &WorkspaceState{
+		Document:                  document,
+		SkillSourcesLastFetchedAt: skillSourcesLastFetchedAtMs(store),
+	}
 	if document.Config == nil {
 		return state, nil
 	}

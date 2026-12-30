@@ -44,7 +44,6 @@ func DefaultDeps(cx *core.Scope) *Deps {
 		Workspace: domainws.NewWorkspaceService(
 			domainws.NewWorkspaceConfigStore(),
 			&domainws.SkillDiscoveryState{},
-			&domainws.SkillSourceFetchCancelState{},
 			NewDialogPort(cx),
 		),
 		Providers: providers.NewProvidersService(providers.NewProviderConfigStore()).

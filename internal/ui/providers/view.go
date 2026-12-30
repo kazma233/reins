@@ -249,8 +249,6 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 		Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			return core.Style{
-				Hover:        &core.Style{Background: colors.Hover()},
-				Active:       &core.Style{Background: colors.Pressed()},
 				FocusVisible: ui.FocusRing(-2),
 				Disabled:     ui.Dimmed(),
 			}

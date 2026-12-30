@@ -10,7 +10,9 @@
 - 会话摘要缓存：`~/.reins/session-summary-cache_v5.db`（`SummaryDBFileName`，`internal/session/summary_cache.go`）
 - 会话目录行缓存：`~/.reins/session-rows-cache_v1.db`（`RowsDBFileName`，`internal/session/rows_cache.go`）
 - 用量小时桶缓存：`~/.reins/usage-day-cache_v3.db`（`UsageDayDBFileName`，`internal/session/usage_day_cache.go`）
-- Git 刷新标记 key：`reins-last-fetch`（`internal/workspace/skills.go`）
+- Git 来源刷新标记 key：`reins-last-fetch`（`internal/workspace/skills.go`），两处落点同 key：
+  - 每来源：`<appDir>/git/<owner>/<repo>/.git/reins-last-fetch`，内容为直接克隆所用的 ref，mtime 为来源上次拉取时间；
+  - 全局：`<appDir>/git/reins-last-fetch`，内容 `skills`，mtime 为 Skills 来源全局上次拉取时间（12 小时自动检查用，部分/全部失败也刷新）。
 
 2026-09-09 项目由 agent-tools 改名 Reins，存储位置全新启用，旧 `agent-tools` 数据目录与 `.agent-tools` 缓存不做迁移、不做兼容。
 

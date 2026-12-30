@@ -20,7 +20,7 @@
 - 自动化验证口径：NSGo `go tool nsgo test` + Go 域测试；不做安装器分发打包（本地 `task build`/`task install` 仍保留）；旧 `frontend` 及其测试已随旧前端清理删除。
 - **状态阅读说明**：§1 的场景条目反映已实现 UI 与测试证据；§2–§6 的旧 Vue 组件、TS/CSS、测试清单与旧后端方法清单保留作历史去向记录，其中旧文件/测试状态为 `已删除（旧前端清理）`，后端能力条目 `保留` 表示已迁移到 Go 域入口。
 
-## 1. 功能条目覆盖矩阵（120 个场景 ID）
+## 1. 功能条目覆盖矩阵（121 个场景 ID）
 
 ### 1.1 应用壳（SHELL，9 项）
 
@@ -33,14 +33,14 @@
 | SHELL-03 | 历史会话离开模式销毁、重进重载；页面内列表↔详情保留列表滚动与行视图、同会话详情滚动恢复 | `sessions` 页面 scope 状态控制器、`app` 切页编排 | `TestSESS15ScrollAndStatePreservation`、`TestSESS15ListScrollResetsOnReplace`、`TestSESS18LazyEntryAndLeaveInvalidatesInFlightList`、`TestRailModesSwitchAndAboutSelected` | 已覆盖 |
 | SHELL-04 | 其他模式切离后重进重建（筛选偏好除外） | `app` 页面生命周期 | `TestRailModesSwitchAndAboutSelected`、`TestWS08WorkspaceLeaveDiscardsInFlight`、`TestUSAGE01ReentryPreservesPrefsAndReloads`、`TestUSAGE01ReentryDiscardsInFlightLoad` | 已覆盖 |
 | SHELL-05 | 关于页版本（`core.App().Version`）与工具清单/链接 | `app` 关于页 | `TestSHELL05AboutVersionAndAgents` | 已覆盖 |
-| SHELL-06 | 清空缓存确认后成功（clear 调用 + 关闭弹窗 + 1 秒成功通知，页面不预留成功槽位） | `app` 关于页 + `session.ClearSessionCaches` 入口 + `shared.Notifier` | `TestSHELL06ClearCachesConfirmSuccess` | 已覆盖 |
+| SHELL-06 | 清空缓存确认后成功（clear 调用 + 关闭弹窗 + 3 秒成功通知，页面不预留成功槽位） | `app` 关于页 + `session.ClearSessionCaches` 入口 + `shared.Notifier` | `TestSHELL06ClearCachesConfirmSuccess` | 已覆盖 |
 | SHELL-07 | 取消清空缓存不调用、弹窗可关闭 | `shared` ConfirmDialog + 关于页 | `TestSHELL07ClearCachesCancelDoesNotCall` | 已覆盖 |
 | SHELL-08 | 清空缓存失败弹窗保持可重试、错误走应用内通知 `about-clear-error`（常驻手动关闭、不预留错误位） | 关于页 + `shared.Notifier` | `TestSHELL08ClearCachesFailureStaysInDialog` | 已覆盖 |
 | SHELL-09 | 清空中 loading 禁止关闭/重复提交 | 关于页 busy 状态 | `TestSHELL09ClearCachesBusyBlocksClose` | 已覆盖 |
 
 ### 1.2 共享 UI（UI，12 项 + 控制器单测）
 
-对应：[features/shared-ui.md](../features/shared-ui.md) / [bdd-shared-ui.md](bdd-shared-ui.md)。旧入口：`frontend/src/shared/**`（14 组件 + 12 模块）与公共样式；新目标：`internal/ui/shared`（不依赖任何 feature）。共享组件层见 `docs/context/ui-design-language.md`「自定义组件层与视觉层级」：`PageHeader`/`Card`/`SectionCard`/`Panel`/`Section`/`Inset`/`Dialog`/`Field`/`SecretInput`/`LoadErrorBox`/`ResultBadge`/`InfoTip`/`Notifier`，原生控件用 NSGo `ui`/`base`；视觉层级改版不改 120 个场景行为契约。
+对应：[features/shared-ui.md](../features/shared-ui.md) / [bdd-shared-ui.md](bdd-shared-ui.md)。旧入口：`frontend/src/shared/**`（14 组件 + 12 模块）与公共样式；新目标：`internal/ui/shared`（不依赖任何 feature）。共享组件层见 `docs/context/ui-design-language.md`「自定义组件层与视觉层级」：`PageHeader`/`Card`/`SectionCard`/`Panel`/`Section`/`Inset`/`Dialog`/`Field`/`SecretInput`/`LoadErrorBox`/`ResultBadge`/`InfoTip`/`Notifier`，原生控件用 NSGo `ui`/`base`；视觉层级改版不改 121 个场景行为契约。
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
@@ -55,7 +55,7 @@
 | UI-09 | Checkbox 与三态全选（indeterminate 行为，flush 后同步） | `shared` Checkbox/SelectAll | `TestUI09CheckboxIndeterminate` | 已覆盖 |
 | UI-10 | ResultBadge / LoadError / FieldError 可访问性 | `shared` 状态组件 | `TestResultBadgeAccessibilityAndTooltip`、`TestFieldLabelErrorAndHidden`、`TestPROV14ToolDrawerEmptyStateAndLoadErrors` | 已覆盖 |
 | UI-11 | 滚动容器内浮层定位与边界夹取 | `shared` Overlay（Select/Popover/Tooltip） | `TestUI11PopoversInScrollableContainers` | 已覆盖 |
-| UI-12 | 应用内通知 Notifier：错误/警告常驻手动关闭、普通通知 1 秒自动消失、同 ID 替换并重新计时、Success、关闭按钮名称/alert 语义、Esc 与 Dismiss、右下浮层不参与布局、根视图唯一浮层、Topmost 始终盖在 Modal 之上 | `shared.Notifier`（NSGo `ui.Toaster`/`ui.Toasts` + Topmost Overlay） | `TestUI12InAppNotifierLifecycleAndAccessibility`、`TestUI12InAppNotifierStaysAboveModal`、`TestUI12InAppNotifierSameIDReplacementSuccessEscAndDismiss`、`TestRootMountsSingleNotifierOverlay` | 已覆盖 |
+| UI-12 | 应用内通知 Notifier：错误/警告常驻手动关闭、普通通知 3 秒自动消失、同 ID 替换并重新计时、Success、关闭按钮名称/alert 语义、Esc 与 Dismiss、右下浮层不参与布局、根视图唯一浮层、Topmost 始终盖在 Modal 之上 | `shared.Notifier`（NSGo `ui.Toaster`/`ui.Toasts` + Topmost Overlay） | `TestUI12InAppNotifierLifecycleAndAccessibility`、`TestUI12InAppNotifierStaysAboveModal`、`TestUI12InAppNotifierSameIDReplacementSuccessEscAndDismiss`、`TestRootMountsSingleNotifierOverlay` | 已覆盖 |
 | 逻辑 | latest-wins/error/format/elapsed/paged/infinite-scroll 控制器迁 Go 单测 | `internal/ui/shared` 控制器（`LatestWins`/`PagedMachine`/`LoadElapsed`/`Debouncer`/`Guard`/error/format） | `TestLatestWinsControllerRules`、`TestPagedListControllerRules`、`TestLoadElapsedControllerRules`、`TestDebouncerResetsAndCancels`、`TestFormatTokenCount`、`TestFormatTimestampUnknownAndLocal`、`TestExtractErrorMessageFallback` | 已覆盖 |
 
 ### 1.3 历史会话（SESS，18 项）
@@ -116,31 +116,32 @@
 | WS-08 | 离开 Skills/MCP 顶层页作废在途、返回重建重载、丢弃守卫 | 顶层页 scope 生命周期 | `TestWS08WorkspaceLeaveDiscardsInFlight` | 已覆盖 |
 | WS-09 | 环境重定向由后端解析、路径返回 DisplayPath；UI 不拼 HOME | 域入口/env 适配测试 | `TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths`、`TestMcpPathPresetsCarryFormatKnowledge`、`TestPiMcpPathPresetFollowsPiCodingAgentDir`、`TestGrokbuildMcpPathPresetFollowsGrokHome` | 已覆盖 |
 
-### 1.6 Skills 顶层页（SKILLS，19 项）
+### 1.6 Skills 顶层页（SKILLS，20 项）
 
 对应：[features/workspace-skills.md](../features/workspace-skills.md) / [bdd-workspace-skills.md](bdd-workspace-skills.md)。旧入口：`SkillsPanel.vue`、9 个 dialog、`skillPathManage.ts`、`syncAssociations.ts`、`useSkill*`、`useSourceAssociatedPreview` 等。
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| SKILLS-01 | 首页技能路径表 / 来源子页导航、动作分配、来源搜索/导出集合、统一返回按钮、表头列对齐无卡片行、进入返回不重读、刷新保持子页 | Skills 面板 | `TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS07ImportDialogModesAndDebounce`、`TestWS01WorkspaceSkillsAndMcpToplevelBootstrap` | 已覆盖 |
-| SKILLS-02 | 来源表标题/描述/分支拉取/patterns、编辑入口、管理关联禁用与提示、表格式行对齐 | 来源表 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside` | 已覆盖 |
-| SKILLS-03 | 路径表计数（已装独立列、外部/待清理合并为 0/0 形式、可访问名）/别名按钮/目录七态/摘要扫描失败只表头提示 | 路径表 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS03PathTableMergesExternalAndPendingCounts`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates` | 已覆盖 |
+| SKILLS-01 | 首页技能路径表 / 来源子页导航、来源子页页头全局拉取与上次拉取时间、动作分配、来源搜索/导出集合、统一返回按钮、表头列对齐无卡片行、进入返回不重读、刷新保持子页 | Skills 面板 | `TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS07ImportDialogModesAndDebounce`、`TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestSKILLS20SkillsEntryAutoSyncDueAndHomeMarquee` | 已覆盖 |
+| SKILLS-02 | 来源表标题/描述/分支拉取/patterns、编辑入口、管理关联禁用与提示、git 来源强制更新按钮及警告态/Tooltip、表格式行对齐、标题按钮不叠加二次高亮 | 来源表 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestWorkspaceListTitlesAvoidNestedHoverHighlight`、`TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry` | 已覆盖 |
+| SKILLS-03 | 路径表计数（已装独立列、外部/待清理合并为 0/0 形式、可访问名）/别名按钮/目录七态/摘要扫描失败只表头提示、标题按钮不叠加二次高亮 | 路径表 + state 摘要字段（2026-12-25 起随 GetWorkspaceState 返回） | `TestSKILLS03OverviewErrorAliasReadOnly`、`TestSKILLS03PathTableMergesExternalAndPendingCounts`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestInspectSkillPathDirStates`、`TestWorkspaceListTitlesAvoidNestedHoverHighlight` | 已覆盖 |
 | SKILLS-04 | 路径创建/编辑表单校验、预设加载回填、选择目录只锁弹窗、提交重读 | 路径创建弹窗 | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestSKILLS04SkillProjectComposerUsesUniqueName` | 已覆盖 |
 | SKILLS-05 | 项目内路径 composer：校验/按需加载/竞态/选择/清除/applyAgent | 共享项目路径 composer（workspace） | `TestSKILLS04SkillProjectComposerUsesUniqueName`、`TestProjectPathPresetsComposeFromProjectRoot`、`TestProjectPathPresetsRejectRelativeRoot` | 已覆盖 |
 | SKILLS-06 | 删除技能路径只删登记保留内容、无清理预演、问题条目可删、失败走 `skill-path-delete-error` 通知且弹窗可重试 | 路径删除确认 + `shared.Notifier` | `TestSKILLS04SkillPathCreateEditValidationAndDelete`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestDeleteSkillPathInnerKeepsManagedLinksAndForeignContent`、`TestDeleteSkillPathRemovesInvalidEntry` | 已覆盖 |
-| SKILLS-07 | 导入弹窗三形态、扫描/本地/批量 JSON、300ms 重筛、确认条件、批量成功关闭并由列表表达、失败项汇总 `skill-import-error` 通知（无结果列表） | 来源导入弹窗 + `shared.Notifier` | `TestSKILLS07ImportDialogModesAndDebounce` | 已覆盖 |
+| SKILLS-07 | 导入弹窗三形态、扫描（Git 扫描 refresh=true 浅克隆一次留下缓存）/本地/批量 JSON（批量每个来源浅克隆一次）、300ms 重筛、确认条件、批量成功关闭并由列表表达、失败项汇总 `skill-import-error` 通知（无结果列表） | 来源导入弹窗 + `shared.Notifier` | `TestSKILLS07ImportDialogModesAndDebounce`、`TestDiscoverGitSkillsRefreshFlagControlsFetchAndGlobalTime`、`TestImportBatchGitSkillsClonesOnceIntoCache` | 已覆盖 |
 | SKILLS-08 | 预览管线 discover/filter/令牌/文本比对/300ms/成功失败旧列表保留 | 共享预览控制器 | `TestSKILLS07ImportDialogModesAndDebounce`、`TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS09SourceEditDuplicateDeleteAndRefClear` | 已覆盖 |
-| SKILLS-09 | 来源编辑自动预览/保存不改盘/清空 ref 语义/删除来源三分支文案与先清盘后提交 | 来源编辑/删除弹窗 | `TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS09SourceEditDuplicateDeleteAndRefClear`、`TestUpdateSkillSourceRefClearAndLocalRefIgnore` | 已覆盖 |
+| SKILLS-09 | 来源编辑自动预览只读本地缓存（refresh=false，不拉取）/保存不改盘/清空 ref 语义/删除来源三分支文案与先清盘后提交 | 来源编辑/删除弹窗 | `TestSKILLS09SourceEditDeleteAndExport`、`TestSKILLS09SourceEditDuplicateDeleteAndRefClear`、`TestUpdateSkillSourceRefClearAndLocalRefIgnore`、`TestDiscoverGitSkillsRefreshFlagControlsFetchAndGlobalTime` | 已覆盖 |
 | SKILLS-10 | 导出 JSON schema、仅 git/可见、空 description/pattern 省略、剪贴板 1.5s 反馈 | 导出弹窗 | `TestSKILLS09SourceEditDeleteAndExport`、`TestBuildSkillSourcesBatchJSON` | 已覆盖 |
-| SKILLS-11 | 路径管理内容加载 latest-wins、别名只读、空态、搜索不自动加载 | 技能路径管理弹窗 | `TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestSKILLS03OverviewErrorAliasReadOnly` | 已覆盖 |
-| SKILLS-12 | 来源区块单槽加载队列、取消拉取、缓存/错误/重试/dirty 禁刷新/状态 tooltip/展开 body 与标题左缘对齐/展开与加载不重挂弹窗 | 路径管理弹窗来源区 | `TestSKILLS12SourceSectionLoadErrorAndRetry`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval` | 已覆盖 |
-| SKILLS-13 | 默认勾选/相对路径对应/全选三态/搜索/待清理/保留 excluded/dirty 与提交范围/技能行长描述不挤压勾选与徽标；组头（全选+项数+hairline）与统一条目行（长路径不顶出动作）、正常态弱化状态点；来源行不预留应用失败结果位 | 路径管理模型 | `TestSkillPathManageRules`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestSkillManageLongDescriptionKeepsRowInsideDialog`、`TestSkillManageSectionStatusAndEntryRowsStayCompact` | 已覆盖 |
+| SKILLS-11 | 路径管理内容加载 latest-wins、别名只读、空态、搜索框与顶栏提示同行、搜索自动加载未加载来源并过滤全部条目 | 技能路径管理弹窗 | `TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestSkillManageSearchMergesHintRowAndAutoLoadsSources`、`TestSkillManageSearchFiltersAllEntries`、`TestSKILLS03OverviewErrorAliasReadOnly` | 已覆盖 |
+| SKILLS-12 | 来源区块单槽加载队列（只读本地缓存、无取消拉取）、错误/重试/dirty 禁刷新/状态 tooltip/展开 body 与标题左缘对齐/展开与加载不重挂弹窗、搜索时未加载链接列表过滤 | 路径管理弹窗来源区 | `TestSKILLS12SourceSectionLoadErrorAndRetry`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestSkillManageSearchFiltersAllEntries`、`TestGetSyncSkillOptionsReadsLocalCacheOnly` | 已覆盖 |
+| SKILLS-13 | 默认勾选/相对路径对应/全选三态/搜索（自动加载、过滤全部条目）/待清理/保留 excluded/dirty 与提交范围/技能行长描述不挤压勾选与徽标；组头（全选+项数+hairline）与统一条目行（长路径不顶出动作）、正常态弱化状态点；来源行不预留应用失败结果位 | 路径管理模型 | `TestSkillPathManageRules`、`TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestSkillManageSearchMergesHintRowAndAutoLoadsSources`、`TestSkillManageSearchFiltersAllEntries`、`TestSkillManageLongDescriptionKeepsRowInsideDialog`、`TestSkillManageSectionStatusAndEntryRowsStayCompact` | 已覆盖 |
 | SKILLS-14 | 应用预演→冲突聚合确认→执行 overwrite 范围→逐来源回执/失败与跳过汇总 `skill-manage-apply-error` 通知/脏态保持/先重读 | 路径管理应用编排 + `shared.Notifier` | `TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestPathChangesPreviewAggregatesConflictsPerSource`、`TestPathChangesApplyRespectsOverwriteConfirmation` | 已覆盖 |
 | SKILLS-15 | 链接/外部技能移除、外部技能二道确认（不同确认文案）、操作错误走 `skill-manage-remove-error` 通知且弹窗可重试、后端校验 | 路径移除确认 + `shared.Notifier` | `TestSKILLS11SkillPathManageApplyConflictAndRemoval`、`TestRemoveSkillPathEntryRemovesLinkAndExternalSkill`、`TestRemoveExternalSkillRejectsNestedConfiguredPath` | 已覆盖 |
-| SKILLS-16 | 来源管理双预演读取、cacheState 拉取/取消/失败/降级、后台刷新预演失败/双预演 warnings/取消拉取走应用内通知、warnings 跟随数据状态且同文本后台重读不重复触发、令牌丢弃 | 来源关联预览控制器 + `shared.Notifier` | `TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval`、`TestSKILLS16SourceAssociatedWarningsFollowDataAndClose`、`TestSKILLS16SourceAssociatedStaleCancelAndDegraded`、`TestSKILLS16RemoveAllExcludesSkippedRows`、`TestSourceAssociatedPreviewReadsLocalCacheOnly` | 已覆盖 |
+| SKILLS-16 | 来源管理双预演只读本地缓存、降级仅可移除、无 cacheState/自动拉取/取消/强制刷新、后台刷新预演失败/双预演 warnings 跟随数据状态且同文本后台重读不重复触发、令牌丢弃 | 来源关联预览控制器 + `shared.Notifier` | `TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval`、`TestSKILLS16SourceAssociatedNoPullAndDegraded`、`TestSKILLS16SourceAssociatedWarningsFollowDataAndClose`、`TestSKILLS16RemoveAllExcludesSkippedRows`、`TestSourceAssociatedPreviewReadsLocalCacheOnly`、`TestSourceUpdateExecutionDoesNotFetch` | 已覆盖 |
 | SKILLS-17 | 来源开始更新逐路径回执/失败与跳过汇总 `source-associated-update-error` 通知、行展开懒加载与标题左缘对齐、全部/路径/单技能三层移除（失败汇总 `source-associated-remove-error`） | 来源关联弹窗 + `shared.Notifier` | `TestSKILLS16SourceAssociatedPreviewUpdateAndRemoval`、`TestSKILLS16RemoveAllExcludesSkippedRows`、`TestSourceUpdateExecutionDoesNotFetch` | 已覆盖 |
 | SKILLS-18 | 问题条目/只读权限/严格解析原文、所有 Skills 错误文案契约 | 域测试 + UI 错误落点 | `TestSKILLS09SourceEditDeleteAndExport`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches`、`TestConfigProblemsRules`、`TestSKILLS03OverviewErrorAliasReadOnly` | 已覆盖 |
 | SKILLS-19 | 同步已存在路径按钮：检测磁盘上存在的全局技能目录自动补登记、同名/同路径去重、仅按钮触发、失败走 `skills-sync-detected-error` 通知 | Skills 首页动作 + workspace 自动识别 | `TestSKILLS19SyncDetectedPathButton`、`TestSyncDetectedSkillPathsAddsOnlyExistingGlobalDirs`、`TestWorkspaceToplevelPagesTablesFitWindow` | 已覆盖 |
+| SKILLS-20 | 进入 Skills 顶层页按全局 12 小时时间后台浅克隆全局拉取（部分/全部失败也刷新全局时间、失败保留旧缓存）；来源子页页头「全部拉取」+ 全局上次拉取时间；来源行「强制更新」仅更新自身不改全局时间；拉取中只禁来源编辑/删除/强制更新；首页「管理来源」跑马灯/警告边框；失败按钮警告态+Tooltip；汇总通知；失败状态当前页会话保留、切顶层 tab 清空；其他使用路径只读本地缓存 | Skills 页 VM + 来源子页/来源行 + 首页活动边框 + `WorkspaceService` 浅克隆 | `TestSKILLS20SkillsEntryAutoSyncDueAndHomeMarquee`、`TestSKILLS20SkillSyncSkippedWhenNotDueOrNoGitOrMcp`、`TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence`、`TestSKILLS20SyncFailureStateClearsAfterLeavingTopLevelTab`、`TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry`、`TestSKILLS20CommandErrorNotificationAndClear`、`TestSKILLS20AllFailedSummaryAndSuccessClearsSourceErrors`、`TestSKILLS20SummaryCountsStartSnapshotWhenSourceAddedMidSync`、`TestSKILLS20DeletedFailedSourceClearsStaleError`、`TestSKILLS20MarqueeReducedMotionStaticAndClickable`、`TestShallowCloneRefreshCreatesShallowCacheAndForceReplaces`、`TestShallowCloneUsesRequestedRef`、`TestSyncSkillSourcesDue12HoursAndFailureRefreshesGlobalTime`、`TestSyncSkillSourcesPartialFailureAndForceGlobal`、`TestRefreshGitSkillSourceOnlyUpdatesItselfAndNotGlobalTime`、`TestSkillSourcesRefreshRespects12HourInterval`、`TestSkillSourcesGlobalMarkerTimestamp`、`TestDiscoverGitSkillsRefreshFlagControlsFetchAndGlobalTime`、`TestGetSyncSkillOptionsReadsLocalCacheOnly`、`TestImportBatchGitSkillsClonesOnceIntoCache`、`TestWorkspaceStateSkillSourcesLastFetchedAtWireShape` | 已覆盖 |
 
 ### 1.7 MCP 顶层页（MCP，21 项）
 
@@ -148,7 +149,7 @@
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| MCP-01 | MCP 首页路径表（含 MCP 条目 pill，颜色区分受管/非受管）/ MCP 服务子页导航、动作分配、统一返回按钮、表头列对齐无卡片行、摘要、问题行、同步弹窗 | MCP 顶层页 | `TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestWorkspaceTablesLongContentStaysInsideRows`、`TestMCPSyncMatrixHeadersClampLongNames`、`TestMCPPathMCPColumnShowsOnlyExistingEntries`、`TestInspectionMCPPathListsManagedAndUnmanagedEntries`、`TestInspectionMCPPathRecordsReadError` | 已覆盖 |
+| MCP-01 | MCP 首页路径表（含 MCP 条目 pill，颜色区分受管/非受管）/ MCP 服务子页导航、动作分配、统一返回按钮、表头列对齐无卡片行、标题按钮不叠加二次高亮、摘要、问题行、同步弹窗 | MCP 顶层页 | `TestWS01WorkspaceSkillsAndMcpToplevelBootstrap`、`TestWorkspaceToplevelPagesTablesFitWindow`、`TestWorkspaceTableRowsStackAndKeepActionsInside`、`TestWorkspaceTablesLongContentStaysInsideRows`、`TestMCPSyncMatrixHeadersClampLongNames`、`TestMCPPathMCPColumnShowsOnlyExistingEntries`、`TestInspectionMCPPathListsManagedAndUnmanagedEntries`、`TestInspectionMCPPathRecordsReadError`、`TestWorkspaceListTitlesAvoidNestedHoverHighlight` | 已覆盖 |
 | MCP-02 | 服务表单字段/一次算全字段错误/KEY=VALUE 解析/transport payload/回填 | MCP 服务弹窗 + Go 校验 | `TestMcpFormValidationParsingAndPayload` | 已覆盖 |
 | MCP-03 | 服务创建/保存、改名已装确认、改名失败走 `mcp-rename-error` 通知且弹窗可重试（表单错误原位）、关两窗、先重读后回调 | 服务弹窗编排 + `shared.Notifier` | `TestMCP03MCPCreateRenameAndDeleteFlows` | 已覆盖 |
 | MCP-04 | 服务删除确认 duplicate 文案、先盘面清理后提交登记、问题条目可删、失败走 `mcp-delete-error` 通知且登记保留 | 服务删除确认 + `shared.Notifier` | `TestMCP03MCPCreateRenameAndDeleteFlows`、`TestWS06WS07ConfigProblemsPlacementAndDeleteBranches` | 已覆盖 |
@@ -176,8 +177,8 @@
 
 | ID | 功能约束摘要 | 新 UI 目标 | 实际测试 | 状态 |
 |---|---|---|---|---|
-| PROV-01 | 页面加载/搜索/空态/表格式列表行字段/chips/同步按钮显示与禁用/列对齐/列表行无临时结果徽标 | providers 面板 | `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns`、`TestPROV11SyncModelsDialogPreviewPartialFailureNotification` | 已覆盖 |
-| PROV-02 | 卡片编辑入口、删除确认、后端错误透传、runningAction 守卫 | 卡片 + 删除确认 | `TestPROV02CardEditDeleteConfirmAndBackendError` | 已覆盖 |
+| PROV-01 | 页面加载/搜索/空态/表格式列表行字段/chips/同步按钮显示与禁用/列对齐/列表行无临时结果徽标/标题按钮不叠加二次高亮 | providers 面板 | `TestPROV01PanelLoadSearchAndCards`、`TestPROV01ProviderTableRowsAlignColumns`、`TestPROV11SyncModelsDialogPreviewPartialFailureNotification`、`TestPROVProviderTitleAvoidsNestedHoverHighlight` | 已覆盖 |
+| PROV-02 | 卡片编辑入口、删除确认、后端错误透传、runningAction 守卫、标题按钮仅保留焦点环 | 卡片 + 删除确认 | `TestPROV02CardEditDeleteConfirmAndBackendError`、`TestPROVProviderTitleAvoidsNestedHoverHighlight` | 已覆盖 |
 | PROV-03 | 新增两步（step1 元数据落库→step2 模型目录）、关闭不回滚、模型必填 | 提供商编辑弹窗 | `TestPROV03CreateProviderTwoSteps` | 已覆盖 |
 | PROV-04 | 元数据字段、ID 归一化、secret 输入遮蔽/显示/清空删 Key、显隐切换原地更新不重建输入框、输出侧不做脱敏 | 编辑弹窗元数据区 | `TestPROV04ProviderMetadataAndSecretInput`、`TestSecretInputToggleKeepsField` | 已覆盖 |
 | PROV-05 | 模型目录行折叠摘要、行尾自动补全/移除、三态图像/推理联动、移除无确认、空列表、数字输入框可空、展开编辑器与标题左缘对齐 | 模型目录编辑器 | `TestPROV05ModelDirectoryCollapsedSummaryTristateAndSave`、`TestPROV05ModelRowToggleKeyboard` | 已覆盖 |
@@ -429,7 +430,7 @@
 
 ### 6.2 workspace（42）
 
-分组索引（42 方法，逐项以下表为准）：预设/环境 4（1–4）；状态 1（5）；原生选择器 5（6–10）；MCP 同步 2（11–12）；技能发现/导入 5（13–17）；技能路径 CRUD 3（18–20）；MCP 路径 CRUD 与清理预演 4（21–24）；MCP 服务 CRUD 3（25–27）；技能来源 CRUD 2（28–29，`DeleteSkillSources` 无 UI 入口但 API 保留）；Skills 路径内容与关联/应用 10（30–39，含 `GetSyncSkillOptions` 取消槽）；Git 拉取/取消 2（40–41）；来源编辑配置 1（42）。合计 4+1+5+2+5+3+4+3+2+10+2+1 = 42。各方法消费功能与后端语义说明：预设与格式信息按 `AgentSpecs`/env 解析并由弹窗展示；选择器只锁弹窗、取消返回 null（NSGo 用原生文件选择器封装替换 Wails DialogPort，选择行为与错误文案不变）；`GetWorkspaceState` 走按条目解析并附 inspection；发现/导入写 config 不建链接（snapshot LRU 4、批量 JSON 严格 schema）；删路径只删登记，删来源先清盘后提交、重复 id 一并删、git cache 无引用才删；路径/来源关联/应用严格执行计划并返回逐单元回执；git 刷新/取消用单槽 `Begin/Cancel`（导入发现与来源编辑发现不登记取消槽）；MCP 路径/服务删除先清理后提交、改名锁内手术；MCP 同步严格解析、按期望态收敛、逐格回执与 warnings。
+分组索引（42 方法，逐项以下表为准）：预设/环境 4（1–4）；状态 1（5）；原生选择器 5（6–10）；MCP 同步 2（11–12）；技能发现/导入 5（13–17）；技能路径 CRUD 3（18–20）；MCP 路径 CRUD 与清理预演 4（21–24）；MCP 服务 CRUD 3（25–27）；技能来源 CRUD 2（28–29，`DeleteSkillSources` 无 UI 入口但 API 保留）；Skills 路径内容与关联/应用 10（30–39，`GetSyncSkillOptions` 只读本地缓存）；Git 拉取 2（40–41：`RefreshGitSkillSource` 单来源、`SyncSkillSources` 全局）；来源编辑配置 1（42）。合计 4+1+5+2+5+3+4+3+2+10+2+1 = 42。各方法消费功能与后端语义说明：预设与格式信息按 `AgentSpecs`/env 解析并由弹窗展示；选择器只锁弹窗、取消返回 null（NSGo 用原生文件选择器封装替换 Wails DialogPort，选择行为与错误文案不变）；`GetWorkspaceState` 走按条目解析并附 inspection 与 `skillSourcesLastFetchedAt`；发现/导入写 config 不建链接（`DiscoverGitSkills` 的 refresh 控制是否浅克隆；snapshot LRU 4、批量 JSON 严格 schema 且每个来源浅克隆一次）；删路径只删登记，删来源先清盘后提交、重复 id 一并删、git cache 无引用才删；路径/来源关联/应用严格执行计划并返回逐单元回执；来源关联双预演与执行只读本地缓存；git 浅克隆经 `skillSyncMu` 串行，全局按 12h 或 force 执行、失败也刷新全局标记，单来源不改全局时间，无取消槽；MCP 路径/服务删除先清理后提交、改名锁内手术；MCP 同步严格解析、按期望态收敛、逐格回执与 warnings。
 
 | # | 方法 | 功能组 | 状态 |
 |---:|---|---|---|
@@ -445,7 +446,7 @@
 | 10 | `SelectMcpPathConfigFile` | 选择 MCP 配置文件 | 保留（原生选择器） |
 | 11 | `PreviewMcpSync` | MCP 同步预演 | 保留 |
 | 12 | `SyncMcpsToPaths` | MCP 同步执行 | 保留 |
-| 13 | `DiscoverGitSkills` | Git 技能发现 | 保留 |
+| 13 | `DiscoverGitSkills` | Git 技能发现（`refresh` 控制浅克隆） | 保留 |
 | 14 | `DiscoverLocalSkills` | 本地技能发现 | 保留 |
 | 15 | `FilterDiscoveredSkills` | 发现结果按 patterns 过滤 | 保留 |
 | 16 | `ImportDiscoveredSkills` | 导入发现的技能来源 | 保留 |
@@ -467,13 +468,13 @@
 | 32 | `RemoveSkillPathEntry` | 移除链接/外部技能 | 保留 |
 | 33 | `PreviewSourceAssociatedUpdate` | 来源关联更新预演 | 保留 |
 | 34 | `PreviewSourceAssociatedRemoval` | 来源关联移除预演 | 保留 |
-| 35 | `GetSyncSkillOptions` | 路径管理按来源取技能（含取消槽） | 保留 |
+| 35 | `GetSyncSkillOptions` | 路径管理按来源取技能（只读本地缓存） | 保留 |
 | 36 | `UpdateSourceAssociated` | 来源侧更新已关联路径 | 保留 |
 | 37 | `PreviewSkillPathChanges` | 路径侧应用预演 | 保留 |
 | 38 | `ApplySkillPathChanges` | 路径侧应用执行 | 保留 |
 | 39 | `RemoveSourceSync` | 来源侧移除链接 | 保留 |
-| 40 | `RefreshGitSkillSource` | git 强制/后台刷新（含取消槽） | 保留 |
-| 41 | `CancelSkillSourceFetch` | 取消当前拉取 | 保留 |
+| 40 | `RefreshGitSkillSource` | 单来源强制浅克隆更新（不改全局时间） | 保留 |
+| 41 | `SyncSkillSources` | 全局拉取（12h 到期或 force 强制；串行浅克隆） | 保留 |
 | 42 | `UpdateSkillSource` | 编辑来源配置 | 保留 |
 
 ### 6.3 providers（11）
@@ -535,10 +536,10 @@
 ## 9. 文档链接与验收出口
 
 - 功能规格 9 篇：`docs/features/{README,app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`。
-- BDD 8 篇：`docs/context/bdd-{app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`（共 120 个场景 ID：SHELL 9 + UI 12 + SESS 18 + USAGE 10 + WS 9 + SKILLS 19 + MCP 21 + PROV 22）。
+- BDD 8 篇：`docs/context/bdd-{app-shell,shared-ui,sessions,usage,workspace,workspace-skills,workspace-mcp,providers}.md`（共 121 个场景 ID：SHELL 9 + UI 12 + SESS 18 + USAGE 10 + WS 9 + SKILLS 20 + MCP 21 + PROV 22）。
 - 决策：[2026-12-23-nsgo-native-ui.md](../decisions/2026-12-23-nsgo-native-ui.md)、[2026-12-24-skills-mcp-toplevel-information-architecture.md](../decisions/2026-12-24-skills-mcp-toplevel-information-architecture.md)、[2026-12-27-feedback-principles.md](../decisions/2026-12-27-feedback-principles.md)；架构：[architecture.md](../architecture.md)；runbook：[nsgo-development.md](../runbooks/nsgo-development.md)；设计语言：[ui-design-language.md](ui-design-language.md)。
 - 当前实现阶段出口（2026-12-24 复核后）：
-  - 已实现并通过测试：`internal/ui/{shared,app,sessions,usage,workspace,providers}`；`internal/{session,workspace,providers}` 业务域保留并全量通过；§1 的 120 个场景均映射到仓库内真实存在的 Go 测试函数（见各行测试列），不再引用未落地的建议测试名。
+  - 已实现并通过测试：`internal/ui/{shared,app,sessions,usage,workspace,providers}`；`internal/{session,workspace,providers}` 业务域保留并全量通过；§1 的 121 个场景均映射到仓库内真实存在的 Go 测试函数（见各行测试列），不再引用未落地的建议测试名。
   - 删除门禁记录：旧 Wails/Vue `frontend/` 与旧打包 `build/` 于 2026-12-24 实际删除，删除当时 §8 尚有未固定口径且矩阵测试名存在漂移；本文件不追溯宣称删除前门禁已完整满足，已将流程偏差与后续修复/测试证据如实记录在本节与 §8。§2–§6 旧文件/测试清单状态为 `已删除（旧前端清理）`。
   - 已执行并通过：`gofmt -w`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**735 passed / 0 failed / 5 skipped**）及此前记录的 `go tool nsgo build -target macos_arm64 -installers=false`、`task build`、隔离 HOME 下 `task install`（旧前端删除与当前代码无打包分发变更）。
 - 控制器统一收口（2026-12-23）：`internal/ui/shared` 提供 `LatestWins`（单发 latest-wins 状态机：loading/error、过期丢弃、isCurrent 额外丢弃、invalidate）、`PagedMachine`（分页列表状态机，自 sessions 迁入）、`LoadElapsed`（统一加载耗时，sessions/usage 已改用）、`Debouncer`（防抖，sessions 已改用）与 `Guard`/error/format；对应测试 `TestLatestWinsControllerRules`、`TestPagedListControllerRules`、`TestLoadElapsedControllerRules`、`TestDebouncerResetsAndCancels`、`TestFormatTokenCount`、`TestFormatTimestampUnknownAndLocal`、`TestErrorMessageFallback`。usage 加载路径已改用 `LatestWins`。
@@ -668,9 +669,16 @@
     - 测试：重写 `TestPROV17DiffPreviewNSGoViewAndRawContent`（NSGo 默认双栏/行号/FitContent 无内部滚动/折叠分隔与展开/新文件/原文 Key/文件折叠）、`TestPreviewShowsRawContentAndDoesNotWrite`、`TestPreviewAfterApplyShowsRawOldAndNewContent`、`TestDshPreviewShowsRawCredentialsWithoutSpuriousDiff`、`TestFetchDirectFailureListsAttemptsWithRawDetail`、`TestDescribeAttemptFormats`；同步修正 codex/dsh/misc/UI 夹具与标题断言；文档新增 `docs/decisions/2026-12-26-provider-preview-nsgo-diff.md`、`docs/decisions/2026-12-26-remove-provider-key-masking.md`，同步 `AGENTS.md`、`docs/architecture.md`、`docs/features/{providers,shared-ui}.md`、`docs/context/{bdd-providers,bdd-shared-ui,nsgo-parity-matrix}.md`。
     - 验收：`gofmt -w`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**750 passed / 0 failed / 8 skipped**）通过。
   - 第二十八轮（2026-12-27 反馈原则落地：页面状态优先、应用内通知兜底、清理临时提示）：
-    - 新增 `shared.Notifier`（封装 NSGo `ui.Toaster`/`ui.Toasts`，错误/警告手动关闭、普通通知 1 秒，`Dismiss(id)`，所有通知按 NSGo 默认 alert 语义，显式注入共享 notifier），根视图唯一浮层 `app-notifications`，同 ID 替换；同步 `AGENTS.md`、`DESIGN.md`、[2026-12-27 决策](../decisions/2026-12-27-feedback-principles.md)、shared-ui/各功能文档/BDD 与 UI-12 场景；恢复按钮 Busy 保留宽度标准（`shared.BusyButtonMinWidth`）与空态区分。
-    - 操作结果错误/警告改走应用内通知：providers（删除/移除/单工具应用/同步与批量应用/警告/工具默认保存与 warnings；确认结果 `ProviderMutationResult.Warnings` 与预览合并去重）、workspace（技能管理应用与移除、来源关联更新/移除/warnings/后台刷新/拉取、MCP 同步预演与执行/警告/服务改名/服务删除/路径清理预演与删除、技能导入失败/来源编辑保存/来源删除/技能路径删除）、about（清缓存错误常驻、成功 1 秒通知）与「取消拉取」普通通知；确认弹窗删除 `Error` prop 与错误槽；添加/更新保存失败保留原位 `provider-form-error`。
+    - 新增 `shared.Notifier`（封装 NSGo `ui.Toaster`/`ui.Toasts`，错误/警告手动关闭、普通通知 3 秒，`Dismiss(id)`，所有通知按 NSGo 默认 alert 语义，显式注入共享 notifier），根视图唯一浮层 `app-notifications`，同 ID 替换；同步 `AGENTS.md`、`DESIGN.md`、[2026-12-27 决策](../decisions/2026-12-27-feedback-principles.md)、shared-ui/各功能文档/BDD 与 UI-12 场景；恢复按钮 Busy 保留宽度标准（`shared.BusyButtonMinWidth`）与空态区分。
+    - 操作结果错误/警告改走应用内通知：providers（删除/移除/单工具应用/同步与批量应用/警告/工具默认保存与 warnings；确认结果 `ProviderMutationResult.Warnings` 与预览合并去重）、workspace（技能管理应用与移除、来源关联更新/移除/warnings/后台刷新、MCP 同步预演与执行/警告/服务改名/服务删除/路径清理预演与删除、技能导入失败/来源编辑保存/来源删除/技能路径删除）、about（清缓存错误常驻、成功 3 秒通知）与普通临时通知；确认弹窗删除 `Error` prop 与错误槽；添加/更新保存失败保留原位 `provider-form-error`。
     - 预览/后台重读派生 warnings 跟随数据状态：变空/关闭弹窗时 `Dismiss`，文本未变的后台重读不重复触发。
     - 移除临时结果位/加载条：providers 同步结果徽标与错误槽、workspace `busyPill`、MCP 同步矩阵逐格结果标记与底部结果位、来源关联行 outcome 与 warning/notice 区、技能管理来源行失败结果与 footer 错误、批量导入结果列表、会话列表顶部状态条、所有“已用时”与预览警告卡片/确认错误槽。字段/表单错误、LoadError 与禁用原因原位保留。
     - 测试：新增 `TestUI12InAppNotifierLifecycleAndAccessibility`、`TestUI12InAppNotifierStaysAboveModal`、`TestUI12InAppNotifierSameIDReplacementSuccessEscAndDismiss`、`TestRootMountsSingleNotifierOverlay`、`TestPROV10ApplyPreviewWarningsFollowPreviewState`、`TestSKILLS16SourceAssociatedWarningsFollowDataAndClose`、`TestMCP12PreviewWarningDismissedOnEmptyAndClose`；改/补各 UI 流程与断言（`TestSHELL08ClearCachesFailureStaysInDialog`、`TestUSAGE01RefreshErrorAndRetry`、`TestPROV16ToolDefaultReasoningWarningNotification`、`TestPROV11SyncModelsDialogPreviewPartialFailureNotification`、`TestConfirmDialogFlow` 及 workspace/provider 流程测试）；同步清理旧信号/ID/文案/测试名与文档残留。
     - 验收：`gofmt -w .`、`go tool nsgo check`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**757 passed / 0 failed / 8 skipped**）通过。
+  - 第二十九轮（2026-12-29 Skills 来源统一入口检查的全局浅克隆拉取）：
+    - 新增 [2026-12-29 决策](../decisions/2026-12-29-skills-source-global-fetch.md)，取代旧拉取取消决策；进入 Skills 顶层页按全局 12 小时时间后台浅克隆全部 git 来源（临时目录克隆、备份换位替换、失败保留旧缓存、全局标记即使部分/全部失败也刷新），MCP 顶层页不触发。
+    - 来源子页页头右侧新增「全部拉取」与全局上次拉取时间；git 来源行新增只更新自身的「强制更新」，失败转警告态并 hover 显示原因；拉取中仅禁用来源编辑/删除/强制更新，管理关联/应用/新增来源/导出 JSON 保持可用；首页「管理来源」在拉取中显示四边跑马灯边框、有错误显示警告边框；失败状态保留于 Skills 页 VM，切顶层页清空；汇总通知（成功 3 秒/失败常驻警告）。
+    - 其他使用路径只读本地缓存：`GetSyncSkillOptions`、管理关联双预演/执行（无 cacheState、取消拉取、强制刷新）、来源编辑预览（`DiscoverGitSkills(refresh=false)`）；新增来源扫描（refresh=true）与批量导入各浅克隆一次；删除 `CancelSkillSourceFetch`/`SkillSourceFetchCancelState`/`SkillSourceCacheState`/`SkillSourceRefreshResult`/`SourceAssociatedUpdatePreview.CacheState` 及旧取消槽测试。
+    - 测试：新增 `TestSKILLS20SkillsEntryAutoSyncDueAndHomeMarquee`、`TestSKILLS20SkillSyncSkippedWhenNotDueOrNoGitOrMcp`、`TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence`、`TestSKILLS20SyncFailureStateClearsAfterLeavingTopLevelTab`、`TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry`、`TestSKILLS20CommandErrorNotificationAndClear`、`TestSKILLS20AllFailedSummaryAndSuccessClearsSourceErrors`、`TestSKILLS20SummaryCountsStartSnapshotWhenSourceAddedMidSync`、`TestSKILLS20DeletedFailedSourceClearsStaleError`、`TestSKILLS20MarqueeReducedMotionStaticAndClickable`、`TestShallowCloneRefreshCreatesShallowCacheAndForceReplaces`、`TestShallowCloneUsesRequestedRef`、`TestSyncSkillSourcesDue12HoursAndFailureRefreshesGlobalTime`、`TestSyncSkillSourcesPartialFailureAndForceGlobal`、`TestRefreshGitSkillSourceOnlyUpdatesItselfAndNotGlobalTime`、`TestSkillSourcesRefreshRespects12HourInterval`、`TestSkillSourcesGlobalMarkerTimestamp`、`TestDiscoverGitSkillsRefreshFlagControlsFetchAndGlobalTime`、`TestGetSyncSkillOptionsReadsLocalCacheOnly`、`TestImportBatchGitSkillsClonesOnceIntoCache`；`TestSKILLS16SourceAssociatedNoPullAndDegraded` 替换旧取消测试。
+    - 文档同步：`docs/features/workspace-skills.md`、`docs/context/bdd-workspace-skills.md`、`docs/context/2026-09-06-skills-sync-logic.md`、`GLOSSARY.md`、`AGENTS.md`、`docs/architecture.md`、存储约束与旧决策修订说明。
+    - 验收：`gofmt -w .`、`go tool nsgo check`、`go tool nsgo check -target macos,windows,linux`、`go tool nsgo test`（**862 passed / 0 failed / 5 skipped**）、`go tool nsgo build -target macos_arm64 -installers=false` 通过。

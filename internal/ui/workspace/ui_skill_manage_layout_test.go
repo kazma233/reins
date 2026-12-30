@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 
@@ -125,6 +126,135 @@ func TestSkillManageSectionStatusAndEntryRowsStayCompact(t *testing.T) {
 	if !app.Exists("id:skill-manage-retry-broken") {
 		t.Fatal("a failed section must offer an in-place retry")
 	}
+}
+
+func TestSkillManageSearchMergesHintRowAndAutoLoadsSources(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+		{Type: "local", ID: "s2", RootPath: "/sources/s2", Label: "来源二", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	api := newFakeAPI(state)
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		return &domain.SkillPathContent{Name: pathName, Dir: "/codex/skills", Links: []domain.SkillLinkAssociation{}}, nil
+	}
+	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
+		if sourceID == "s2" {
+			return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
+				{Name: "gamma", RelativePath: "gamma", Matched: true},
+			}}, nil
+		}
+		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
+			{Name: "alpha", RelativePath: "alpha", Matched: true},
+			{Name: "beta", RelativePath: "beta", Matched: true},
+		}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-manage-0")
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-dialog")
+	waitExists(t, app, "id:skill-manage-search")
+
+	// 提示文案与搜索框合并到同一行，节省独立搜索行。
+	hint := app.Find("text:勾选即为期望状态；取消已装技能会在应用时移除")
+	search := app.Find("id:skill-manage-search")
+	if hint == nil || search == nil {
+		t.Fatalf("hint or search missing: hint=%v search=%v", hint, search)
+	}
+	hintFrame, searchFrame := hint.WindowFrame(), search.WindowFrame()
+	hintCenterY := hintFrame.Origin.Y + hintFrame.Size.Height/2
+	searchCenterY := searchFrame.Origin.Y + searchFrame.Size.Height/2
+	if math.Abs(float64(hintCenterY-searchCenterY)) > 6 {
+		t.Fatalf("hint and search box must share one row: hint=%+v search=%+v", hintFrame, searchFrame)
+	}
+	if api.count("GetSyncSkillOptions") != 0 {
+		t.Fatalf("opening dialog must not load unexpanded sources: calls=%d", api.count("GetSyncSkillOptions"))
+	}
+
+	// 搜索词非空自动展开并按加载队列依次加载未加载来源，结果立即可过滤。
+	// 逐字输入并断言焦点保持，避免 section 更新把搜索框重挂掉。
+	app.Focus("id:skill-manage-search")
+	for _, key := range "beta" {
+		app.Key(string(key))
+		if input := app.Find("id:skill-manage-search"); input == nil || !input.Focused {
+			t.Fatalf("search input lost focus after key %q", string(key))
+		}
+	}
+	waitExists(t, app, "id:skill-manage-skill-s1-beta")
+	if app.Exists("id:skill-manage-skill-s1-alpha") || app.Exists("id:skill-manage-skill-s2-gamma") {
+		t.Fatal("search must hide non-matching loaded skills")
+	}
+	app.WaitUntil(2*time.Second, func() bool { return api.count("GetSyncSkillOptions") == 2 })
+	app.Clear("id:skill-manage-search")
+	waitExists(t, app, "id:skill-manage-skill-s1-alpha")
+	waitExists(t, app, "id:skill-manage-skill-s2-gamma")
+}
+
+func TestSkillManageSearchFiltersAllEntries(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	api := newFakeAPI(state)
+	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
+		return &domain.SkillPathContent{
+			Name: pathName, Dir: "/codex/skills",
+			Links: []domain.SkillLinkAssociation{
+				{SkillName: "alpha", DestinationPath: "/codex/skills/alpha", SourcePath: "/sources/s1/alpha", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateLinked},
+				{SkillName: "gone", DestinationPath: "/codex/skills/gone", SourcePath: "/sources/s1/gone", MatchedSourceIDs: []string{"s1"}, State: domain.LinkStateSourceMissed},
+				{SkillName: "stray", DestinationPath: "/codex/skills/stray", SourcePath: "/tmp/somewhere/stray", MatchedSourceIDs: []string{}, State: domain.LinkStateUnmanaged},
+			},
+			ExternalSkills: []domain.ExternalSkillView{
+				{Name: "hand-written", Path: "/codex/skills/hand-written", Description: new("外部手写技能")},
+			},
+		}, nil
+	}
+	api.onGetSyncSkillOptions = func(sourceID string) (*domain.SyncSkillOptionsResult, error) {
+		return &domain.SyncSkillOptionsResult{Skills: []domain.SyncSkillOption{
+			{Name: "alpha", RelativePath: "alpha", Matched: true},
+			{Name: "beta", RelativePath: "beta", Matched: true, Description: new("Beta desc")},
+			{Name: "old", RelativePath: "old", Matched: false},
+		}}, nil
+	}
+	app := startSkillsView(t, api)
+	waitExists(t, app, "id:skill-path-manage-0")
+	app.Press("id:skill-path-manage-0")
+	waitExists(t, app, "id:skill-manage-dialog")
+	waitExists(t, app, "id:skill-manage-unmanaged-section")
+	waitExists(t, app, "id:skill-manage-external-section")
+
+	// 搜索词非空自动加载未加载来源，同时过滤未受管链接与外部技能。
+	app.Type("id:skill-manage-search", "stray")
+	waitExists(t, app, "id:skill-manage-unmanaged-row")
+	waitExists(t, app, "text:没有匹配的技能。")
+	if app.Exists("id:skill-manage-external-section") {
+		t.Fatal("external skills must be filtered by search")
+	}
+	if app.Exists("id:skill-manage-skill-s1-alpha") {
+		t.Fatal("source skills must be filtered by search")
+	}
+
+	app.Clear("id:skill-manage-search")
+	app.Type("id:skill-manage-search", "手写")
+	waitExists(t, app, "id:skill-manage-external-row")
+	if app.Exists("id:skill-manage-unmanaged-section") || app.Exists("id:skill-manage-pending-row") {
+		t.Fatal("unmanaged links and pending cleanup must be filtered out while searching external skills")
+	}
+
+	app.Clear("id:skill-manage-search")
+	app.Type("id:skill-manage-search", "gone")
+	waitExists(t, app, "id:skill-manage-pending-row")
+	if app.Exists("id:skill-manage-external-section") || app.Exists("id:skill-manage-unmanaged-section") {
+		t.Fatal("external skills and unmanaged links must be filtered out while searching pending cleanup")
+	}
+
+	app.Clear("id:skill-manage-search")
+	waitExists(t, app, "id:skill-manage-skill-s1-alpha")
+	waitExists(t, app, "id:skill-manage-unmanaged-section")
+	waitExists(t, app, "id:skill-manage-external-section")
+	waitExists(t, app, "id:skill-manage-pending-row")
 }
 
 func TestSkillManageSourceRowsUniformHeightAndAlignedColumns(t *testing.T) {

@@ -133,12 +133,14 @@ const (
 // WorkspaceState：应用级状态（document/inspection 均为「写 null」的 Option）。
 // skillPathOverviews 与 document/inspection 出自同一次盘面扫描（决策记录
 // 2026-12-25-workspace-state-single-scan）；扫描失败时为 nil，原因在
-// skillPathOverviewErr，不让整份状态失败。
+// skillPathOverviewErr，不让整份状态失败。skillSourcesLastFetchedAt 是全局
+// `<appDir>/git/reins-last-fetch` 的 mtime，从未拉取时省略（nil）。
 type WorkspaceState struct {
-	Document             *WorkspaceConfigDocument `json:"document"`
-	Inspection           *WorkspaceInspection     `json:"inspection"`
-	SkillPathOverviews   []SkillPathOverview      `json:"skillPathOverviews"`
-	SkillPathOverviewErr string                   `json:"skillPathOverviewErr"`
+	Document                  *WorkspaceConfigDocument `json:"document"`
+	Inspection                *WorkspaceInspection     `json:"inspection"`
+	SkillPathOverviews        []SkillPathOverview      `json:"skillPathOverviews"`
+	SkillPathOverviewErr      string                   `json:"skillPathOverviewErr"`
+	SkillSourcesLastFetchedAt *int64                   `json:"skillSourcesLastFetchedAt,omitempty"`
 }
 
 // WorkspaceSelection：通用路径选择器的返回。
@@ -636,28 +638,12 @@ type SourceAssociatedUpdatePath struct {
 	RefreshCount int                        `json:"refreshCount"`
 }
 
-// SkillSourceCacheState：git 来源本地缓存的新鲜度，随来源侧预演带回。零值
-// 表示不适用（本地来源）。值即契约，前端按成员引用分流。
-type SkillSourceCacheState string
-
-const (
-	// SkillSourceCacheMissing：还没有本地缓存，没有内容可预演，需先拉取。
-	SkillSourceCacheMissing SkillSourceCacheState = "missing"
-	// SkillSourceCacheStale：有缓存，但到了刷新时间（满 24 小时、分支变了或
-	// 没有刷新记录）。
-	SkillSourceCacheStale SkillSourceCacheState = "stale"
-	// SkillSourceCacheFresh：有缓存且没到刷新时间。
-	SkillSourceCacheFresh SkillSourceCacheState = "fresh"
-)
-
 // SourceAssociatedUpdatePreview：来源侧「更新已关联路径」的预演结果。它就是
 // 分发计划的呈现，执行（update_source_associated）自己重算同一份计划，不
-// 接收这里的任何回填。预演只读本地缓存；cacheState 告诉前端要不要在后台
-// 拉取，拉取由 refresh_git_skill_source 完成。
+// 接收这里的任何回填。预演只读本地缓存，不判断也不触发远端拉取。
 type SourceAssociatedUpdatePreview struct {
-	Paths      []SourceAssociatedUpdatePath `json:"paths"`
-	Warnings   []string                     `json:"warnings"`
-	CacheState SkillSourceCacheState        `json:"cacheState"`
+	Paths    []SourceAssociatedUpdatePath `json:"paths"`
+	Warnings []string                     `json:"warnings"`
 }
 
 // SkillDistributionStatus：分发计划里一个单元的执行结果。
@@ -729,10 +715,20 @@ type SourceAssociatedRemovalPreview struct {
 	Warnings []string                      `json:"warnings"`
 }
 
-// SkillSourceRefreshResult：refresh_git_skill_source 的返回；cancelled=true
-// 表示拉取被用户取消，本地缓存停留在旧内容，调用方不得把它当成功上报。
-type SkillSourceRefreshResult struct {
-	Cancelled bool `json:"cancelled"`
+// SkillSourceSyncFailure：全局/单来源浅克隆失败的一行摘要，UI 据此把对应
+// 来源标记成警告态并展示原因。
+type SkillSourceSyncFailure struct {
+	SourceID string `json:"sourceId"`
+	Error    string `json:"error"`
+}
+
+// SkillSourceSyncResult：全局拉取结果。refreshed=false 表示未实际执行
+// （未到 12 小时或没有 git 来源）；fetchedAt 是本次结束后全局拉取时间
+// （部分/全部失败也刷新）；failed 列出逐来源失败。
+type SkillSourceSyncResult struct {
+	Refreshed bool                     `json:"refreshed"`
+	FetchedAt *int64                   `json:"fetchedAt,omitempty"`
+	Failed    []SkillSourceSyncFailure `json:"failed"`
 }
 
 // ---------------------------------------------------------------------------

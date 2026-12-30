@@ -1,7 +1,7 @@
 # Skills 顶层页：技能分发
 
 - 功能域：workspace Skills 顶层页（模式 `skills` / `rail-skills`；技能来源、技能路径、导入/编辑/导出、路径侧与来源侧的技能分发）
-- 历史参考（旧 Wails/Vue 前端已于 2026-12-24 删除，仅作背景）：`frontend/src/features/workspace/components/panels/SkillsPanel.vue`、`SourceRow.vue`、`ConfigProblemCard.vue`、`ProjectPathPresets.vue`、`SkillDiscoveryPreview.vue`、`SkillOptionRow.vue`、`SelectAllCheckbox.vue`、`BatchGitImportResultList.vue`、`dialogs/{SkillPathManageDialog,SourceAssociatedDialog,SkillImportDialog,SkillPathCreateDialog,SkillSourceEditDialog,SkillSourceExportDialog}.vue`、`composables/{useSkillPathMutations,useSkillSourceEdit,useSkillImport,useSkillPreview,useSourceAssociatedPreview,useProjectPathPresets}.ts`、`skillPathManage.ts`、`syncAssociations.ts`、`skillDirLink.ts`、`model.ts`、相关测试；文档依据 `docs/context/2026-09-06-skills-sync-logic.md`、`docs/decisions/2026-12-04-skill-path-first-sync.md`、`2026-12-12-skill-distribution-plan.md`、`2026-12-11-skill-path-delete-keeps-content.md`、`2026-12-05-workspace-panel-entry-and-display.md`、`2026-12-02-project-path-composer.md`、`2026-11-03-skill-source-fetch-cancellation.md`、`2026-12-12-skill-path-correspondence-module.md`、`2026-12-13-skill-path-form-errors-to-model.md`、`2026-12-12-config-entry-problems.md`
+- 历史参考（旧 Wails/Vue 前端已于 2026-12-24 删除，仅作背景）：`frontend/src/features/workspace/components/panels/SkillsPanel.vue`、`SourceRow.vue`、`ConfigProblemCard.vue`、`ProjectPathPresets.vue`、`SkillDiscoveryPreview.vue`、`SkillOptionRow.vue`、`SelectAllCheckbox.vue`、`BatchGitImportResultList.vue`、`dialogs/{SkillPathManageDialog,SourceAssociatedDialog,SkillImportDialog,SkillPathCreateDialog,SkillSourceEditDialog,SkillSourceExportDialog}.vue`、`composables/{useSkillPathMutations,useSkillSourceEdit,useSkillImport,useSkillPreview,useSourceAssociatedPreview,useProjectPathPresets}.ts`、`skillPathManage.ts`、`syncAssociations.ts`、`skillDirLink.ts`、`model.ts`、相关测试；文档依据 `docs/context/2026-09-06-skills-sync-logic.md`、`docs/decisions/2026-12-04-skill-path-first-sync.md`、`2026-12-12-skill-distribution-plan.md`、`2026-12-11-skill-path-delete-keeps-content.md`、`2026-12-05-workspace-panel-entry-and-display.md`、`2026-12-02-project-path-composer.md`、`2026-11-03-skill-source-fetch-cancellation.md`（已废弃，仅历史背景）、`2026-12-12-skill-path-correspondence-module.md`、`2026-12-13-skill-path-form-errors-to-model.md`、`2026-12-12-config-entry-problems.md`、`2026-12-29-skills-source-global-fetch.md`
 - 壳/公共约定：[workspace.md](workspace.md)、[shared-ui.md](shared-ui.md)
 - BDD：[bdd-workspace-skills](../context/bdd-workspace-skills.md)
 
@@ -20,16 +20,16 @@
   - 链接若同时落在多个来源根目录下，展示归属为来源列表顺序中**最靠前**的来源（后端 `matchedSourceIds` 判归属，展示 `primarySourceId`）；对应技能优先按 `sourceRelatives` 相对路径匹配，无 relatives 时回退技能名匹配（`linkCorrespondsToSkill`）。
 - **已关联路径**：至少有一条链接解析后落在该来源根目录下的技能路径（含 `excluded`/`sourceMissing` 待清理项）。
 - **分发计划**：预演与执行同一份后端计算；路径侧期望集合 = 各来源用户勾选的相对路径集合；来源侧期望集合 = 来源扫描 matched 集合。计划校验同名竞争：同一路径上两个单元竞争同一技能名（大小写不敏感，含同来源不同相对路径同名）或同来源重复提交 → 整份计划拒绝并列出原因，一个链接都不落盘。执行阶段只扫本地目录，不 fetch/clone；无状态、不保存计划句柄、不前端回填快照。回执按单元（路径 × 来源）一次返回：`applied` / `skipped` / `failed`，带原因、冲突明细、落盘条目；失败单元不中断其余单元；前端成功由区块/行状态与内容刷新表达，失败/跳过汇总到应用内错误通知（常驻手动关闭），不在列表行/弹窗内预留结果位。
-- **git cache**：位于 `<config_dir>/reins/git/<owner>/<repo>/`，同一 repo 的 source/ref 共享工作树；刷新记录 `<cache>/.git/reins-last-fetch`（内容保存 ref，mtime 用于 24 小时判断）。24 小时自动刷新策略：缓存缺失/过期/ref 变化/无记录/时间回退时读取前会刷新；刷新顺序 `fetch origin` → 可选 `checkout <ref>` → `pull --ff-only`。**执行**不触发拉取（只扫本地缓存/根目录），来源本地内容不可读时执行/预演整份报错（不当作空来源）。
+- **git cache**：位于 `<config_dir>/reins/git/<owner>/<repo>/`，同一 repo 的 source/ref 共享工作树。拉取统一为浅克隆：`git clone --depth 1 [--branch <ref>]` 到缓存父目录下的临时目录，成功后写入每来源刷新记录 `<cache>/.git/reins-last-fetch`（内容保存 ref，mtime 为来源上次拉取时间），再以备份目录换位方式替换旧缓存并删除备份；失败清理临时目录并保留旧缓存。全局上次拉取时间保存在 `<config_dir>/reins/git/reins-last-fetch`（内容 `skills`，mtime 即时间）。只在进入 Skills 顶层页时按全局 12 小时时间检查触发一次全局拉取，以及来源子页页头的「全部拉取」和来源行的「强制更新」；其他使用路径（路径侧「管理技能」、来源侧「管理关联」预演/执行、来源编辑预览）只读本地缓存，不检查新鲜度、不 fetch/clone、不提供取消。**执行**不触发拉取（只扫本地缓存/根目录），来源本地内容不可读时执行/预演整份报错（不当作空来源）。详见 §2.6 与 [2026-12-29 决策](../decisions/2026-12-29-skills-source-global-fetch.md)。
 
 ## 2. Skills 顶层页主视图
 
-Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径表）**与**技能来源子页（技能来源表）**两个视图，同一页面内切换。首页单一页头左侧标题「Skills」+ 说明，右侧页头动作区 `skills-panel-actions` 含「同步已存在路径」（`skills-sync-detected`，扫描磁盘上存在的全局技能目录并自动补登记）与「管理来源」（`skills-open-sources`）；首页展示区 `skills-panel-body` 只放技能路径表（`skills-paths-table`），表头动作区 `skills-paths-actions` 放新增技能路径与刷新 `skills-refresh`。「管理来源」进入技能来源子页（`skills-sources-page`，根仍在 `skills-page` 内），页头改用统一 `PageHeaderWithBack`（仅图标返回按钮 `skills-sources-back`，可访问名称/Tooltip「返回 Skills」+ 标题「技能来源」，页头不放动作按钮），技能来源表头上方动作区 `skills-sources-actions` 含来源搜索、新增来源、导出 JSON、刷新，展示区 `skills-sources-panel-body` 只放技能来源表（`skills-sources-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
+Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径表）**与**技能来源子页（技能来源表）**两个视图，同一页面内切换。首页单一页头左侧标题「Skills」+ 说明，右侧页头动作区 `skills-panel-actions` 含「同步已存在路径」（`skills-sync-detected`，扫描磁盘上存在的全局技能目录并自动补登记）与「管理来源」（`skills-open-sources`）；首页展示区 `skills-panel-body` 只放技能路径表（`skills-paths-table`），表头动作区 `skills-paths-actions` 放新增技能路径与刷新 `skills-refresh`。「管理来源」进入技能来源子页（`skills-sources-page`，根仍在 `skills-page` 内），页头改用统一 `PageHeaderWithBack`（左侧仅图标返回按钮 `skills-sources-back`，可访问名称/Tooltip「返回 Skills」+ 标题「技能来源」；右侧动作槽放全局「全部拉取」按钮与全局上次拉取时间），技能来源表头上方动作区 `skills-sources-actions` 含来源搜索、新增来源、导出 JSON、刷新，展示区 `skills-sources-panel-body` 只放技能来源表（`skills-sources-table`）。子页开关保存在 `workspaceVM`：进入/返回不重新读取工作区状态；刷新停留在当前子页并重置面板局部状态；切换顶层模式再进入回首页。拉取忙碌态与来源错误状态同样保存在本页 `workspaceVM`，随顶层页退出清空。不再有 skills/mcp tab，也不再有页头下方的第二道动作栏。
 
 ### 2.1 页头动作区
 
-- 首页：页头放 `同步已存在路径`（次按钮，`skills-sync-detected`，runningAction 禁用）与 `管理来源`（次按钮，`skills-open-sources`，进入技能来源子页）；点击同步进入整页 pageLock 并后台 reload，成功由刷新后的路径表表达，无成功提示；失败发应用内错误通知 `skills-sync-detected-error`（常驻手动关闭，fallback `同步已存在技能路径失败。`）。技能路径表头动作区（`skills-paths-actions`）放 `新增技能路径`（主按钮，打开创建技能路径弹窗，runningAction 禁用）与 `刷新`（`skills-refresh`）。
-- 技能来源子页（表头上方动作区，`skills-sources-actions`）：按来源搜索输入框（`placeholder="按来源搜索..."`，200ms 防抖；按 `label`/`description` 大小写不敏感过滤；无匹配显示「当前没有匹配的来源。」；搜索词在面板局部状态，刷新重置）、「新增来源」主按钮、「导出 JSON」次按钮（disabled 当 runningAction 或无可见 git 来源；导出范围是当前搜索过滤后可见的 git 来源）、刷新。
+- 首页：页头放 `同步已存在路径`（次按钮，`skills-sync-detected`，runningAction 禁用）与 `管理来源`（次按钮，`skills-open-sources`，进入技能来源子页）；「管理来源」外层按拉取/错误状态显示活动边框（拉取中 `skills-open-sources-border-marquee` 四边彩虹渐变虚线跑马灯，有错误且未在拉取时 `skills-open-sources-border-warning` 警告色实线；正常无边框装饰）。点击同步进入整页 pageLock 并后台 reload，成功由刷新后的路径表表达，无成功提示；失败发应用内错误通知 `skills-sync-detected-error`（常驻手动关闭，fallback `同步已存在技能路径失败。`）。技能路径表头动作区（`skills-paths-actions`）放 `新增技能路径`（主按钮，打开创建技能路径弹窗，runningAction 禁用）与 `刷新`（`skills-refresh`）。
+- 技能来源子页：页头右侧动作槽放全局次按钮「全部拉取」（`skills-sync-sources`，Busy「拉取中...」并保留宽度，disabled=整页 runningAction/任意来源拉取中/无 git 来源；点击 `SyncSkillSources(force=true)`）与全局上次拉取时间文本 `skills-sources-last-fetched`（`上次拉取：<formatTimestamp（全局）>`，无/0 显示「上次拉取：尚未拉取」）。表头上方动作区 `skills-sources-actions`：按来源搜索输入框（`placeholder="按来源搜索..."`，200ms 防抖；按 `label`/`description` 大小写不敏感过滤；无匹配显示「当前没有匹配的来源。」；搜索词在面板局部状态，刷新重置）、「新增来源」主按钮、「导出 JSON」次按钮（disabled 当 runningAction 或无可见 git 来源；导出范围是当前搜索过滤后可见的 git 来源）、刷新。拉取中不禁用搜索/新增来源/导出/刷新与管理关联，只禁用来源管理操作（编辑来源、删除来源、强制更新）。
 - 展示区顶部：整页读取错误条（LoadError，retrying=runningAction，重试 `retryWorkspaceState`）、文档级问题提示条（YAML 读不出来时 hint 提示直接改文件；不显示卡片表面）；不额外放「正在检查状态...」等面板级 loading 提示，加载态由按钮 Busy/弹窗按钮自身忙态与内容占位表达。
 
 ### 2.2 两张全宽表格式列表
@@ -41,12 +41,14 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 ### 2.3 技能来源行
 
-- 行结构（`source-card-N` 为表格行 TestID）：整行可点击（标题按钮 `source-card-edit-N`，`aria-label="编辑来源：<标题>"`，disabled=runningAction）打开来源编辑弹窗；动作按钮「管理关联」独立不触发编辑；长标题单行尾省略 + 完整 Tooltip，label/路径单行尾省略 + Tooltip。
+- 行结构（`source-card-N` 为表格行 TestID）：整行可点击（标题按钮 `source-card-edit-N`，`aria-label="编辑来源：<标题>"`，disabled=runningAction，拉取中同样禁用且整行点击被拦截）打开来源编辑弹窗；动作按钮「管理关联」独立不触发编辑，拉取中不禁用；长标题单行尾省略 + 完整 Tooltip，label/路径单行尾省略 + Tooltip。
 - 列显示：
   - 来源：标题 = `description` 非空 trim 则取描述，否则取 git repo / local label；描述存在时第二行显示机器值副标题（git 为 repo，local 为路径；git 去掉后端 label 里重复的 ` · 分支` 后缀，因为分支在「分支 / 上次拉取」列展示）。
   - 分支 / 上次拉取：git 来源分两行显示 `分支：<ref ?? "main">` 与 `上次拉取：<formatTimestamp(lastFetchedAt)>`（`lastFetchedAt` 空/0 显示「尚未拉取」），每行单行截断 + Tooltip；local 显示「本地来源」。
-  - 匹配规则：有 patterns 时按 name/path 两组 chips；都没有显示「匹配全部」。
-  - 操作：「管理关联」（`aria-label="管理关联：<标题>"`）：loading 或 `associatedPathCount === 0` 时禁用；为 0 且非 loading 时 tooltip 说明「这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。」；`associatedPathCount` 为 null（计数读取失败/未知）**不据此禁用**。
+  - 匹配规则：纯文字展示，名称匹配与路径匹配写在同一段文本里（`名称：<patterns 逗号分隔>` 与 `路径：<patterns 逗号分隔>`，超宽自然换行，不再用 chips）；都没有显示「匹配全部」。
+  - 操作（右对齐，顺序：强制更新、管理关联）：
+    - git 来源「强制更新」（`source-force-update-N`，小号次按钮，`aria-label="强制更新：<标题>"`，Busy「更新中...」并保留宽度，disabled=runningAction 或任意来源拉取中；点击只调用 `RefreshGitSkillSource(source.id)`，不改全局上次拉取时间）；失败后按钮切警告色（警告色文字 + 警告色实线边框 `source-force-update-border-N-warning`）并用 Tooltip 显示错误原因（`source-force-update-error-N`）；重试成功清除该来源警告态；local 来源没有该按钮。
+    - 「管理关联」（`aria-label="管理关联：<标题>"`）：loading 或 `associatedPathCount === 0` 时禁用；为 0 且非 loading 时 tooltip 说明「这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。」；`associatedPathCount` 为 null（计数读取失败/未知）**不据此禁用**；拉取中仍可打开。
 
 ### 2.4 技能路径行
 
@@ -56,11 +58,22 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
   - 已装 / 外部 / 待清理：已装为独立列，外部与待清理合并为「外部 / 待清理」一列并以 `<外部数>/<待清理数>`（如 `0/0`、`2/1`）展示，两数各自带 Tooltip 与可访问说明（`skill-path-external-pending-<name>`）；正常路径且 overview 存在时，已装数为 `Success` 绿色等宽 Semibold tabular 数字（Tooltip「已装 N 个技能：这个路径里由 Reins 写入的链接」，可访问名称保留「已装 N 个技能」）；外部数大于 0 为 `Danger` 红色、为 0 弱化为 `Muted`，待清理数大于 0 为 `Warn`、为 0 弱化为 `Muted`；斜杠为弱化分隔符；overview 缺失或别名路径时整列显示弱化 `—`。
   - 技能目录：`path.dir` 等宽文本，最多换行 2 行 + 尾省略 + Tooltip，按 inspection `dirState` 着色（见 §3）并有 `dirStateDetail` tooltip（未读到 inspection 时 muted，detail 兜底「正在读取目录状态。」）；别名路径在目录下方显示落点 `place`（`dirLink.linkTarget`）与归属说明（归属于技能路径 `linkedPathId` 若有；在管理弹窗里只读提示）。
 - 路径摘要：随 `GetWorkspaceState` 同一次扫描返回（决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）；摘要扫描失败只显示「计数读取失败」（tooltip 带原因）不挡面板，写操作后的后台重读与页头「刷新」天然带出最新摘要。overview 按 path name 配对；别名路径 `dirLinkTarget` 有值时计数不显示，动作变「查看技能」。
-- 路径行与来源行共用「整行点击编辑、hover/active 高亮整行、删除在编辑弹窗、标题是无障碍按钮、动作按钮不触发编辑」约定（见 shared-ui / 2026-12-26 决策）。
+- 路径行与来源行共用「整行点击编辑、hover/active 高亮整行、删除在编辑弹窗、标题是无障碍按钮（仅保留焦点环与禁用态，不叠加自身 hover/active 底色，避免整行高亮内二次高亮）、动作按钮不触发编辑」约定（见 shared-ui / 2026-12-26 决策）。
 
 ### 2.5 技能路径目录七态（后端判定，UI 映射）
 
 `dirState`：`ready`（存在可访问，muted/正常）、`missing`（尚未创建，warning）、`alias`（目录是软链接，info）、`brokenLink`（软链目标不存在，danger）、`notDirectory`（不是目录，danger）、`inaccessible`（无法访问，danger）、`unreadable`（存在但读不了内容，danger）；未知/零值 muted。`dirStateDetail` 由后端给出可读说明，tooltip 展示；只读探测，不创建/修复目录。别名路径的 `dirLink` 提供 `linkTarget`（展示 location）与可选 `linkedPathId`。
+
+### 2.6 Skills 来源拉取策略（全局自动/手动与单来源强制更新）
+
+- **进入页面自动检查**：仅 Skills 顶层页（构造参数 `autoSyncSkills=true`）在首次前台加载 workspace state 成功后检查一次；配置无 git 来源则跳过；全局 `skillSourcesLastFetchedAt` 为 nil、距 `cx.Now()` ≥12 小时或时钟回退时后台调用 `SyncSkillSources(force=false)`。同页会话只检查一次；进入 MCP 顶层页不触发；全局时间仍新鲜时进入/重进不再拉取。
+- **全局拉取**：`SyncSkillSources(force)` 在 `WorkspaceService.skillSyncMu` 内串行执行（同锁覆盖 `RefreshGitSkillSource`、`DiscoverGitSkills(refresh=true)`、`ImportBatchGitSkills`、`DeleteSkillSource(s)`、`UpdateSkillSource`，避免浅克隆换位与缓存清理/导入并发踩踏）；`force=false` 锁内重新检查 12 小时是否到期。对所有 git 来源按配置顺序逐个浅克隆（临时目录 → `--depth 1 [--branch ref]` clone → 写来源标记 → 备份换位替换缓存）；单个失败继续其余来源，失败来源保留旧缓存；无论部分或全部失败都写全局标记刷新 `skillSourcesLastFetchedAt`；无 git 来源返回 `refreshed=false` 且不写标记。`refreshed=true` 的调用结果返回 `{refreshed, fetchedAt, failed:[{sourceId,error}]}`。
+- **手动入口**：来源子页页头「全部拉取」调用 `SyncSkillSources(force=true)`（不受 12 小时限制）；来源行「强制更新」调用 `RefreshGitSkillSource(sourceId)`（只更新该来源、只写该来源缓存标记，不写全局标记）。
+- **完成反馈**：全局拉取返回 `refreshed=true` 后写回本地全局时间并后台重读 workspace state；全部成功发通知 `skills-sources-sync`（成功通知 3 秒，文案「Skills 源更新完成：成功更新 N 个来源。」）；存在失败来源时常驻警告通知同 ID（「Skills 源更新完成：成功 S 个，失败 F 个。」+ 每行 `<来源标题>：<error>`，成功数按启动时的来源数快照计算）；命令级错误常驻错误通知 `skills-sources-sync-error`，下一次非错误返回（含 `refreshed=false`）清掉旧命令级错误。单来源更新成功发普通通知 `skills-source-refresh`（3 秒，来源「X」已更新），失败发常驻警告通知同 ID（来源「X」更新失败：<error>）。
+- **失败状态作用域**：全局命令错误、`failed` 中每来源错误与单来源失败错误挂在 `workspaceVM` 的 `skillSourcesError` / `skillSourceErrors`：首页 ↔ 来源子页切换保留；离开 Skills 顶层页（切到 MCP/其他模式或重进重建页面）全部清空；重读 workspace state 时清掉已不存在来源的旧错误。再次全局拉取以新结果整体替换每来源错误；单来源重试成功清除该来源错误；单来源更新不影响全局失败的其它来源（只要仍有任一只来源错误，首页「管理来源」仍显示警告边框）。
+- **忙碌与禁用范围**：全局拉取中 `skillSourcesSyncing=true`，单来源拉取中该 sourceId 在 `skillSourceSyncing`。拉取中只禁用来源管理操作：来源编辑入口（标题按钮 disabled + 整行点击忽略）、删除来源（问题来源删除按钮 disabled；来源编辑/删除确认弹窗若存在也禁用提交/删除确认）与所有强制更新按钮；`管理关联`及其弹窗「开始更新」、新增来源、导出 JSON、页面刷新、搜索不被锁。完成（成功或失败）后立即恢复。
+- **首页外框**：首页「管理来源」按钮外层包活动边框层（`wrapWithActivityBorder`，不改变按钮布局盒与按压目标，Canvas `PointerEventsNone` + `ElementsHidden` 装饰）：`skillSourcesBusy` 为真时画四边连续圆角彩虹线条（`marqueeRainbow` 固定装饰色，按周长分段绘制、相邻段 0.5pt 重叠 + 圆头线帽避免断线，颜色相位沿周长匀速滚动），边框处于拉取中时由 `RequestAnimationFrame` 每帧推进相位（跟随显示刷新率，120Hz 屏幕即 120fps；reduced motion 时静态彩虹边框）；否则若 `hasSkillSourceErrors`（全局错误或任一来源错误）画警告色实线；否则不渲染边框。拉取中优先于警告态。
+- **只读范围**：`GetSyncSkillOptions`（管理技能候选）、`PreviewSourceAssociatedUpdate`/`PreviewSourceAssociatedRemoval`/`UpdateSourceAssociated`（管理关联）与来源编辑预览（`DiscoverGitSkills(..., refresh=false)`）只读本地缓存，绝不检查新鲜度、fetch/clone 或取消。新增来源扫描（`DiscoverGitSkills(..., refresh=true)`）与批量导入（`ImportBatchGitSkills`）各拉取一次生成缓存，保证导入后缓存存在。
 
 ## 3. 配置问题条目（Skills 列）
 
@@ -79,14 +92,14 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 弹窗打开保留上次 `sourceKind`（默认 `git`）；关闭后保留上次选择的 kind（重置其它状态）；`ref` 默认 `main`（local 时为空；切到批量不读该字段）。来源形态选项为 choice chips（`skill-import-kind-git/local/batch`，`RoleButton` + `Pressed`）：选中项 Accent tint 底 + Accent 边框/文字 + 实心点，未选中项 Surface 底 + Line 边框 + 空心点；切换不清自定义字段，只切换对应表单区。
 - **Git 仓库**：
   - 字段：描述（可选，placeholder 说明一句话用途会显示在列表标题）；Git 仓库（placeholder 示例；必填校验不在前端阻断，由扫描时检查，缺地址错误「缺少 git 仓库地址。」落到预览错误区）；分支 `ref`（默认 `main`，提交发现时 `ref.trim() || undefined`）；
-  - 动作：「扫描来源」次按钮（loading 或 previewLoading 时禁用，Busy +「扫描中...」）；点击清空预览并显示 previewLoading，调用 `discoverGitSkills(repo, ref)`；有 patterns 时再调 `filterDiscoveredSkills`；错误文案默认「发现 git skills 失败。」落到预览区错误（`previewError`，原位 LoadError/表单错误）；动作旁显示 discovery 摘要（`将导入 N 个 skills · 匹配 X 项 · 排除 Y 项`；includeCount = name+path patterns 数量，excludedCount = excludedSkills 数）；
+  - 动作：「扫描来源」次按钮（loading 或 previewLoading 时禁用，Busy +「扫描中...」）；点击清空预览并显示 previewLoading，调用 `discoverGitSkills(repo, ref, refresh=true)`（浅克隆拉取一次保证缓存存在）；有 patterns 时再调 `filterDiscoveredSkills`；错误文案默认「发现 git skills 失败。」落到预览区错误（`previewError`，原位 LoadError/表单错误）；动作旁显示 discovery 摘要（`将导入 N 个 skills · 匹配 X 项 · 排除 Y 项`；includeCount = name+path patterns 数量，excludedCount = excludedSkills 数）；
   - 匹配名称/匹配路径输入框（逗号分隔，placeholder 示例 `agent-*,draft-*` / `python/*,docs/*`）；当已有 discovery 时，编辑 patterns 触发 300ms 防抖重筛（见 §4.3），扫描中 previewLoading 立即置真；无 discovery 时只保存文本不请求。
 - **本地目录**：
   - 描述字段同上；导入目录只读输入框 + 「选择目录」按钮（`selectLocalSkillSourceDirectory(currentRootPath)`；取消选择返回 null 不改变状态；选后用返回的 `workspaceDir` 填 rootPath，清预览并立即 `discoverLocalSkills`；错误「选择本地目录失败。」落到 previewError；按钮 Busy「读取中...」，预览 loading 时由预览区显示「正在读取来源...」）；
   - 同样带匹配名称/匹配路径与 SkillDiscoveryPreview（本地无「扫描来源」按钮，读取由选目录/重试触发）。
 - **批量 Git**：
   - JSON 内容多行编辑框（placeholder 示例 JSON 数组：`repo`、`ref`、`description`、`include_name_patterns`、`include_path_patterns`）；「选择 JSON 文件」次按钮：调用 `selectSkillBatchImportFile`（后端读文件返回 path/content），成功后 path 记入 `batchFilePath`（界面显示文件名 basename，title 完整路径）并回填内容；失败错误「选择批量导入文件失败。」落到 previewError；手动编辑不改通知；
-  - 不显示 SkillDiscoveryPreview；提交成功后关闭弹窗、页面来源列表刷新表达结果；部分来源失败汇总到应用内错误通知 `skill-import-error`（常驻手动关闭），不保留导入结果列表。
+  - 不显示 SkillDiscoveryPreview；提交成功后关闭弹窗、页面来源列表刷新表达结果；部分来源失败汇总到应用内错误通知 `skill-import-error`（常驻手动关闭），不保留导入结果列表。后端 `ImportBatchGitSkills` 对每个来源浅克隆一次并扫描，使缓存始终存在。
 - **描述**字段只对 Git/本地生效，批量 JSON 中每个来源自带 description。
 
 ### 4.2 可提交条件与提交行为
@@ -116,7 +129,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
   - 描述（可编辑，提交 trim，空串按清空/null）；
   - Git 来源：`Git 仓库` 只读显示 repo；`分支` 可编辑 ref（提交 trim 后总是显式回写，空串表示清空分支覆盖、后端落盘 null，后续拉取/发现走仓库默认分支）；本地来源：`来源目录` 只读显示 rootPath 且不传 ref；
   - 匹配名称/匹配路径（逗号分隔文本，提交 parseCommaSeparatedList）；
-  - 「刷新预览」次按钮（loading 或 previewLoading 禁用，Busy +「刷新中...」）与摘要；打开弹窗时自动请求一次预览（`discoverAndFilterSkills`）立即显示当前过滤结果（含 excluded 列表），预览加载/错误由预览区原位表达；防抖重筛规则同 §4.3；关闭弹窗/取消作废在途预览请求。
+  - 「刷新预览」次按钮（loading 或 previewLoading 禁用，Busy +「刷新中...」）与摘要；打开弹窗时自动请求一次预览（`discoverAndFilterSkills` → `discoverGitSkills(repo, ref, refresh=false)`，只读现有缓存，不拉取；缓存不存在时预览区原位显示读取错误，不自动 clone）立即显示当前过滤结果（含 excluded 列表），预览加载/错误由预览区原位表达；防抖重筛规则同 §4.3；关闭弹窗/取消作废在途预览请求。
 - 错误：预览错误显示在弹窗表单错误区/预览区原位；保存失败发应用内错误通知 `source-edit-error`（常驻手动关闭），弹窗保持、loading 复位。
 - 保存：调用 `updateSkillSource({sourceId, ref: sourceType==='git' ? ref.trim() : null, description: trim||null, includeNamePatterns, includePathPatterns})`（git 的 ref 即使清空也传空字符串指针，local 不传 ref）；后端对 git ref trim：空串落盘为 null（清空分支覆盖），非空落盘为 trim 后字符串；不自动 clone/同步/撤回/修改现有链接；成功后后台 reload 并关闭弹窗；失败错误 `更新导入来源失败。`（或实际错误）。
 - 删除入口：点击「删除来源」先关闭编辑弹窗，再打开来源删除确认（不直接从编辑提交删除）。
@@ -184,17 +197,18 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 - 打开/切 pathName 时清空旧状态并加载 `getSkillPathContent(pathName)`（latest-wins，失败默认 `读取技能路径内容失败。`，清空 content/sections；加载中且无 content 显示「正在读取技能路径内容...」；错误态显示错误（带重试语义，可按现有重试/关闭重开））；关闭时作废请求清状态/错误/确认弹窗。
 - 内容有 `dirLinkTarget` 即别名路径：readOnly=true；顶部只读提示「该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 <linkedPathId 若存在>）。这里只读展示，请到所有者路径管理。」；禁止所有写操作（加载来源技能、勾选/应用、移除按钮均不显示或禁用；后端也拒绝）；仍可展开查看已装技能名称/状态/路径。
-- 非别名顶栏提示（含 info tip 说明）：勾选即期望状态；取消已装技能会在应用时移除；未勾选的新技能不会安装；每个来源独立收敛，失败不影响其他来源；单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加。
-- 有来源区块时显示搜索框（placeholder「搜索技能名、路径或描述」）；搜索匹配技能 name/relativePath/description（trim、小写包含）；搜索时自动展开已加载且含命中技能的来源区块（未加载来源需用户展开/加载）。
+- 顶栏工具行（`skill-manage-toolbar`）合并为一行：左侧为非别名提示 + InfoTip（语义：勾选即期望状态；取消已装技能会在应用时移除；未勾选的新技能不会安装；每个来源独立收敛，失败不影响其他来源；单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加）或别名只读提示；右侧在有来源区块时显示搜索框（placeholder「搜索技能名、路径或描述」，与提示同排，不另起一行；无来源区块时不占位）。
+- 搜索匹配技能 name/relativePath/description，以及待清理/非受管链接与外部技能的名称、路径、描述（trim、小写包含）；搜索词非空时自动展开并加载未加载来源（只读别名路径不加载，仅按现有链接/外部技能过滤），已加载来源自动展开含命中技能的区块；清空恢复全部。
 
 ### 8.2 来源区块
 
 - 来源列表为无独立卡片表面的固定列列表：最上方有 `skill-manage-sources-header`（来源 / 关联状态），下方每个已登记来源一行（顺序按来源列表），行间 hairline 分隔；折叠态统一固定高度 56pt，行内容固定两行且单行尾省略 + Tooltip；整行左侧展开 chevron + 来源信息可点击（aria-expanded），`skill-manage-section-status-<id>` 固定 116pt 槽位保证跨行状态严格对齐；行内不再放置加载/刷新按钮（展开即自动加载）。状态点/状态 pill 语义保持：读取来源失败 danger、有未应用改动 warning；应用/跳过失败不进入行状态或行内文本，改为汇总应用内错误通知 `skill-manage-apply-error`；正常态的「已关联 N 项 / 未关联」不占彩色 pill，用弱化状态点（实心=已关联、空心=未关联）+ `Muted` caption 文本表达，把彩色强调留给错误与未应用改动；tooltip 说明对应语义：`读取来源失败：…` / `已关联 N 项；有未应用改动。` / `已关联 N 项；展开后可管理该来源在这个路径里的技能。` / `未关联；这个路径还没有安装该来源的技能，展开后可选择。`；状态文案 `已关联 N 项` / `未关联`。
 - 来源行固定两行排版：第一行标题（description 优先，否则 git 为 repo、本地为路径，统一 `TypeLabel`/`TypeCode` 单行尾省略 + Tooltip）；第二行机器标识与分支：有 description 时显示 label（git 为 repo · 分支、本地为路径），无 description 的 git 来源显示 `分支：<ref>`、本地来源显示「本地来源」，避免标题内重复分支；两行始终存在以保证行高一致。
-- 无独立操作按钮：展开未加载来源即自动加载，已加载来源展开直接展示技能列表；读取失败时在来源 body 错误行内提供「重试」（`skill-manage-retry-<id>`，busy 时禁用），其余刷新需关闭重开弹窗。加载中的「取消拉取」仍在 body 内，busy 规则保持（busy 含 loading/applying/removing/removalConfirm/conflictDialog/runningAction/sectionLoading）。
-- 展开即读取：未加载来源展开触发 `getSyncSkillOptions(sourceId)`（加载该来源全部技能，带 matched 标记、description 等）；同一时刻最多一个来源在途（单槽取消只能取消当前拉取）：`loadingSourceId` 单槽；其他被展开的来源显示「前面的来源读取完成后会自动读取」，当前加载结束后自动接续 `nextSectionToLoad`（展开、未加载、未加载中、无错误的最前者；读取失败不自动重试，留给用户点重试）；加载中的区块保持展开（取消拉取按钮在 body 中，收起会不可达）；`toggleSection` 加载中忽略；收起已展开区块可以。
+- 无独立操作按钮：展开未加载来源即自动加载，已加载来源展开直接展示技能列表；读取失败时在来源 body 错误行内提供「重试」（`skill-manage-retry-<id>`，busy 时禁用），其余刷新需关闭重开弹窗。busy 规则保持（busy 含 loading/applying/removing/removalConfirm/conflictDialog/runningAction/sectionLoading）；无取消拉取按钮。
+- 展开即读取（只读本地缓存，不触发 git 拉取）：未加载来源展开触发 `getSyncSkillOptions(sourceId)`（读取该来源缓存/根目录全部技能，带 matched 标记、description 等；后端只读本地缓存，不检查新鲜度、不 fetch/clone）；同一时刻最多一个来源加载：`loadingSourceId` 单槽；其他被展开的来源显示「前面的来源读取完成后会自动读取」，当前加载结束后自动接续 `nextSectionToLoad`（展开、未加载、未加载中、无错误的最前者；读取失败不自动重试，留给用户点重试）；加载中的区块保持展开（收起会让队列丢失当前展示），`toggleSection` 加载中忽略；收起已展开区块可以。
 - 对齐：来源展开后的 body 内容（全选、技能行、未匹配/待清理列表）左缘与来源行标题文字左缘对齐（行内边距 8 + chevron 14 + gap 8 = 30pt，不贴行左缘或标题 chevron 左缘）；未匹配子区展开后子项与「未匹配 N 项」文字左缘对齐（18pt 缩进）。
-- 加载展示：`正在读取来源技能...` + 「取消拉取」按钮（`cancelSkillSourceFetch`；取消失败不阻塞，请求自行结束并按实际回写；取消后错误或已取消语义见后端，失败/取消留区块 error/empty 可重试）；已加载空技能显示「这个来源里没有发现技能。」；搜索无命中显示「没有匹配的技能。」。
+- 搜索过滤覆盖全部条目：已加载技能按 name/relativePath/description 过滤；未加载时的已装链接列表、待清理区、非受管链接区、外部技能区按各自名称/路径/描述过滤，无命中显示「没有匹配的技能。」，过滤后无可见行的分组不渲染；搜索词非空自动展开并加载未加载来源走同一加载队列。
+- 加载展示：`正在读取来源技能...`；已加载空技能显示「这个来源里没有发现技能。」；搜索无命中显示「没有匹配的技能。」。
 - 加载完成后默认勾选（`initialCheckedForSource`）：只对 `matched` 技能；已装链接若 `sourceRelatives` 含当前 sourceId 则按相对路径集合判断，否则回退技能名匹配；已装且仍匹配 = 勾选；已装但被 patterns 排除（落 excluded，不在 matched 列表→未匹配组）默认不勾选；未装且匹配默认不勾选；`sourceMissing` 不在技能列表里，单列「待清理 N 项」。
 - 区块内容：
   - 已匹配技能组：组头一行左侧是 SelectAllCheckbox「全选当前已匹配技能」（checked/indeterminate 仅基于当前 search 过滤后可见的匹配行；点击：全选则取消整组，否则补齐整组，不触碰组外），右侧是该组可见项数（caption/`Faint`），下方一条 hairline 分隔组头与行；每行 SkillOptionRow：第一行 checkbox（勾选按相对路径）+ 技能名（占满剩余宽度、单行尾省略 + Tooltip）+ 状态徽标（已装/未装/已排除/源已缺失/非受管等由对应链接状态映射：linked「已装」、excluded「已排除」、sourceMissing「源已缺失」、unmanaged「非受管链接」、无链接「未装」；状态徽标带 Tooltip 说明该状态与「取消勾选并应用会移除 / 勾选并应用才会装入」的下一步）；描述另起一整行并缩进到技能名左缘（勾选框 16 + 间距 8 = 24pt），最多 2 行尾省略 + 完整 Tooltip，不得作为同一行的弹性兄弟挤压勾选框/名称/徽标或撑出弹窗宽度；行本身不加水平内边距，勾选框必须与组头全选同列，状态徽标右缘与组头项数右缘同列；
@@ -229,23 +243,19 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 ## 9. 来源侧：管理关联（SourceAssociatedDialog）
 
-单个弹窗单视图无模式，标题 `更新已关联路径: <source.label>`，eyebrow 来源更新，关闭 disabled=busy；底部左侧「全部移除 (N)」危险按钮（disabled=busy 或可移除链接总数 0）；右侧操作组（顺序按现有语义）：拉取中（git）显示「取消拉取」；git 且未降级显示「强制刷新」（Busy +「拉取中...」并保留宽度，disabled=busy）；未降级显示「开始更新 (N)」（N=可应用行数；disabled=busy 或 cancelled 或 N=0；applying 时 BusyLabel「更新中...」并保留宽度）。危险/写操作状态由按钮 Busy 与对象刷新表达，不在弹窗内预留结果/错误槽位。
+单个弹窗单视图无模式，标题 `更新已关联路径: <source.label>`，eyebrow 来源更新，关闭 disabled=busy；底部左侧「全部移除 (N)」危险按钮（disabled=busy 或可移除链接总数 0）；右侧操作组只有未降级时的「开始更新 (N)」（N=可应用行数；disabled=busy 或 N=0；applying 时 BusyLabel「更新中...」并保留宽度）。无取消拉取/强制刷新/缓存新鲜度控件；危险/写操作状态由按钮 Busy 与对象刷新表达，不在弹窗内预留结果/错误槽位。
 
-### 9.1 双预演读取与 git 缓存拉取（useSourceAssociatedPreview）
+### 9.1 双预演读取（只读本地缓存，不拉取）
 
-- 打开（open 或 source.id 变化）/重试/强制刷新（pull=force）：
-  - 调用 `previewSourceAssociatedUpdate(sourceId)`（只读本地缓存；可能降级失败）与 `previewSourceAssociatedRemoval(sourceId)`（并行 Promise.allSettled）；只读本地、不拉网；
-  - 前台读取（非 background）：loading=true、清 error/cancelled/pullDismissed、清 expanded/rowContent 缓存；有内容时不清空旧预览（强制刷新期间保持内容原位，不换整窗占位）；无任何预览且 loading 时显示整窗占位「正在读取已关联路径...」；
+- 打开（open 或 source.id 变化）/重试切到新来源/后台刷新：
+  - 调用 `previewSourceAssociatedUpdate(sourceId)`（只读本地缓存；可能降级失败）与 `previewSourceAssociatedRemoval(sourceId)`（并行加载）；只读本地、不拉网、不检查新鲜度、不 clone/fetch；
+  - 前台读取（非 background）：loading=true、清 error、清 expanded/rowContent 缓存；无任何预览且 loading 时显示整窗占位「正在读取已关联路径...」；
   - 读取后：update 成功更新 `updatePreview` 并清 updateFailed/degradedReason；update 失败置 `updateFailed=true`、`degradedReason=extractErrorMessage(err,"来源不可发现。")` 并收集失败文案 `extractErrorMessage(err,"读取来源更新预演失败。")`；remove 成功更新 `removePreview`，失败收集 `读取来源移除预演失败。`；双预演 warnings 变化时发 `source-associated-warning`（非空/文本变化时替换，变空或关闭弹窗时 `Dismiss`，文本未变的后台静默重读不重复触发）；前台且两个预览都没有：`error = failures.join("；") || "读取来源预演失败。"`（原位错误 + 重试）；否则若至少一个成功：后台 reload workspace state（预演是权威口径，纠正卡片计数过期）；background 时失败只发应用内警告通知 `source-associated-refresh-warning`（`后台刷新预演失败：<failures joined；> 再次改动或重开弹窗会重试。`，常驻手动关闭；失败状态清空/关闭弹窗时关闭，同文本不重复触发）；background 且 update 已失败时不再重试 update（只重读 remove）；所有过期响应按请求令牌丢弃。
-  - 缓存新鲜度决定自动拉取：`source.type === "git"`、update 预演成功且带回 cacheState（非 null）、且（force 总拉取；auto 时 cacheState 非 Fresh 且本次打开未放弃自动拉取）→ `refreshGitSkillSource(source.id)`（pulling、forcePulling 标记，强制刷新按钮显示 Busy）；拉取成功后再后台重读双预演并失效行展开缓存；拉取返回 `cancelled=true` 或抛错走 `settlePull`：
-    - 首次无缓存（cacheState Missing）：取消 → `cancelled=true` 显示「已取消拉取，未执行更新。」+ 重试；失败 → error=`拉取最新内容失败：<reason>`（或默认「拉取来源失败。」）；
-    - 已有缓存但过期：保留本地内容；本次打开不再自动拉取（pullDismissed=true）；取消 → 应用内普通通知 `source-associated-pull`（1 秒自动消失）：`已取消拉取，当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。`；失败 → 应用内警告通知 `source-associated-pull`（常驻手动关闭，关闭弹窗或重新打开时清理）：`拉取最新内容失败：<reason> 当前显示的是本地缓存。本次打开不再自动拉取，需要最新内容请点「强制刷新」。`；
-  - 拉取中说明：首次无缓存且 pulling → 整窗占位「正在首次拉取来源内容...」（force 时「正在强制拉取来源内容...」）；有内容时不再显示额外拉取提示文案，由「取消拉取」与该按钮 Busy 表达；`cancelFetch` 调 `cancelSkillSourceFetch`（失败忽略不阻断）。
-- 前台读取/失败/取消状态展示：
-  - 占位：`pullWithoutContent`（pulling 且 cacheState Missing）或 loading 且无任何预览 → empty-state loadingText（pulling ? 首次/强制拉取中 : 正在读取已关联路径...）；
-  - `cancelled` 优先于 error：显示「已取消拉取，未执行更新。」+「重试」次按钮（loadPreviews()）；
+  - 不再有 cacheState 自动拉取、取消拉取或「强制刷新」；git 来源尚无本地缓存时 update 预演按来源本地内容不可读失败，remove 预演仍成功 → 进入降级（仅可移除），不自动 clone。
+- 前台读取/失败状态展示：
+  - 占位：loading 且无任何预览 → empty-state 文本「正在读取已关联路径...」；
   - `error`：显示错误文本 + 重试按钮；
-  - 降级：`degraded = updateFailed && !loading`：显示提示「无法发现来源内容：<degradedReason> 已降级为仅可移除，更新动作不可用。」；隐藏「开始更新」与「强制刷新」；保留移除能力与行/展开；行 meta 退化为移除链接数；摘要文案显示将移除 N 个链接、涉及 N 条路径；
+  - 降级：`degraded = updateFailed && !loading`：显示提示「无法发现来源内容：<degradedReason> 已降级为仅可移除，更新动作不可用。」；隐藏「开始更新」；保留移除能力与行/展开；行 meta 退化为移除链接数；摘要文案显示将移除 N 个链接、涉及 N 条路径；
   - 双预演成功：显示说明「按来源的匹配规则收敛已关联路径：新增 X、净移除 Y、刷新 Z。冲突路径整条跳过，其余路径仍会更新。」+ 若有跳过行提示「跳过的路径不会被覆盖；请到对应技能路径的『管理技能』里处理冲突。」；双预演 warnings 合并后发应用内警告通知 `source-associated-warning`（常驻手动关闭，不在弹窗正文占位；跟随预览数据：变空/关闭弹窗时关闭，同文本后台重读不重复触发）；后台刷新预演失败走 `source-associated-refresh-warning` 通知（成功后关闭旧通知）。
   - 无行：`这个来源还没有已关联路径。请到对应技能路径的『管理技能』里添加。`（降级/空关联）；行标题区显示「关联路径 N 条」+「将更新 A 条，跳过 S 条」（降级时「将移除 N 个链接，涉及 M 条路径」）。
 
@@ -271,15 +281,15 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 | 功能 | 旧 API 方法（WorkspaceService） | 用途/说明 |
 |---|---|---|
-| 读取工作区 | `GetWorkspaceState` | 配置文档（含 problems）+ inspection（含目录七态、链接/来源匹配、MCP 巡检）+ skillPathOverviews（路径摘要与来源关联计数，单次扫描，见决策记录 2026-12-25-workspace-state-single-scan） |
+| 读取工作区 | `GetWorkspaceState` | 配置文档（含 problems）+ inspection（含目录七态、链接/来源匹配、MCP 巡检）+ skillPathOverviews（路径摘要与来源关联计数，单次扫描，见决策记录 2026-12-25-workspace-state-single-scan）+ `skillSourcesLastFetchedAt`（全局 `<appDir>/git/reins-last-fetch` mtime） |
 | 技能路径预设 / 创建 / 更新 / 删除 | `GetSkillPathPresets`、`CreateSkillPath`、`UpdateSkillPath`、`DeleteSkillPath` | 预设按 env 解析；创建/更新必填校验与同组唯一由后端；删除只删登记不移内容 |
 | 同步已存在技能路径 | `SyncDetectedSkillPaths` | 按 `AgentSpecs` 检测磁盘上真实存在的全局技能目录并补写未登记路径；仅按钮触发；返回 `{added, updatedPaths}` |
 | 来源目录/文件选择 | `SelectLocalSkillSourceDirectory`、`SelectSkillBatchImportFile`、`SelectSkillPathDirectory`、`SelectProjectDirectory` | 取消返回 null；目录选择用于导入/技能路径/项目根目录；批量导入文件返回 path+content |
-| 导入来源/发现/过滤 | `DiscoverGitSkills`、`DiscoverLocalSkills`、`FilterDiscoveredSkills`、`ImportDiscoveredSkills`、`ImportBatchGitSkills` | 发现可触发 git clone/fetch（不受取消槽？注意旧限制：导入 discover 不参与取消）；导入只写 config；批量按 JSON 逐来源导入并逐项结果 |
-| 来源更新/删除/刷新/取消 | `UpdateSkillSource`、`DeleteSkillSource`、`DeleteSkillSources`（无 UI）、`RefreshGitSkillSource`、`CancelSkillSourceFetch` | 更新只改 config 不自动同步；删除先清理链接/共享 cache 再写登记（清理在前提交在后）；刷新返回 cancelled 标志；取消单槽（当前拉取） |
+| 导入来源/发现/过滤 | `DiscoverGitSkills(repo, ref?, refresh)`、`DiscoverLocalSkills`、`FilterDiscoveredSkills`、`ImportDiscoveredSkills`、`ImportBatchGitSkills` | `refresh=true`（导入弹窗扫描）浅克隆一次保证缓存；`refresh=false`（来源编辑预览）只读现有缓存，无缓存报错；导入只写 config；批量按 JSON 逐来源浅克隆导入并逐项结果 |
+| 来源更新/删除/拉取 | `UpdateSkillSource`、`DeleteSkillSource`、`DeleteSkillSources`（无 UI）、`SyncSkillSources(force)`、`RefreshGitSkillSource(sourceID)` | 更新只改 config 不自动同步、不 clone；删除先清理链接/共享 cache 再写登记（清理在前提交在后）；全局拉取按 12h 到期或 force 串行浅克隆全部 git 来源并刷新全局标记（失败也刷新，返回 `{refreshed,fetchedAt,failed}`）；单来源强制更新只写该来源缓存，不改全局标记；无取消命令 |
 | 路径摘要与内容 | `GetSkillPathContent`（摘要并入 `GetWorkspaceState`，2026-12-25） | 摘要计数/别名信息随工作区状态返回；内容 links（分类 + matchedSourceIds/sourceRelatives）+ externalSkills |
-| 路径侧管理 | `GetSyncSkillOptions`、`PreviewSkillPathChanges`、`ApplySkillPathChanges`、`RemoveSkillPathEntry` | 预演/执行共享分发计划；单条移除 link/externalSkill |
-| 来源关联 | `PreviewSourceAssociatedUpdate`、`PreviewSourceAssociatedRemoval`、`UpdateSourceAssociated`、`RemoveSourceSync` | 双预演只读本地（update 带 cacheState/降级）；执行只扫本地缓存；移除只删链接并返回 removed |
+| 路径侧管理 | `GetSyncSkillOptions`、`PreviewSkillPathChanges`、`ApplySkillPathChanges`、`RemoveSkillPathEntry` | 预演/执行共享分发计划；单条移除 link/externalSkill；GetSyncSkillOptions 只读本地缓存 |
+| 来源关联 | `PreviewSourceAssociatedUpdate`、`PreviewSourceAssociatedRemoval`、`UpdateSourceAssociated`、`RemoveSourceSync` | 双预演与执行只读本地缓存（update 失败可降级为仅可移除）；无 cacheState/拉取/取消；移除只删链接并返回 removed |
 
 后端业务规则与文案继续由 `internal/workspace` 及其测试守卫；UI 不重复实现匹配/判重/清理语义（仅视图态派生）。
 
@@ -291,8 +301,8 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 成功由目标对象状态（卡片、计数、区块状态点、列表项移除、矩阵刷新）表达；操作结果错误/警告走应用内通知，不在对象行/弹窗内预留结果位，无底部汇总条。
 - 删除顺序：盘面清理在前、登记提交在后；失败登记保留可重试；外部技能二次确认；删除技能路径不动盘面；删除来源清理解析得了路径的链接、共享 git cache 仅无引用时删除；批量删来源后端保留、UI 不暴露。
 - 别名路径只读；外部技能二次确认且后端二次校验；同名竞争整份计划拒绝；来源内容不可读整份拒绝不回退空集。
-- 来源 git 拉取取消：有缓存保留旧内容/降级说明、无缓存清半成品报取消；执行阶段不拉取；强制刷新可绕过 24h；`reins-last-fetch` 标记与 24h 语义由域保持。
-- 错误文案契约（旧测试逐字/关键语义）：预设「读取预设失败。」、读取路径内容「读取技能路径内容失败。」、读取来源技能「读取来源技能失败。」、读取来源更新/移除预演失败拼法、来源不可发现、读取路径内容失败、后台刷新预演失败文案、取消拉取文案、拉取失败文案、来源本地缓存说明、`项目根目录需为绝对路径或以 ~/ 开头。`、`该工具没有可用的项目内路径。`、`缺少 git 仓库地址。`、`缺少本地来源目录。`、字段必填文案、各删除/更新默认错误文案。重写可优化表达但不得丢失语义；被 Go 测试/旧文案断言钉住的域错误保持原文。
+- 来源 git 拉取策略：进入 Skills 顶层页按全局 12 小时时间检查一次，后台浅克隆全部 git 来源（临时目录 + 备份换位替换，失败保留旧缓存）；全局标记 `<appDir>/git/reins-last-fetch`（`skills`）在部分/全部失败后也刷新；单来源「强制更新」不改全局时间；全局/单来源失败状态只在当前 Skills 页面会话保留，离开顶层页清空；拉取中只禁用来源编辑/删除/强制更新，管理关联/应用/新增来源/导出 JSON 不受限；其他使用路径只读本地缓存，不自动拉取、不检查新鲜度、无取消能力；执行阶段不拉取。
+- 错误文案契约（旧测试逐字/关键语义）：预设「读取预设失败。」、读取路径内容「读取技能路径内容失败。」、读取来源技能「读取来源技能失败。」、读取来源更新/移除预演失败拼法、来源不可发现、读取路径内容失败、后台刷新预演失败文案、`拉取 git 仓库失败`、来源本地缓存说明、全局/单来源拉取汇总与失败通知、`项目根目录需为绝对路径或以 ~/ 开头。`、`该工具没有可用的项目内路径。`、`缺少 git 仓库地址。`、`缺少本地来源目录。`、字段必填文案、各删除/更新默认错误文案。重写可优化表达但不得丢失语义；被 Go 测试/旧文案断言钉住的域错误保持原文。
 
 ## 12. 测试与旧测试去向
 
@@ -302,17 +312,17 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
   - `useSkillImport.test.ts`（扫描/选目录/选文件只锁弹窗不锁整页、导入锁整页并 reload、成功后关闭、批量失败项及命令级失败走 `skill-import-error` 通知）→ Go 导入控制器/BDD。
   - `useSkillSourceEdit.test.ts`（问题来源按 id+label 删除并刷新）→ BDD 来源删除。
   - `useSkillPathMutations.test.ts`（选目录只锁弹窗、保存锁整页并 reload）→ BDD 技能路径创建/编辑。
-  - `useSourceAssociatedPreview.test.ts`（12 组：fresh 不拉取、local 不拉取、stale 先显示后拉取重读、取消保留缓存并停止自动拉取、拉取失败保留缓存说明、无缓存等待首次拉取、首次失败错误、强制刷新无视 fresh、update 失败降级且后台不重读 update、过期读取丢弃、reset 丢弃在途）→ Go 来源关联预览控制器测试 + BDD。
+  - `useSourceAssociatedPreview.test.ts`（历史迁移记录）→ 当前行为由 `TestSKILLS16SourceAssociatedNoPullAndDegraded`（预演只读本地缓存、无预演按钮/无拉取）与 `TestSourceAssociatedPreviewReadsLocalCacheOnly` 覆盖；拉取/取消/新鲜度旧行为已随 2026-12-29 决策移除。
   - `useProjectPathPresets.test.ts`（13 组）→ Go 项目路径 composer 控制器测试 + BDD。
   - `model.test.ts`（buildSkillPathErrors、buildSkillSourcesBatchJson、uniquePathName 等）→ Go 单测。
   - `configProblems.test.ts` 通用见 workspace BDD。
   - `syncAssociations.test.ts`（22 组 receipt 文案/成功/跳过/失败映射）→ Go 单测 + 关联 BDD。
   - `skillDirLink.test.ts`（5 组：七态映射/别名落点/inspection 索引/未知回退）→ Go 单测/UI 展示。
-- BDD：[bdd-workspace-skills.md](../context/bdd-workspace-skills.md) 场景 SKILLS-01…SKILLS-20（首页/来源子页动作与搜索过滤/表格式行编辑入口/目录状态/问题条目/导入三态/批量 JSON/导出复制/来源编辑与删除/路径创建编辑删除/项目 composer/预览防抖/管理技能默认勾选/全选与搜索/预演冲突确认与回执/移除确认/外部技能二次确认/来源管理关联双预演/取消拉取/降级仅可移除/三层移除与失效重演/别名只读等）。
-- 域测试保留：`internal/workspace/*_test.go`（安装面、分发计划、路径 CRUD、问题条目、来源更新/移除预演、拉取取消、配置文档、技能路径内容等；具体测试名在矩阵登记）。
+- BDD：[bdd-workspace-skills.md](../context/bdd-workspace-skills.md) 场景 SKILLS-01…SKILLS-20（首页/来源子页动作与搜索过滤/表格式行编辑入口/来源强制更新与管理关联/目录状态/问题条目/导入三态与刷新标志/批量 JSON/导出复制/来源编辑与删除/路径创建编辑删除/项目 composer/预览防抖/管理技能默认勾选/全选与搜索/预演冲突确认与回执/移除确认/外部技能二次确认/来源关联双预演与降级/三层移除与失效重演/别名只读/全局与单来源拉取策略等）。
+- 域测试保留：`internal/workspace/*_test.go`（安装面、分发计划、路径 CRUD、问题条目、来源更新/移除预演、浅克隆与全局拉取策略、配置文档、技能路径内容等；具体测试名在矩阵登记）。
 
 ## 13. 重设计自由度与已知文案/旧行为问题
 
 - 可重构：首页/子页表格布局与样式、列表虚拟化、全选控件外观、折叠区形态（Accordion/Collapsible）、弹窗宽度/滚动分配、状态点/药丸样式、搜索框位置、图标；不要求复刻旧 CSS 或 `<details>`。
-- 必须保留：以上功能入口、字段、校验/错误语义、默认勾选/提交范围、预演-确认-执行-回执流程、三层移除与二次确认强度、拉取取消与降级、别名只读、问题条目可删规则、导出 JSON 形状与复制反馈、项目 composer 校验与加载触发时机。
+- 必须保留：以上功能入口、字段、校验/错误语义、默认勾选/提交范围、预演-确认-执行-回执流程、三层移除与二次确认强度、全局/单来源拉取策略与降级、别名只读、问题条目可删规则、导出 JSON 形状与复制反馈、项目 composer 校验与加载触发时机。
 - 已知旧文案不一致/细节（重写时按功能语义实现，不误保留缺陷）：导出弹窗文案称“全部远端来源”实际导出当前搜索可见的 git 来源（见 §6，应以可见范围为准并统一文案）；`SkillSourceEditDialog` 顶部错误与预览区可能同时显示同一错误（可收敛到一处就地展示）；旧 `useSkillImport` 批量导入 `skillImportDialog.loading` 在部分分支未提前置 true（以忙碌语义/禁用为准补齐，不应造成重复提交）。

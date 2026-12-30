@@ -139,6 +139,11 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 		{"skills-sources-table-header >> text:分支 / 上次拉取", "source-sync-0"},
 		{"skills-sources-table-header >> text:匹配规则", "source-rules-0"},
 	})
+	// 匹配规则纯文字展示：名称与路径匹配在同一行文本内，允许换行。
+	ruleText := app.Find("id:source-rules-0 >> text:名称：agent-*　路径：python/*")
+	if ruleText == nil {
+		t.Fatal("source rule text missing")
+	}
 	if api.count("GetWorkspaceState") != 1 {
 		t.Fatalf("subpage navigation must not refetch: calls=%d", api.count("GetWorkspaceState"))
 	}
@@ -476,6 +481,54 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	}
 	app.Press("id:mcp-sync-close")
 	waitGone(t, app, "id:mcp-sync-dialog")
+}
+
+func TestWorkspaceListTitlesAvoidNestedHoverHighlight(t *testing.T) {
+	state := emptyState()
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
+	}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.Mcps = []domain.McpConfigView{
+		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
+	}
+	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	api := newFakeAPI(state)
+	app, switchTo := startWorkspaceModes(t, api, "skills")
+
+	waitExists(t, app, "id:skill-path-card-0")
+	assertRowHoverOnly(t, app, "skill-path-card-0", "skill-path-card-edit-0")
+	openSkillSources(t, app)
+	waitExists(t, app, "id:source-card-0")
+	assertRowHoverOnly(t, app, "source-card-0", "source-card-edit-0")
+
+	switchTo("mcp")
+	waitExists(t, app, "id:mcp-path-card-0")
+	assertRowHoverOnly(t, app, "mcp-path-card-0", "mcp-path-card-edit-p1")
+	openMcpServers(t, app)
+	waitExists(t, app, "id:mcp-card-0")
+	assertRowHoverOnly(t, app, "mcp-card-0", "mcp-card-edit-alpha")
+}
+
+func assertRowHoverOnly(t *testing.T, app *nsgotest.App, rowID, titleID string) {
+	t.Helper()
+	row := app.Find("id:" + rowID)
+	title := app.Find("id:" + titleID)
+	if row == nil || title == nil {
+		t.Fatalf("missing row %s or title %s", rowID, titleID)
+	}
+	baseRowBackground := row.Style.Background
+	baseTitleBackground := title.Style.Background
+	app.Hover("id:" + titleID)
+	row = app.Find("id:" + rowID)
+	title = app.Find("id:" + titleID)
+	if !row.Hovered || row.Style.Background == baseRowBackground {
+		t.Fatalf("hovering title %s must highlight its row %s: hovered=%v base=%v hover=%v", titleID, rowID, row.Hovered, baseRowBackground, row.Style.Background)
+	}
+	if title.Style.Background != baseTitleBackground {
+		t.Fatalf("title button %s must not add a nested hover highlight: base=%v hover=%v", titleID, baseTitleBackground, title.Style.Background)
+	}
+	app.HoverOut()
 }
 
 func TestWorkspaceTableRowsHoverAndPressRegions(t *testing.T) {

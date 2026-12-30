@@ -75,11 +75,11 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
   - 两页视图上方渲染文档级问题提示条（kind `$zero`，hint `config.yaml 读不出来，没有条目可以显示。请直接修改该文件；文件位置见下方原因。`，无删除，不成卡）。
   - 整页读取错误 `AppLoadError`（retrying=runningAction，重试 `retryWorkspaceState`）；不额外显示「正在检查状态...」面板级 loading 提示。
 - **MCP 服务行**：
-  - 整行（`mcp-card-N`）或标题按钮（`mcp-card-edit-{name}`，`aria-label="编辑 MCP 服务：{name}"`，`disabled=runningAction`）点击打开编辑弹窗，hover/active 高亮整行；runningAction 时不可点；行上无编辑/删除按钮。
+  - 整行（`mcp-card-N`）或标题按钮（`mcp-card-edit-{name}`，`aria-label="编辑 MCP 服务：{name}"`，`disabled=runningAction`）点击打开编辑弹窗，hover/active 高亮整行，标题按钮仅保留焦点环与禁用态、不叠加自身 hover/active 底色；runningAction 时不可点；行上无编辑/删除按钮。
   - 列显示：服务 = 名称 + 有 `createdAt` 时第二行「新增于 {formatTimestamp(createdAt)}」；传输 = `stdio` / `HTTP` / `SSE`；摘要 = 命令或 URL（stdio 为 `[command, ...args].join(" ").trim()` 空则 `stdio`，远程为 url 空则 `sse`/`http`），有 `homepage` 时第二行「主页 {homepage}」，等宽单行截断 + Tooltip。
 - **MCP 路径行**：
   - DSH profile 路径作为多条普通 MCP 路径条目展示，名称形如 `DeepSeek Harness · web`，配置文件显示对应的 `profiles/web/cordis.patch.yml`；无专用 profile 字段/标签，独立通过配置文件路径与条目名区分。
-  - 整行（`mcp-path-card-N`）或标题按钮（`mcp-path-card-edit-{name}`，`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）点击打开编辑弹窗，hover/active 高亮整行；无删除按钮。
+  - 整行（`mcp-path-card-N`）或标题按钮（`mcp-path-card-edit-{name}`，`aria-label="编辑 MCP 路径：{name}"`，runningAction 禁用）点击打开编辑弹窗，hover/active 高亮整行，标题按钮仅保留焦点环与禁用态、不叠加自身 hover/active 底色；无删除按钮。
   - 列显示：名称（单行截断 + Tooltip）；配置文件（等宽 `configPath` 最多两行换行截断 + Tooltip）；前缀（`configPrefix` 非空时等宽显示，空时弱化 `—`）；MCP = 只展示该路径配置文件里已存在的条目，不展示未关联：登记的 server 且命中认领键为成功色（绿色）pill `mcp-state-{name}-{pathId}`（tooltip=detail）；存在但不在登记/非 Reins 认领的条目为中性（白色）pill `mcp-state-unmanaged-{name}-{pathId}`（tooltip=「该条目不在 Reins 登记里，非受管。」）；列内**不渲染「已关联 / 未关联 / 非受管」文字标签**，分组只靠 pill 颜色区分；路径读取失败时显示 `读取失败` 危险色提示（tooltip=detail）。登记 server 缺失（`missing`）不展示；没有可展示条目时显示弱化 `—`；不显示 configType/格式说明。
 - 问题条目：MCP 类（kind `mcp`）删除 → 打开删除 MCP 确认，`serverNames=[problem.id]`，`duplicate = config.mcps.some(name===problem.id)`；MCP 路径类（kind `mcpPath`）删除 → 打开路径删除确认，带问题原因作为 `cleanupBlockedReason`（跳过清理预演、只删登记）；无名字不可删；详见 §3、§4。
 
@@ -263,4 +263,4 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 ## 9. 重设计自由度
 
 - 布局可完全重设计：首页路径表与来源/服务子页表格样式、页头进入/返回导航、弹窗表单分组、matrix 表格（可使用 `base/datatable`/`base.Table` 或自定义 `core.List` 网格，必须保留虚拟化/滚动/固定表头能力或按数据量等价）、复选框样式（可用 NSGo Checkbox 三态）、格式说明折叠、预演确认清单分组展示方式；不要求复刻旧 DOM/CSS。
-- 必须保留：所有入口与字段、校验/错误语义、默认勾选与期望态收敛、只动登记 server 名、SSE/读取失败禁用、预演确认/纯刷新直执、构造失败不执行且与失败统一汇总进应用内错误通知、warnings 进应用内警告通知、清理预演与删除顺序/文案含义、重命名确认与锁内改名手术、问题条目可删规则、矩阵同步弹窗保持打开与勾选保持、应用内通知反馈（错误/警告手动关闭，其他 1 秒；无临时结果槽位）。
+- 必须保留：所有入口与字段、校验/错误语义、默认勾选与期望态收敛、只动登记 server 名、SSE/读取失败禁用、预演确认/纯刷新直执、构造失败不执行且与失败统一汇总进应用内错误通知、warnings 进应用内警告通知、清理预演与删除顺序/文案含义、重命名确认与锁内改名手术、问题条目可删规则、矩阵同步弹窗保持打开与勾选保持、应用内通知反馈（错误/警告手动关闭，其他 3 秒；无临时结果槽位）。

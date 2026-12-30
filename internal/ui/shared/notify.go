@@ -7,10 +7,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// Notifier 是应用内通知的唯一入口：错误与警告常驻直到手动关闭，其他通知 1 秒后自动消失。
+// Notifier 是应用内通知的唯一入口：错误与警告常驻直到手动关闭，其他通知 3 秒后自动消失。
 type Notifier struct {
 	toaster *ui.Toaster
 }
+
+const notifyAutoDismiss = 3 * time.Second
 
 func NewNotifier(cx *core.Scope) *Notifier {
 	return &Notifier{toaster: ui.NewToaster(cx)}
@@ -48,7 +50,7 @@ func (n *Notifier) Info(id, message string) {
 	n.show(id, ui.ToastContent{
 		Type:     ui.ToastInfo,
 		Title:    message,
-		Duration: time.Second,
+		Duration: notifyAutoDismiss,
 	})
 }
 
@@ -56,7 +58,7 @@ func (n *Notifier) Success(id, message string) {
 	n.show(id, ui.ToastContent{
 		Type:     ui.ToastSuccess,
 		Title:    message,
-		Duration: time.Second,
+		Duration: notifyAutoDismiss,
 	})
 }
 

@@ -1,7 +1,7 @@
 # 同步弹窗能力扩展与 git cache 改进
 
 - 日期：2026-07-17
-- 状态：生效中
+- 状态：生效中（git 缓存拉取策略部分已被 [2026-12-29 全局浅克隆拉取决策](2026-12-29-skills-source-global-fetch.md) 取代：24 小时 fetch/pull 与 `--depth 1` 取舍不再适用）
 - 关联：`2026-07-16-symlink-only-no-workspace-container.md`（在其基础上修订）
 
 ## 背景

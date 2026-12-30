@@ -63,17 +63,20 @@ func TestUI12InAppNotifierLifecycleAndAccessibility(t *testing.T) {
 		t.Fatalf("notifications must not shift layout: before=%+v after=%+v", before, after)
 	}
 
-	// 普通通知 1 秒后自动消失；错误与警告常驻直到手动关闭。
+	// 普通通知 3 秒后自动消失；错误与警告常驻直到手动关闭。
 	app.Advance(2 * time.Second)
-	if app.Exists("id:notice-info") {
-		t.Fatal("info notification should expire after 1s")
+	if !app.Exists("id:notice-info") {
+		t.Fatal("info notification should stay visible before 3s")
 	}
 	if !app.Exists("id:notice-error") || !app.Exists("id:notice-warning") {
 		t.Fatal("error and warning notifications must stay until dismissed")
 	}
 	app.Press("id:notice-error-close")
 	app.Press("id:notice-warning-close")
-	app.Advance(time.Second)
+	app.Advance(2 * time.Second)
+	if app.Exists("id:notice-info") {
+		t.Fatal("info notification should expire after 3s")
+	}
 	if app.Exists("id:notice-error") || app.Exists("id:notice-warning") {
 		t.Fatal("manual close must dismiss sticky notifications")
 	}
@@ -117,18 +120,21 @@ func TestUI12InAppNotifierSameIDReplacementSuccessEscAndDismiss(t *testing.T) {
 	if !app.Exists("id:notice-info >> text:旧消息") {
 		t.Fatal("initial info notification missing")
 	}
-	app.Advance(600 * time.Millisecond)
+	app.Advance(2 * time.Second)
+	if !app.Exists("id:notice-info >> text:旧消息") {
+		t.Fatal("info notification should stay visible before 3s")
+	}
 	notifier.Info("notice-info", "新消息")
 	app.Settle()
 	if !app.Exists("id:notice-info >> text:新消息") || app.Exists("id:notice-info >> text:旧消息") {
 		t.Fatal("same-ID notification must replace the previous content")
 	}
-	// 同 ID 替换后重新计时：首次触发已过 1.2s，仍在展示。
-	app.Advance(600 * time.Millisecond)
+	// 同 ID 替换后重新计时：旧通知已过 2s，替换后再过 2s 仍在展示，再过 2s 才消失。
+	app.Advance(2 * time.Second)
 	if !app.Exists("id:notice-info") {
-		t.Fatal("same-ID replacement must restart the 1s timer")
+		t.Fatal("same-ID replacement must restart the 3s timer")
 	}
-	app.Advance(600 * time.Millisecond)
+	app.Advance(2 * time.Second)
 	app.WaitForGone("id:notice-info", time.Second)
 
 	notifier.Success("notice-success", "已复制")
@@ -136,6 +142,10 @@ func TestUI12InAppNotifierSameIDReplacementSuccessEscAndDismiss(t *testing.T) {
 	success := app.Find("id:notice-success")
 	if success == nil || success.Props.Role != core.RoleAlert || !app.Exists("id:notice-success >> text:已复制") {
 		t.Fatalf("success notification = %+v", success)
+	}
+	app.Advance(2 * time.Second)
+	if !app.Exists("id:notice-success") {
+		t.Fatal("success notification should stay visible before 3s")
 	}
 	app.Advance(2 * time.Second)
 	app.WaitForGone("id:notice-success", time.Second)
