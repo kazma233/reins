@@ -1,7 +1,7 @@
 # BDD：会话统计（usage）
 
 - 对应功能说明：[features/usage.md](../features/usage.md)
-- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；`GetUsageStats` 用固定夹具/fake；时间用可推进测试时钟；纯推导用 Go 表驱动单测（原 `usage/model.test.ts` 全部迁移），下列场景覆盖界面积成。
+- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；`GetUsageStats` 用固定夹具/fake；时间用可推进测试时钟；纯推导用 Go 表驱动单测（原 `usage/model.test.ts` 全部迁移），下列场景覆盖界面集成。
 
 ## USAGE-01 首次加载、刷新、错误与筛选偏好保留
 
@@ -19,7 +19,7 @@
 **When** 默认进入（days=1）。  
 **Then** 选中「今日」；axis 为 24 个 `"00".."23"`；今日指标/今日曲线用 `todayHours` 桶转两位；日均卡不渲染，总量卡标题「今日总消耗」；无「今日无自然日概念」。  
 **When** 依次点击「7 天」「30 天」「90 天」「全部」。  
-**Then** 窗口切换只改前端、不调用后端；按钮选中态切换；7 天 axis 从 `max(today-6, 最早present)` 到 today 补齐缺失天（示例 09-01..09-07 或仅数据首日到 07）；30/90 同理；全部从最早 present（09-05 等，忽略未来/01-01 若窗口规则…按实现：全部从最早 present，若最早是 01-01 则从 01-01）；忽略晚于 today 的日期；present 空 → axis=[]（空态规则）；切换后日均卡出现、总量卡标题「7 天总消耗」/「累计总消耗」（全部），meta「按 N 个自然日平均」。  
+**Then** 窗口切换只改界面、不调用域入口；按钮选中态切换；7 天 axis 从 `max(today-6, 最早present)` 到 today 补齐缺失天（示例 09-01..09-07 或仅数据首日到 07）；30/90 同理；全部从最早 present（09-05 等，忽略未来/01-01 若窗口规则…按实现：全部从最早 present，若最早是 01-01 则从 01-01）；忽略晚于 today 的日期；present 空 → axis=[]（空态规则）；切换后日均卡出现、总量卡标题「7 天总消耗」/「累计总消耗」（全部），meta「按 N 个自然日平均」。  
 **And** `shiftDay` 跨月/跨年/闰年正确（可由 Go 单测覆盖）；**筛选偏好 replay/clear**；切换窗口后若当前来源/模型不在新 options，自动回落「全部」（来源回落同时清模型）。
 
 ## USAGE-03 来源/模型筛选选项与联动重置
@@ -85,10 +85,10 @@
 将原 `usage/model.test.ts` 全部断言迁 Go 表驱动单测，并在 BDD 辅助 fixture 中复用：`buildDayAxis`（补天/窗口外裁剪/全部从最早/忽略未来/空轴）、`buildHourAxis`（24 两位项）、`shiftDay`（跨月跨年闰年）、`windowSources`/`todaySources`（裁剪/两位小时桶）、`sourceSeries`（轴补零）、`windowSourceSummaries`（降序/占比/无消耗排除/空）、`computeMetrics`（四项/日均/命中率/同日多来源合并/今日 24 轴/空轴 null）、`usageComposition`（顺序/份额/零数据）、`niceCeil`（0/7/1.4e6/600k）、`windowModelSummaries`（跨来源合并/切片分母/窗口外排除）、`modelFilteredSources`（筛选切片/今日小时/无切片来源空）、`sourceColor`（固定映射/未知回退）、`formatCacheHitRate`/`formatTokenCount`/`totalConsumedTokens`（见 sessions/shared 单测）。  
 **And** 原 `usage/composables/useUsageState.test.ts`（初始 all/all、先设 model 再设 source 重置 model）迁 Go 控制器测试；补充偏好跨模式保留、刷新失败保留 stats、错误 fallback 无句号、窗口切换不请求、clearFilters 清模型。
 
-## USAGE-10 后端统计契约与缓存（域测试保留）
+## USAGE-10 域统计契约与缓存（域测试保留）
 
 **Given** Go 域测试保留并不得回退：  
-**Then** `GetUsageStats` 并行各来源 UsageDays、任一错误整调用 error、只返回可用有数据来源、按注册表顺序；小时键/今日前缀本地时区；日点合并升序、todayHours 0..23 升序、模型点按 (model,day)/(model,hour) 排序、空 model 不进模型切片；JSONL 缓存键 (source,path,mtime)、SQL 缓存带采集日 Day 跨午夜失效、缓存读写失败按 miss；source 采集口径（zcode input 减 cacheRead、opencode output 加 reasoning、负值钳 0、无小时键不进曲线）；清除缓存清 usage-day_v3 表；文件路径 `~/.reins/usage-day-cache_v3.db` 与版本号不变；前端不再直接查库/读文件。
+**Then** `GetUsageStats` 并行各来源 UsageDays、任一错误整调用 error、只返回可用有数据来源、按注册表顺序；小时键/今日前缀本地时区；日点合并升序、todayHours 0..23 升序、模型点按 (model,day)/(model,hour) 排序、空 model 不进模型切片；JSONL 缓存键 (source,path,mtime)、SQL 缓存带采集日 Day 跨午夜失效、缓存读写失败按 miss；source 采集口径（zcode input 减 cacheRead、opencode output 加 reasoning、负值钳 0、无小时键不进曲线）；清除缓存清 usage-day_v3 表；文件路径 `~/.reins/usage-day-cache_v3.db` 与版本号不变；界面不再直接查库/读文件。
 
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
@@ -108,5 +108,5 @@
 - `frontend/src/features/usage/model.test.ts`（22 组/33 断言）→ Go 表驱动单测 `TestUSAGE09` 全量迁移；不删边界（week 轴/全部/未来忽略/模型占比分母/今日/空/零/`niceCeil`/命中率/日均）。
 - `frontend/src/features/usage/composables/useUsageState.test.ts`（2 项）→ Go 控制器单测 `TestUSAGE09` + `TestUSAGE01/03` UI 集成。
 - 旧 `UsageWorkspace.vue`/`UsageMetricsRow.vue`/`UsageTrendChart.vue` 无组件测试 → 由 USAGE-01…08 页面/图表场景覆盖（图表绘制与交互按 NSGo Canvas/可访问视图测试策略实现；允许用 fixture 图表页）。
-- 相关 `sessions/token-usage.test.ts`、`shared/lib/format.test.ts`、`shared/lib/use-load-elapsed.test.ts` → Go 单测（见 sessions/shared 文档）；后端 `internal/session/usage_stats_test.go`、`usage_day_cache*_test.go`、`service_test.go`、`token_usage_test.go` 等全保留。
+- 相关 `sessions/token-usage.test.ts`、`shared/lib/format.test.ts`、`shared/lib/use-load-elapsed.test.ts` → Go 单测（见 sessions/shared 文档）；业务域 `internal/session/usage_stats_test.go`、`usage_day_cache*_test.go`、`service_test.go`、`token_usage_test.go` 等全保留。
 - 旧 `2026-12-09-usage-page-metric-scope.md` 中与当前代码不一致的旧指标描述不作为迁移规格，以 [features/usage.md](../features/usage.md) 为准；`2026-11-19-app-page-header.md` 的 meta 差异在实现时统一文案并更新文档。

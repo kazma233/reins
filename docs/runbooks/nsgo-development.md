@@ -41,7 +41,7 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 每个功能域（app shell / shared ui / sessions / usage / workspace pages / workspace skills / workspace MCP / providers）按以下顺序推进：
 
 1. **功能盘点**：读对应旧 Vue/TS 文件和 `internal/*` 域代码、旧决策与旧测试，逐项登记到 `docs/context/nsgo-parity-matrix.md`（功能 ID、旧入口、行为/约束、新 UI 入口、BDD 场景、测试名、状态）。
-2. **功能说明**：在 `docs/features/<domain>.md` 写清：目标/边界、用户流程、每个状态（加载/空/错/禁用/部分成功）、字段校验与错误文案契约、异步/取消/竞态、后端调用表、持久化影响、键盘/无障碍要求、BDD 索引、旧代码参考。UI 只描述采用的 NSGo 控件与交互意图，不强求旧布局。
+2. **功能说明**：在 `docs/features/<domain>.md` 写清：目标/边界、用户流程、每个状态（加载/空/错/禁用/部分成功）、字段校验与错误文案契约、异步/取消/竞态、域入口调用表、持久化影响、键盘/无障碍要求、BDD 索引、旧代码参考。UI 只描述采用的 NSGo 控件与交互意图，不强求旧布局。
 3. **BDD**：在 `docs/context/bdd-<domain>.md` 写 Given/When/Then 场景，编号如 `SESS-01`、`WS-07`、`PROV-12`；每条写清可观察结果、前置夹具、选择器（`id:`/`role:`/`label:` 对应控件 `TestID`/`Role`/`Label`）、错误/部分成功/取消分支与对应测试名（`nsgotest` 测试命名如 `TestSESS01...`）。不写视觉外观断言。
 4. **红测试**：先写 `nsgotest`/Go 单元测试骨架并确认失败（或由用户明确证据缺口）。旧 vitest 文件的去向已在同一功能域矩阵逐条登记（旧前端已于 2026-12-24 删除）。
 5. **实现**：按 §3 NSGo 风格实现（先共享主题/控件/控制器，再组件与流程）。
@@ -127,3 +127,10 @@ build:
 - 历史文档：`docs/decisions/2026-11-19-go-wails3-migration.md` 标记被取代；`docs/archive/2026-11-19-wails3-wayland-compat-pending.md` 归档；历史决策/归档仅作背景，不再链接已删除前端文件作为实现依据。
 - 验收记录：`gofmt -w .`；`go tool nsgo check -target macos,windows,linux`；`go tool nsgo test`；`go tool nsgo build -target macos_arm64 -installers=false` 通过；`rg -n -i "wails|@wailsio|frontend/bindings|node_modules|vite" --glob '!docs/**' --glob '!DESIGN.md' --glob '!Ref.md'` 无实现残留；`docs/context/nsgo-parity-matrix.md` 功能条目全部 `已覆盖`/`明确移出`，§2–§6 旧清单标记为随旧前端清理删除。
 - 删除门禁记录（2026-12-24 复核）：实际删除时矩阵测试名仍有漂移、§8 若干口径未固定，不能追溯宣称删除前门禁已完整满足；随后评审已补齐相关行为/测试并把矩阵 §1 的测试列回写为仓库内真实存在的 Go 函数名（§8 逐项标注已解决项与 NSGo FileName 能力边界，§9 记录删除时序偏差）。
+
+## 7. 术语维护（2026-12-31）
+
+- 除明确否定（如「无前端构建链 / 无前端工程」）与历史描述外，现行代码注释与现行文档统一用「界面 / 界面层」「业务域 / 域 / 域入口」，不用 Wails/Vue 时代的「前端 / 后端」指代当前两层；`AGENTS.md` 与 `GLOSSARY.md` 持有词条与退役说明。
+- 历史决策与归档保留原词，并在 `GLOSSARY.md`、`docs/architecture.md`、`docs/features/README.md` 加注「仅作历史背景」；`docs/decisions/` 2026-12-23 之后的现行口径记录已同步改用新词。
+- 特例保留：上游字段名 `api_backend`（Grok 配置契约）、`frontend-design` 技能名、`backend` 局部变量/标识符；`docs/context/nsgo-parity-matrix.md` §2–§6 的旧文件清单保留历史原词并标注 `已删除（旧前端清理）`。
+- 验证：`gofmt -w .`、`go tool nsgo check`、`go tool nsgo test`（902 passed / 0 failed / 5 skipped）。

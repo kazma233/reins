@@ -245,8 +245,8 @@ func (s *WorkspaceService) CreateWorkspaceMCP(
 }
 
 // UpdateWorkspaceMCP 对齐 update_workspace_mcp：更新不携带 created_at；
-// 改名时由后端在锁内一次完成登记更新与已装路径重写（apply 新名 + remove
-// 旧名），前端不再串行逐路径调用。
+// 改名时由域入口在锁内一次完成登记更新与已装路径重写（apply 新名 + remove
+// 旧名），界面不再串行逐路径调用。
 func (s *WorkspaceService) UpdateWorkspaceMCP(
 	serverName string,
 	name string,
@@ -361,7 +361,7 @@ func (s *WorkspaceService) UpdateSourceAssociated(sourceID string) ([]SkillDistr
 }
 
 // PreviewSkillPathChanges：preview_skill_path_changes。路径侧「管理技能」
-// 应用更改前的预演，逐来源给出冲突，供前端一次性聚合确认。
+// 应用更改前的预演，逐来源给出冲突，供界面一次性聚合确认。
 func (s *WorkspaceService) PreviewSkillPathChanges(input SkillPathChangeInput) (*SkillPathChangePreview, error) {
 	return PreviewSkillPathChangesInner(s.store, input)
 }

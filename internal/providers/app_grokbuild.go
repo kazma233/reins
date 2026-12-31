@@ -23,7 +23,7 @@ const (
 	grokAnthropicVersion       = "2023-06-01"
 )
 
-// grokBaseURL：Grok 的 messages 后端固定请求 {base_url}/messages，不补 /v1
+// grokBaseURL：Grok 的 messages 协议端点固定请求 {base_url}/messages，不补 /v1
 // 段（grok 1.0.41 本地监听实测）；而 anthropic 生态约定 base_url 不带
 // /v1、由 SDK 拼版本段。写入时统一补 /v1，反读比对按同一口径折算，
 // 避免应用后误判漂移。

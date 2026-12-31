@@ -307,7 +307,7 @@ func TestSkillPathScanDoNotDuplicateManagedDirectoryInheritance(t *testing.T) {
 }
 
 // 链接另一端不是受管路径（外部目录或断链）时，命名归属为空，但「落点是别名」
-// 这件事必须带给界面——否则前端会保持可勾，勾了之后后端静默跳过（用户可见的
+// 这件事必须带给界面——否则界面会保持可勾，勾了之后业务域静默跳过（用户可见的
 // 静默失效）。这里锁住归属字段仍然有值。
 func TestSkillPathScanReportAliasSkillDirWithoutNamedOwner(t *testing.T) {
 	root := testsupport.TestDir(t, "sync-target-external-alias")
@@ -651,7 +651,7 @@ func TestRemovePathSkillLinkOnlyDeletesLinksInsidePathSkillDir(t *testing.T) {
 }
 
 // 弹窗把扫描出来的条目名原样回传给单条移除命令，所以展示侧的扫描结果必须
-// 能通过后端的目录归属校验。
+// 能通过域入口的目录归属校验。
 func TestRemoveSkillPathEntryAcceptsEntryNameFromPathContent(t *testing.T) {
 	root := testsupport.TestDir(t, "remove-link-round-trip")
 	unmanagedRoot := filepath.Join(root, "external")

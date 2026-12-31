@@ -415,7 +415,7 @@ func TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins(t *testing.T) 
 		return previewFor(input, "新预览:"+strings.Join(input.ModelIDs, ",")), nil
 	}
 	api.applyFn = func(input domain.ApplyProviderInput) (domain.ProviderMutationResult, error) {
-		return domain.ProviderMutationResult{}, errors.New("后端拒绝应用")
+		return domain.ProviderMutationResult{}, errors.New("域入口拒绝应用")
 	}
 	app := startProvidersApp(t, api, defaultTestEnv())
 	app.WaitFor("id:provider-card-alpha", time.Second)
@@ -449,8 +449,8 @@ func TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins(t *testing.T) 
 	// 应用失败留在弹窗，错误走应用内通知（手动关闭）；弹窗保持，目标选择仍在。
 	app.Press("id:provider-apply-confirm")
 	app.WaitFor("id:provider-apply-error", time.Second)
-	if !app.Exists("id:provider-apply-error >> text:后端拒绝应用") {
-		t.Fatal("apply error notification missing backend message")
+	if !app.Exists("id:provider-apply-error >> text:域入口拒绝应用") {
+		t.Fatal("apply error notification missing domain message")
 	}
 	app.Find("id:provider-apply-dialog")
 	app.Find("id:provider-apply-target-dialog")
@@ -458,7 +458,7 @@ func TestPROV10SingleApplyPreviewFailureApplyFailureAndLatestWins(t *testing.T) 
 		t.Fatal("apply error must not use a dialog error slot")
 	}
 	if app.Find("id:provider-apply-confirm").Props.Disabled {
-		t.Fatal("confirm should remain enabled for retry after backend failure")
+		t.Fatal("confirm should remain enabled for retry after domain failure")
 	}
 	app.Press("id:provider-apply-close")
 	app.WaitForGone("id:provider-apply-dialog", time.Second)

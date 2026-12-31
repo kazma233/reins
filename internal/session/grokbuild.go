@@ -944,7 +944,7 @@ func isRegularFile(path string) bool {
 }
 
 // grokScan：逐行扫描一个兄弟 jsonl 文件；visit 的错误带行号并入同一层
-// （前端只展示最外层错误消息，行号必须和原因拼在同一层，否则报错无法定位）。
+// （界面只展示最外层错误消息，行号必须和原因拼在同一层，否则报错无法定位）。
 func grokScan(path string, name string, visit func(index int, value any) error) error {
 	filePath, err := grokSibling(path, name)
 	if err != nil {

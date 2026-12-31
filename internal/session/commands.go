@@ -1,9 +1,8 @@
 package session
 
-// commands.go：list/refresh 两个命令共享的入参归一层（对齐 Rust 版
-// session/commands.rs 的入参处理）。Rust 的 run_blocking/spawn_blocking 属于
-// Tauri 运行时，Go 侧由调用方决定 goroutine 池，不在域内移植；其余命令无
-// 归一逻辑，service 层直调对应 *Inner。
+// commands.go：list/refresh 两个命令共享的入参归一层（对齐旧 Rust 版
+// session/commands.rs 的入参处理）。阻塞调用由调用方决定 goroutine 池，
+// 域内不做调度兜底；其余命令无归一逻辑，service 层直调对应 *Inner。
 
 const (
 	// DefaultSessionPageSize 与 MaxSessionPageSize：列表分页参数的默认与钳制。

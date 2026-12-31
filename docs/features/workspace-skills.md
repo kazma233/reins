@@ -7,7 +7,7 @@
 
 ## 1. 核心模型（业务语义，必须保留）
 
-- **来源（source）**：config.yaml 中登记的 Skills 来源，两种 `type`：`local`（`root_path`）与 `git`（`repo` + 可选 `ref`）；公共字段 `id`（后端生成 UUID）、`description`、`include_name_patterns`、`include_path_patterns`、`label`。来源只写 config，不在导入时创建任何链接。解析不了的来源条目（`skill_source` 问题）按不存在处理：来源分类页不显示、不提供删除入口（文档级 `$zero` 仍走顶部提示条）。
+- **来源（source）**：config.yaml 中登记的 Skills 来源，两种 `type`：`local`（`root_path`）与 `git`（`repo` + 可选 `ref`）；公共字段 `id`（业务域生成 UUID）、`description`、`include_name_patterns`、`include_path_patterns`、`label`。来源只写 config，不在导入时创建任何链接。解析不了的来源条目（`skill_source` 问题）按不存在处理：来源分类页不显示、不提供删除入口（文档级 `$zero` 仍走顶部提示条）。
 - **技能路径（skill path）**：config.yaml `skill_paths:` 下的命名目录（基于 `AgentSpec` 预设或自定义）；条目名同组唯一；技能以目录链接装入。可选 `agent` 字段记录创建时通过「项目内路径」快捷拼接选定的工具（`AgentSpec.Key`）；绑定后条目名固定为项目根目录文件夹名、整条不可修改（只能删除后重建）；存量条目无 `agent` 视为未绑定（名称可自由编辑）。重复判定带上工具：`(名称, agent)` 唯一，且同一工具内目录路径唯一（不同工具可登记同一目录，存储键被占用时附加工具后缀；未绑定条目与已占用存储键同名时附加「 · 未绑定」后缀并以可选 `name` 字段保留展示名）；未绑定条目仍按名称唯一与目录唯一。条目名带首尾空白的配置项按问题条目处理。
 - **别名路径**：技能路径目录本身是软链接时，内容属于链接另一端；该条目不参与安装/清理/同步，路径侧只读，来源侧跳过并警告。
 - **发现规则**：递归查找来源根目录下名为 `SKILL.md` 的文件，目录名为技能名，相对来源根路径为 `relative_path`，frontmatter `description` 可选；结果按 `relative_path` 排序。include patterns：name/path 维度内 OR、两维度同时存在时 AND、某维度空不限制；pattern 支持 `*`（任意长度）与 `?`（单字符）；pattern 只 trim 与去空串（`,` 分隔编辑）。
@@ -17,9 +17,9 @@
   - `sourceMissing` 源已缺失（链接还在、技能已不在来源扫描结果里；**待清理项**）；
   - `unmanaged` 非受管链接（解析后不在任何已配置来源根目录下的目录链接；可按条移除）；
   - 外部技能（external skill）：技能路径**直接子目录**中自身含 `SKILL.md` 且不是 Reins 写入的目录链接的真实目录（不递归识别；可强确认删除）；分类目录（无自身 `SKILL.md`）与普通文件只读；
-  - 链接若同时落在多个来源根目录下，展示归属为来源列表顺序中**最靠前**的来源（后端 `matchedSourceIds` 判归属，展示 `primarySourceId`）；对应技能优先按 `sourceRelatives` 相对路径匹配，无 relatives 时回退技能名匹配（`linkCorrespondsToSkill`）。
+  - 链接若同时落在多个来源根目录下，展示归属为来源列表顺序中**最靠前**的来源（业务域 `matchedSourceIds` 判归属，展示 `primarySourceId`）；对应技能优先按 `sourceRelatives` 相对路径匹配，无 relatives 时回退技能名匹配（`linkCorrespondsToSkill`）。
 - **已关联路径**：至少有一条链接解析后落在该来源根目录下的技能路径（含 `excluded`/`sourceMissing` 待清理项）。
-- **分发计划**：预演与执行同一份后端计算；路径侧期望集合 = 各来源用户勾选的相对路径集合；来源侧期望集合 = 来源扫描 matched 集合。计划校验同名竞争：同一路径上两个单元竞争同一技能名（大小写不敏感，含同来源不同相对路径同名）或同来源重复提交 → 整份计划拒绝并列出原因，一个链接都不落盘。执行阶段只扫本地目录，不 fetch/clone；无状态、不保存计划句柄、不前端回填快照。回执按单元（路径 × 来源）一次返回：`applied` / `skipped` / `failed`，带原因、冲突明细、落盘条目；失败单元不中断其余单元；前端成功由区块/行状态与内容刷新表达，失败/跳过汇总到应用内错误通知（常驻手动关闭），不在列表行/弹窗内预留结果位。
+- **分发计划**：预演与执行同一份域内计算；路径侧期望集合 = 各来源用户勾选的相对路径集合；来源侧期望集合 = 来源扫描 matched 集合。计划校验同名竞争：同一路径上两个单元竞争同一技能名（大小写不敏感，含同来源不同相对路径同名）或同来源重复提交 → 整份计划拒绝并列出原因，一个链接都不落盘。执行阶段只扫本地目录，不 fetch/clone；无状态、不保存计划句柄、不界面回填快照。回执按单元（路径 × 来源）一次返回：`applied` / `skipped` / `failed`，带原因、冲突明细、落盘条目；失败单元不中断其余单元；界面成功由区块/行状态与内容刷新表达，失败/跳过汇总到应用内错误通知（常驻手动关闭），不在列表行/弹窗内预留结果位。
 - **git cache**：位于 `<config_dir>/reins/git/<owner>/<repo>/`，同一 repo 的 source/ref 共享工作树。拉取统一为浅克隆：`git clone --depth 1 [--branch <ref>]` 到缓存父目录下的临时目录，成功后写入每来源刷新记录 `<cache>/.git/reins-last-fetch`（内容保存 ref，mtime 为来源上次拉取时间），再以备份目录换位方式替换旧缓存并删除备份；失败清理临时目录并保留旧缓存。全局上次拉取时间保存在 `<config_dir>/reins/git/reins-last-fetch`（内容 `skills`，mtime 即时间）。只在进入 Skills 顶层页时按全局 12 小时时间检查触发一次全局拉取，以及来源子页页头的「全部拉取」和来源行的「更新」；其他使用路径（路径侧「管理技能」、来源侧「管理关联」预演/执行、来源编辑预览）只读本地缓存，不检查新鲜度、不 fetch/clone、不提供取消。**执行**不触发拉取（只扫本地缓存/根目录），来源本地内容不可读时执行/预演整份报错（不当作空来源）。详见 §2.6 与 [2026-12-29 决策](../decisions/2026-12-29-skills-source-global-fetch.md)。
 
 ## 2. Skills 顶层页主视图
@@ -37,17 +37,17 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 首页与来源子页按分类各自只有一个独立滚动区（`skills-paths-scroll` / `skills-local-sources-scroll` / `skills-sources-scroll`），表头固定在滚动区上方，页内为单张全宽无卡片表格：共享 `GridTracks` 列模板、单行表头、行间 hairline、整行 hover/active 高亮与点击编辑。技能路径问题条目作为同表紧凑错误行排在数据行前；解析不了的来源按不存在处理，不在来源分类显示；空态分别在表内显示「当前没有技能路径。从预设（按工具预填）或自定义任意目录开始。」/「当前没有匹配的本地来源。」/「当前没有匹配的 Git 来源。」。
 
 - **技能路径表**（`skills-paths-table`，标题 `skills-paths-header`「技能路径 · N 项」，N=全部配置技能路径数，不受来源搜索影响）：列 `名称 | 已装 | 外部 / 待清理 | 技能目录 | 操作`；计数读取失败在表头行显示「计数读取失败」提示（title 为错误详情，不阻塞列表）；先放 `skillPathProblems` 错误行，再按配置顺序放技能路径行。绑定了工具的路径在名称文字后紧跟对应工具图标（`skill-path-agent-icon-<id>`，`<id>` 为存储键），未绑定条目保持纯文本。
-- **本地来源表**（`skills-local-sources-table`，标题 `skills-local-sources-table-header`，列 `来源 | 匹配规则 | 操作`）与 **Git 来源表**（`skills-sources-table`，标题 `skills-sources-table-header`，列 `来源 | 分支 / 上次拉取 | 匹配规则 | 操作`）：按当前分类只渲染一张（默认 Git 分类，本地来源在第二个 Tab），各自按后端创建顺序放该分类来源行；分类内无匹配显示各自空态。
+- **本地来源表**（`skills-local-sources-table`，标题 `skills-local-sources-table-header`，列 `来源 | 匹配规则 | 操作`）与 **Git 来源表**（`skills-sources-table`，标题 `skills-sources-table-header`，列 `来源 | 分支 / 上次拉取 | 匹配规则 | 操作`）：按当前分类只渲染一张（默认 Git 分类，本地来源在第二个 Tab），各自按业务域创建顺序放该分类来源行；分类内无匹配显示各自空态。
 
 ### 2.3 技能来源行
 
 - 行结构（`source-card-N` 为表格行 TestID）：整行可点击（标题按钮 `source-card-edit-N`，`aria-label="编辑来源：<标题>"`，disabled=runningAction；Git 来源在全局拉取或该来源自身更新中同样禁用且整行点击被拦截，其他 Git 来源与本地来源不受影响）打开来源编辑弹窗；动作按钮「管理关联」独立不触发编辑，拉取中不禁用；长标题单行尾省略 + 完整 Tooltip，label/路径单行尾省略 + Tooltip；标题按钮无水平内边距，标题与第二行机器值左对齐。
 - 列显示：
-  - 来源：标题 = `description` 非空 trim 则取描述，否则取 git repo / local label；描述存在时第二行显示机器值副标题（git 为 repo，local 为路径；git 去掉后端 label 里重复的 ` · 分支` 后缀，因为分支在「分支 / 上次拉取」列展示）。
+  - 来源：标题 = `description` 非空 trim 则取描述，否则取 git repo / local label；描述存在时第二行显示机器值副标题（git 为 repo，local 为路径；git 去掉域下发的 label 里重复的 ` · 分支` 后缀，因为分支在「分支 / 上次拉取」列展示）。
   - 分支 / 上次拉取：git 来源分两行显示 `分支：<ref ?? "main">` 与 `上次拉取：<formatTimestamp(lastFetchedAt)>`（`lastFetchedAt` 空/0 显示「尚未拉取」），每行单行截断 + Tooltip；local 显示「本地来源」。
   - 匹配规则：纯文字展示，名称匹配与路径匹配写在同一段文本里（`名称：<patterns 逗号分隔>` 与 `路径：<patterns 逗号分隔>`，超宽自然换行，不再用 chips）；都没有显示「匹配全部」。
   - 操作（右对齐，顺序：更新、管理关联）：
-    - git 来源「更新」（`source-force-update-N`，小号次按钮，`aria-label="更新：<标题>"`，busy 时只显示转圈（隐藏「更新」文字、不显示忙碌文案、不额外预留宽度），disabled=runningAction 或全局拉取中或该来源自身正在更新（其他 Git 来源仍可同时发起更新，后端按仓库缓存锁串行）；点击只调用 `RefreshGitSkillSource(source.id)`，不改全局上次拉取时间）；失败后按钮切警告色（警告色文字 + 警告色实线边框 `source-force-update-border-N-warning`）并用 Tooltip 显示错误原因（`source-force-update-error-N`）；重试成功清除该来源警告态；local 来源没有该按钮。
+    - git 来源「更新」（`source-force-update-N`，小号次按钮，`aria-label="更新：<标题>"`，busy 时只显示转圈（隐藏「更新」文字、不显示忙碌文案、不额外预留宽度），disabled=runningAction 或全局拉取中或该来源自身正在更新（其他 Git 来源仍可同时发起更新，业务域按仓库缓存锁串行）；点击只调用 `RefreshGitSkillSource(source.id)`，不改全局上次拉取时间）；失败后按钮切警告色（警告色文字 + 警告色实线边框 `source-force-update-border-N-warning`）并用 Tooltip 显示错误原因（`source-force-update-error-N`）；重试成功清除该来源警告态；local 来源没有该按钮。
     - 「管理关联」（`aria-label="管理关联：<标题>"`）：loading 或 `associatedPathCount === 0` 时禁用；为 0 且非 loading 时 tooltip 说明「这个来源还没有已关联路径。先到技能路径的『管理技能』里把这个来源的技能装进路径。」；`associatedPathCount` 为 null（计数读取失败/未知）**不据此禁用**；拉取中仍可打开。
 
 ### 2.4 技能路径行
@@ -60,9 +60,9 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 路径摘要：随 `GetWorkspaceState` 同一次扫描返回（决策记录 [2026-12-25-workspace-state-single-scan](../decisions/2026-12-25-workspace-state-single-scan.md)）；摘要扫描失败只显示「计数读取失败」（tooltip 带原因）不挡面板，写操作后的后台重读与页头「刷新」天然带出最新摘要。overview 按 path ID（存储键）配对（行展示名取 `path.Name`）；别名路径 `dirLinkTarget` 有值时计数不显示，动作变「查看技能」。
 - 路径行与来源行共用「整行点击编辑、hover/active 高亮整行、删除在编辑弹窗、标题是无障碍按钮（仅保留焦点环与禁用态，不叠加自身 hover/active 底色，避免整行高亮内二次高亮）、动作按钮不触发编辑」约定（见 shared-ui / 2026-12-26 决策）。
 
-### 2.5 技能路径目录七态（后端判定，UI 映射）
+### 2.5 技能路径目录七态（业务域判定，UI 映射）
 
-`dirState`：`ready`（存在可访问，muted/正常）、`missing`（尚未创建，warning）、`alias`（目录是软链接，info）、`brokenLink`（软链目标不存在，danger）、`notDirectory`（不是目录，danger）、`inaccessible`（无法访问，danger）、`unreadable`（存在但读不了内容，danger）；未知/零值 muted。`dirStateDetail` 由后端给出可读说明，tooltip 展示；只读探测，不创建/修复目录。别名路径的 `dirLink` 提供 `linkTarget`（展示 location）与可选 `linkedPathId`。
+`dirState`：`ready`（存在可访问，muted/正常）、`missing`（尚未创建，warning）、`alias`（目录是软链接，info）、`brokenLink`（软链目标不存在，danger）、`notDirectory`（不是目录，danger）、`inaccessible`（无法访问，danger）、`unreadable`（存在但读不了内容，danger）；未知/零值 muted。`dirStateDetail` 由域入口给出可读说明，tooltip 展示；只读探测，不创建/修复目录。别名路径的 `dirLink` 提供 `linkTarget`（展示 location）与可选 `linkedPathId`。
 
 ### 2.6 Skills 来源拉取策略（全局自动/手动与单来源更新）
 
@@ -91,15 +91,15 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 - 弹窗打开保留上次 `sourceKind`（默认 `git`）；关闭后保留上次选择的 kind（重置其它状态）；`ref` 默认 `main`（local 时为空；切到批量不读该字段）。来源形态选项为 choice chips（`skill-import-kind-git/local/batch`，`RoleButton` + `Pressed`）：选中项 Accent tint 底 + Accent 边框/文字 + 实心点，未选中项 Surface 底 + Line 边框 + 空心点；切换不清自定义字段，只切换对应表单区。
 - **Git 仓库**：
-  - 字段：描述（可选，placeholder 说明一句话用途会显示在列表标题）；Git 仓库（placeholder 示例；必填校验不在前端阻断，由扫描时检查，缺地址错误「缺少 git 仓库地址。」落到预览错误区）；分支 `ref`（默认 `main`，提交发现时 `ref.trim() || undefined`）；
+  - 字段：描述（可选，placeholder 说明一句话用途会显示在列表标题）；Git 仓库（placeholder 示例；必填校验不在界面阻断，由扫描时检查，缺地址错误「缺少 git 仓库地址。」落到预览错误区）；分支 `ref`（默认 `main`，提交发现时 `ref.trim() || undefined`）；
   - 动作：「扫描来源」次按钮（loading 或 previewLoading 时禁用，Busy +「扫描中...」）；点击清空预览并显示 previewLoading，调用 `discoverGitSkills(repo, ref, refresh=true)`（浅克隆拉取一次保证缓存存在）；有 patterns 时再调 `filterDiscoveredSkills`；错误文案默认「发现 git skills 失败。」落到预览区错误（`previewError`，原位 LoadError/表单错误）；动作旁显示 discovery 摘要（`将导入 N 个 skills · 匹配 X 项 · 排除 Y 项`；includeCount = name+path patterns 数量，excludedCount = excludedSkills 数）；
   - 匹配名称/匹配路径输入框（逗号分隔，placeholder 示例 `agent-*,draft-*` / `python/*,docs/*`）；当已有 discovery 时，编辑 patterns 触发 300ms 防抖重筛（见 §4.3），扫描中 previewLoading 立即置真；无 discovery 时只保存文本不请求。
 - **本地目录**：
   - 描述字段同上；导入目录只读输入框 + 「选择目录」按钮（`selectLocalSkillSourceDirectory(currentRootPath)`；取消选择返回 null 不改变状态；选后用返回的 `workspaceDir` 填 rootPath，清预览并立即 `discoverLocalSkills`；选择失败走应用内错误通知 `skill-import-pick-local-error`（fallback「选择本地目录失败。」），不写 previewError；后续 discover 失败仍落 previewError（fallback「发现本地 skills 失败。」）；按钮 Busy「读取中...」，预览 loading 时由预览区显示「正在读取来源...」）；
   - 同样带匹配名称/匹配路径与 SkillDiscoveryPreview（本地无「扫描来源」按钮，读取由选目录/重试触发）。
 - **批量 Git**：
-  - JSON 内容多行编辑框（placeholder 示例 JSON 数组：`repo`、`ref`、`description`、`include_name_patterns`、`include_path_patterns`）；「选择 JSON 文件」次按钮：调用 `selectSkillBatchImportFile`（后端读文件返回 path/content），成功后 path 记入 `batchFilePath`（界面显示文件名 basename，title 完整路径）并回填内容；选择失败走应用内错误通知 `skill-import-pick-batch-error`（fallback「选择批量导入文件失败。」），不写 previewError；手动编辑不改通知；
-  - 不显示 SkillDiscoveryPreview；提交成功后关闭弹窗、页面来源列表刷新表达结果；部分来源失败汇总到应用内错误通知 `skill-import-error`（常驻手动关闭），不保留导入结果列表。后端 `ImportBatchGitSkills` 对每个来源浅克隆一次并扫描，使缓存始终存在。
+  - JSON 内容多行编辑框（placeholder 示例 JSON 数组：`repo`、`ref`、`description`、`include_name_patterns`、`include_path_patterns`）；「选择 JSON 文件」次按钮：调用 `selectSkillBatchImportFile`（域入口读文件返回 path/content），成功后 path 记入 `batchFilePath`（界面显示文件名 basename，title 完整路径）并回填内容；选择失败走应用内错误通知 `skill-import-pick-batch-error`（fallback「选择批量导入文件失败。」），不写 previewError；手动编辑不改通知；
+  - 不显示 SkillDiscoveryPreview；提交成功后关闭弹窗、页面来源列表刷新表达结果；部分来源失败汇总到应用内错误通知 `skill-import-error`（常驻手动关闭），不保留导入结果列表。业务域 `ImportBatchGitSkills` 对每个来源浅克隆一次并扫描，使缓存始终存在。
 - **描述**字段只对 Git/本地生效，批量 JSON 中每个来源自带 description。
 
 ### 4.2 可提交条件与提交行为
@@ -127,11 +127,11 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 打开 `编辑导入来源`：标题 `编辑导入来源: <label>`；eyebrow Source 语义；关闭 disabled=loading；底部操作区左「删除来源」危险按钮（disabled=loading），右主按钮「保存」/loading 时「保存中...」。
 - 字段：
   - 描述（可编辑，提交 trim，空串按清空/null）；
-  - Git 来源：`Git 仓库` 只读显示 repo；`分支` 可编辑 ref（提交 trim 后总是显式回写，空串表示清空分支覆盖、后端落盘 null，后续拉取/发现走仓库默认分支）；本地来源：`来源目录` 只读显示 rootPath 且不传 ref；
+  - Git 来源：`Git 仓库` 只读显示 repo；`分支` 可编辑 ref（提交 trim 后总是显式回写，空串表示清空分支覆盖、域入口落盘为 null，后续拉取/发现走仓库默认分支）；本地来源：`来源目录` 只读显示 rootPath 且不传 ref；
   - 匹配名称/匹配路径（逗号分隔文本，提交 parseCommaSeparatedList）；
   - 「刷新预览」次按钮（loading 或 previewLoading 禁用，Busy +「刷新中...」）与摘要；打开弹窗时自动请求一次预览（`discoverAndFilterSkills` → `discoverGitSkills(repo, ref, refresh=false)`，只读现有缓存，不拉取；缓存不存在时预览区原位显示读取错误，不自动 clone）立即显示当前过滤结果（含 excluded 列表），预览加载/错误由预览区原位表达；防抖重筛规则同 §4.3；关闭弹窗/取消作废在途预览请求。
 - 错误：预览错误显示在弹窗表单错误区/预览区原位；保存失败发应用内错误通知 `source-edit-error`（常驻手动关闭），弹窗保持、loading 复位。
-- 保存：调用 `updateSkillSource({sourceId, ref: sourceType==='git' ? ref.trim() : null, description: trim||null, includeNamePatterns, includePathPatterns})`（git 的 ref 即使清空也传空字符串指针，local 不传 ref）；后端对 git ref trim：空串落盘为 null（清空分支覆盖），非空落盘为 trim 后字符串；不自动 clone/同步/撤回/修改现有链接；成功后后台 reload 并关闭弹窗；失败错误 `更新导入来源失败。`（或实际错误）。
+- 保存：调用 `updateSkillSource({sourceId, ref: sourceType==='git' ? ref.trim() : null, description: trim||null, includeNamePatterns, includePathPatterns})`（git 的 ref 即使清空也传空字符串指针，local 不传 ref）；域入口对 git ref trim：空串落盘为 null（清空分支覆盖），非空落盘为 trim 后字符串；不自动 clone/同步/撤回/修改现有链接；成功后后台 reload 并关闭弹窗；失败错误 `更新导入来源失败。`（或实际错误）。
 - 删除入口：点击「删除来源」先关闭编辑弹窗，再打开来源删除确认（不直接从编辑提交删除）。
 
 ### 5.2 删除来源确认
@@ -142,14 +142,14 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - `duplicate=true`（同 id/名字重复登记）：`这个名字下的来源登记不止一条：删除会把它们一并移除，并移除技能路径中指向该来源的软链接；不会删除来源目录里的原始 skills。`
 - 可解析正常来源：`删除后会移除技能路径中指向该来源的软链接，但不会删除来源目录里的原始 skills。`
 
-确认执行 `deleteSkillSource(id)`：后端流程（保持不变）：配置锁内删 source 条目并原子写回；扫描所有技能路径删除解析后位于该来源根目录下的目录链接；git 来源仅当无其他 source 引用同一 repo 时删 cache 并尽力清理空父目录；不触碰 local 原目录、真实目录/文件、指向其他位置的链接、仍被其他 source 引用的共享 cache。失败（默认 `删除来源 ${label} 失败。`）弹窗保持可重试并走应用内错误通知 `source-delete-error`（常驻手动关闭，弹窗内不预留错误位）；成功关闭并后台 reload。备注：后端另有批量删除 `DeleteSkillSources`（当前 UI 无调用入口、仅命令面/测试存在；重写不新增批量删除界面，矩阵标注「后端命令保留/无 UI 入口」；不静默删除该能力）。
+确认执行 `deleteSkillSource(id)`：业务域流程（保持不变）：配置锁内删 source 条目并原子写回；扫描所有技能路径删除解析后位于该来源根目录下的目录链接；git 来源仅当无其他 source 引用同一 repo 时删 cache 并尽力清理空父目录；不触碰 local 原目录、真实目录/文件、指向其他位置的链接、仍被其他 source 引用的共享 cache。失败（默认 `删除来源 ${label} 失败。`）弹窗保持可重试并走应用内错误通知 `source-delete-error`（常驻手动关闭，弹窗内不预留错误位）；成功关闭并后台 reload。备注：业务域另有批量删除 `DeleteSkillSources`（当前 UI 无调用入口、仅命令面/测试存在；重写不新增批量删除界面，矩阵标注「域入口命令保留/无 UI 入口」；不静默删除该能力）。
 
 ## 6. 导出批量导入 JSON
 
 - 打开弹窗「导出批量导入 JSON」，eyebrow Source 语义；关闭；底部操作区「复制 JSON」主按钮（disabled 当 JSON 为空）；内容说明：导出全部远端来源；复制保存为 JSON 文件，或在「新增来源 → 批量 Git」中直接粘贴。
 - JSON 生成（`buildSkillSourcesBatchJson`）：仅 git 来源（范围为面板当前可见过滤后的 git 来源）；每个条目 `{repo, ref}`（ref 取 `source.ref?.trim() || "main"`），`description` 非空 trim 才带 `description`，`include_name_patterns` / `include_path_patterns` 非空才带（键为 snake_case）；无 git 来源返回 null；`JSON.stringify(entries, null, 2)` 两空格缩进。
 - 显示 `<pre>` JSON 文本（保留换行）；点击「复制 JSON」调用剪贴板写入：成功按钮文案短暂变「已复制」，失败变「复制失败」，1.5s 后恢复「复制 JSON」；不另设状态行；点击时 JSON 为空不执行；窗口关闭/卸载清理计时器；NSGo 使用 `cx.SetClipboard(text, core.ClipboardOptions{Sensitive:true})`（内容可能含私有 repo 描述/路径）并按 scope 清理计时；失败检测/反馈按 NSGo 剪贴板能力，至少保留「已复制/复制失败」按钮语义。
-- 导出纯展示不调用后端；关闭弹窗不改变数据。
+- 导出纯展示不调用域入口；关闭弹窗不改变数据。
 
 ## 7. 技能路径创建/编辑/删除
 
@@ -159,9 +159,9 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 字段：名称（必填）、技能目录（必填）与「选择目录」次按钮（disabled=loading）；创建时通过下方「快捷填充」选定项目级工具后名称/目录只读，保存前下方字段禁用；编辑已绑定条目时整条只读、无快捷填充。
 - 逐字段校验（`buildSkillPathErrors`）：`name` trim 空 → `请填写条目名。`；`dir` trim 空 → `请填写技能目录，或先选一个预设。`；提交时一次计算并展示全部字段错误，字段改动调用方按字段清错；输入框 aria-invalid/aria-describedby 与错误关联。
 - 目录选择：`selectSkillPathDirectory(currentDir.trim() || undefined)`；取消返回 null 不改变状态；选中后填 `workspaceDir` 并清 dir 字段错误；失败走应用内错误通知 `skill-path-pick-dir-error`（默认 `选择技能目录失败。`），不在弹窗内预留错误位；只读/选择动作只锁弹窗（scoped loading）不占整页 runningAction。
-- 提交：创建 `createSkillPath(name.trim(), dir.trim(), agent)`（`agent` 仅项目级工具绑定非空），失败默认 `添加技能路径失败。`；编辑 `updateSkillPath(currentID, name.trim(), dir.trim())`（绑定状态由后端保留，绑定条目后端拒绝修改），失败默认 `更新技能路径失败。`；提交占整页 pageLock 且弹窗 loading；成功后后台 reload workspace 并关闭弹窗、清表单/错误；保存失败写应用内通知（含「已存在」类重复错误用警告通知，其余用错误通知），弹窗保持可重试；字段必填校验仍原位显示。
-- 打开创建时清空表单/错误并调用 `getSkillPathPresets()` 加载内置工具全局预设（不占整页；loading 显示「正在读取预设...」；失败走应用内错误通知 `skill-path-presets-error`（默认 `读取预设失败。`），不在弹窗内显示 LoadError/重试；成功后在下方工具区按工具回填全局预设；预设路径为后端按当前 env 解析后的真实值，UI 不拼路径）。打开编辑时用 path 的 id/name/dir/agent 回填，不加载快捷填充、不显示工具区；打开编辑不改已保存内容，绑定工具的路径在编辑弹窗中全部字段只读、标题为「查看技能路径」、底部只有关闭与删除入口（不显示保存按钮）；未绑定条目正常可编辑。
-- 关闭/取消清表单、预设、项目目录 composer 状态与错误；成功关闭同样重置。重名校验由后端按同组唯一处理，保存失败（含重复）走应用内通知（重复为警告通知），弹窗保持可重试；字段必填校验仍原位显示（前端只做必填）。
+- 提交：创建 `createSkillPath(name.trim(), dir.trim(), agent)`（`agent` 仅项目级工具绑定非空），失败默认 `添加技能路径失败。`；编辑 `updateSkillPath(currentID, name.trim(), dir.trim())`（绑定状态由业务域保留，绑定条目域入口拒绝修改），失败默认 `更新技能路径失败。`；提交占整页 pageLock 且弹窗 loading；成功后后台 reload workspace 并关闭弹窗、清表单/错误；保存失败写应用内通知（含「已存在」类重复错误用警告通知，其余用错误通知），弹窗保持可重试；字段必填校验仍原位显示。
+- 打开创建时清空表单/错误并调用 `getSkillPathPresets()` 加载内置工具全局预设（不占整页；loading 显示「正在读取预设...」；失败走应用内错误通知 `skill-path-presets-error`（默认 `读取预设失败。`），不在弹窗内显示 LoadError/重试；成功后在下方工具区按工具回填全局预设；预设路径为域入口按当前 env 解析后的真实值，UI 不拼路径）。打开编辑时用 path 的 id/name/dir/agent 回填，不加载快捷填充、不显示工具区；打开编辑不改已保存内容，绑定工具的路径在编辑弹窗中全部字段只读、标题为「查看技能路径」、底部只有关闭与删除入口（不显示保存按钮）；未绑定条目正常可编辑。
+- 关闭/取消清表单、预设、项目目录 composer 状态与错误；成功关闭同样重置。重名校验由业务域按同组唯一处理，保存失败（含重复）走应用内通知（重复为警告通知），弹窗保持可重试；字段必填校验仍原位显示（界面只做必填）。
 
 ### 7.2 快捷填充（创建技能路径/MCP 路径共用：顶部路径详情 + 下方所有工具）
 
@@ -181,7 +181,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 ### 7.4 同步已存在技能路径（自动识别全局目录）
 
 - 入口仅 Skills 首页页头按钮「同步已存在路径」（`skills-sync-detected`）；启动/刷新/进入页面不自动扫描或改写 config.yaml，删除自动加入的路径后不会自动补回，需要时由用户再次点击按钮。
-- 后端 `SyncDetectedSkillPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的全局技能目录（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是目录）：解析失败、不存在或不是目录的跳过；只有磁盘上真实存在的目录才补齐。
+- 业务域 `SyncDetectedSkillPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的全局技能目录（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是目录）：解析失败、不存在或不是目录的跳过；只有磁盘上真实存在的目录才补齐。
 - 去重与命名：新条目名取工具产品名 `spec.Label`（Codex / Claude Code / OpenCode / Grok Build / Pi / DeepSeek Harness / HermesAgent 等），目录写 `DisplayPath(resolved)`；已有条目名与产品名或内置键同名（忽略大小写）跳过；已有条目（任意名字）解析/规范化后的目录与候选相同也跳过；已有条目一律保留不覆盖/不删除。
 - 单次扫描后一次性 `Commit` 写回；无新增不写盘。返回 `{added, updatedPaths}`（`added` 为按清单顺序的新增条目名；`updatedPaths` 为 config.yaml，空新增时为空数组）。写盘失败整份不生效，UI 发应用内错误通知 `skills-sync-detected-error`（常驻手动关闭，fallback `同步已存在技能路径失败。`）；成功由后台 reload 后的路径表表达。操作幂等：再次点击不会重复添加。
 
@@ -192,7 +192,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 ### 8.1 内容读取与顶栏
 
 - 打开/切 pathName 时清空旧状态并加载 `getSkillPathContent(pathName)`（latest-wins，失败默认 `读取技能路径内容失败。`，清空 content/sections；加载中且无 content 显示「正在读取技能路径内容...」；错误态显示错误（带重试语义，可按现有重试/关闭重开））；关闭时作废请求清状态/错误/确认弹窗。
-- 内容有 `dirLinkTarget` 即别名路径：readOnly=true；顶部只读提示「该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 <linkedPathId 若存在>）。这里只读展示，请到所有者路径管理。」；禁止所有写操作（加载来源技能、勾选/应用、移除按钮均不显示或禁用；后端也拒绝）；仍可展开查看已装技能名称/状态/路径。
+- 内容有 `dirLinkTarget` 即别名路径：readOnly=true；顶部只读提示「该技能路径的目录是软链接，内容由链接另一端负责（归属于技能路径 <linkedPathId 若存在>）。这里只读展示，请到所有者路径管理。」；禁止所有写操作（加载来源技能、勾选/应用、移除按钮均不显示或禁用；业务域也拒绝）；仍可展开查看已装技能名称/状态/路径。
 - 顶栏工具行（`skill-manage-toolbar`）合并为一行：左侧为非别名提示 + InfoTip（语义：勾选即期望状态；取消已装技能会在应用时移除；未勾选的新技能不会安装；每个来源独立收敛，失败不影响其他来源；单路径移除不是永久排除，来源侧「更新关联」仍可能按来源规则重新添加）或别名只读提示；右侧在有来源区块时显示搜索框（placeholder「搜索技能名、路径或描述」，与提示同排，不另起一行；无来源区块时不占位）。
 - 搜索匹配技能 name/relativePath/description，以及待清理/非受管链接与外部技能的名称、路径、描述（trim、小写包含）；搜索词非空时自动展开并加载未加载来源（只读别名路径不加载，仅按现有链接/外部技能过滤），已加载来源自动展开含命中技能的区块；清空恢复全部。
 
@@ -201,7 +201,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 来源列表为无独立卡片表面的固定列列表：最上方有 `skill-manage-sources-header`（来源 / 关联状态），下方每个已登记来源一行（顺序按来源列表），行间 hairline 分隔；折叠态统一固定高度 56pt，行内容固定两行且单行尾省略 + Tooltip；整行左侧展开 chevron + 来源信息可点击（aria-expanded），`skill-manage-section-status-<id>` 固定 116pt 槽位保证跨行状态严格对齐；行内不再放置加载/刷新按钮（展开即自动加载）。状态点/状态 pill 语义保持：读取来源失败 danger、有未应用改动 warning；应用/跳过失败不进入行状态或行内文本，改为汇总应用内错误通知 `skill-manage-apply-error`；正常态的「已关联 N 项 / 未关联」不占彩色 pill，用弱化状态点（实心=已关联、空心=未关联）+ `Muted` caption 文本表达，把彩色强调留给错误与未应用改动；tooltip 说明对应语义：`读取来源失败：…` / `已关联 N 项；有未应用改动。` / `已关联 N 项；展开后可管理该来源在这个路径里的技能。` / `未关联；这个路径还没有安装该来源的技能，展开后可选择。`；状态文案 `已关联 N 项` / `未关联`。
 - 来源行固定两行排版：第一行标题（description 优先，否则 git 为 repo、本地为路径，统一 `TypeLabel`/`TypeCode` 单行尾省略 + Tooltip）；第二行机器标识与分支：有 description 时显示 label（git 为 repo · 分支、本地为路径），无 description 的 git 来源显示 `分支：<ref>`、本地来源显示「本地来源」，避免标题内重复分支；两行始终存在以保证行高一致。
 - 无独立操作按钮：展开未加载来源即自动加载，已加载来源展开直接展示技能列表；读取失败时在来源 body 错误行内提供「重试」（`skill-manage-retry-<id>`，busy 时禁用），其余刷新需关闭重开弹窗。busy 规则保持（busy 含 loading/applying/removing/removalConfirm/conflictDialog/runningAction/sectionLoading）；无取消拉取按钮。
-- 展开即读取（只读本地缓存，不触发 git 拉取）：未加载来源展开触发 `getSyncSkillOptions(sourceId)`（读取该来源缓存/根目录全部技能，带 matched 标记、description 等；后端只读本地缓存，不检查新鲜度、不 fetch/clone）；同一时刻最多一个来源加载：`loadingSourceId` 单槽；其他被展开的来源显示「前面的来源读取完成后会自动读取」，当前加载结束后自动接续 `nextSectionToLoad`（展开、未加载、未加载中、无错误的最前者；读取失败不自动重试，留给用户点重试）；加载中的区块保持展开（收起会让队列丢失当前展示），`toggleSection` 加载中忽略；收起已展开区块可以。
+- 展开即读取（只读本地缓存，不触发 git 拉取）：未加载来源展开触发 `getSyncSkillOptions(sourceId)`（读取该来源缓存/根目录全部技能，带 matched 标记、description 等；域只读本地缓存，不检查新鲜度、不 fetch/clone）；同一时刻最多一个来源加载：`loadingSourceId` 单槽；其他被展开的来源显示「前面的来源读取完成后会自动读取」，当前加载结束后自动接续 `nextSectionToLoad`（展开、未加载、未加载中、无错误的最前者；读取失败不自动重试，留给用户点重试）；加载中的区块保持展开（收起会让队列丢失当前展示），`toggleSection` 加载中忽略；收起已展开区块可以。
 - 对齐：来源展开后的 body 内容（全选、技能行、未匹配/待清理列表）左缘与来源行标题文字左缘对齐（行内边距 8 + chevron 14 + gap 8 = 30pt，不贴行左缘或标题 chevron 左缘）；未匹配子区展开后子项与「未匹配 N 项」文字左缘对齐（18pt 缩进）。
 - 搜索过滤覆盖全部条目：已加载技能按 name/relativePath/description 过滤；未加载时的已装链接列表、待清理区、非受管链接区、外部技能区按各自名称/路径/描述过滤，无命中显示「没有匹配的技能。」，过滤后无可见行的分组不渲染；搜索词非空自动展开并加载未加载来源走同一加载队列。
 - 加载展示：`正在读取来源技能...`；已加载空技能显示「这个来源里没有发现技能。」；搜索无命中显示「没有匹配的技能。」。
@@ -227,11 +227,11 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 ### 8.4 单条移除（链接/待清理/非受管/外部技能）
 
 - 移除确认弹窗（与主管理弹窗嵌套；loading=removing；关闭 disabled=removing，`closeRemovalConfirm` 在 removing 时忽略；失败走应用内错误通知 `skill-manage-remove-error` 常驻手动关闭，弹窗保持可重试，不在确认内预留错误位）：
-  - 移除链接（sourceMissing、非受管链接；行内按钮仅非只读）：eyebrow「移除确认」、标题 `移除 <name>`、描述 `只删除这条目录链接，来源目录和其中的技能内容不会被删除。`、确认 `确认移除`；执行 `removeSkillPathEntry(pathName, entryName, kind=link)`（对非受管链接同样走 link，后端按实际链接删除）；失败默认 `移除失败。` 发应用内错误通知 `skill-manage-remove-error`（常驻手动关闭），弹窗保持可重试；成功关闭确认、重新 `loadContent()` + 后台 reload workspace。
+  - 移除链接（sourceMissing、非受管链接；行内按钮仅非只读）：eyebrow「移除确认」、标题 `移除 <name>`、描述 `只删除这条目录链接，来源目录和其中的技能内容不会被删除。`、确认 `确认移除`；执行 `removeSkillPathEntry(pathName, entryName, kind=link)`（对非受管链接同样走 link，业务域按实际链接删除）；失败默认 `移除失败。` 发应用内错误通知 `skill-manage-remove-error`（常驻手动关闭），弹窗保持可重试；成功关闭确认、重新 `loadContent()` + 后台 reload workspace。
   - 删除外部技能：强二次确认（防止连点同位置）：
-    - 第一次：eyebrow「删除确认」、标题 `删除外部技能 <name>`、描述 `该目录不是 Reins 写入的链接。继续后将删除目录 <path> 及其中的全部内容，无法撤销。`、确认 `继续`；点击仅推进到第二次（reconfirmed=true），不调用后端；
+    - 第一次：eyebrow「删除确认」、标题 `删除外部技能 <name>`、描述 `该目录不是 Reins 写入的链接。继续后将删除目录 <path> 及其中的全部内容，无法撤销。`、确认 `继续`；点击仅推进到第二次（reconfirmed=true），不调用域入口；
     - 第二次：eyebrow「二次确认」、标题 `再次确认删除外部技能 <name>`、描述 `这是最后一道确认：目录 <path> 及其中的全部内容会被永久删除，无法撤销。`、确认 `确认删除目录`；点击才调用 `removeSkillPathEntry(pathName, entryName, kind=externalSkill)`；关闭/取消重置 reconfirmed。
-    - 后端再次校验（真实目录、含 SKILL.md、不是另一条已登记技能路径的目录、不与其它技能路径互相包含；分类目录/普通文件拒绝）；失败错误走应用内通知 `skill-manage-remove-error`（常驻手动关闭）且弹窗保持可重试/取消；成功关闭确认、重读内容与 workspace 状态。
+    - 域入口再次校验（真实目录、含 SKILL.md、不是另一条已登记技能路径的目录、不与其它技能路径互相包含；分类目录/普通文件拒绝）；失败错误走应用内通知 `skill-manage-remove-error`（常驻手动关闭）且弹窗保持可重试/取消；成功关闭确认、重读内容与 workspace 状态。
 - 非受管链接区（存在时）：标题「非受管链接」+ N 项 + 一句说明「这些链接不属于任何已登记来源，可以按条移除。」；每行名称、状态徽标「非受管链接」、sourcePath、移除按钮（非只读），行结构与待清理/外部技能一致（名称+状态首行、路径次行、动作固定右缘）；只汇总 `unmanagedLinks`（primarySourceId === null）。
 - 外部技能区（存在时）：标题「外部技能」+ N 项；说明这些是路径里直接存在的真实技能目录，不是 Reins 写入的链接，删除会移除目录内容（描述语义）；每行名称、路径与描述（最多 2 行尾省略 + Tooltip）、移除按钮 → 走上述二次确认；别名路径只读不显示移除。
 - 未加载来源状态下（区块未加载）仍显示该来源在本路径已关联的链接列表（sourceMissing 可移除；其他链接状态展示），已装但技能来源未加载不能操作勾选（按加载/重试/待清理展示）；空态「这个路径还没有该来源的技能。」；别名/只读时不可移除。
@@ -273,12 +273,12 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 
 - 来源关联弹窗与面板/工作区共享 workspace state；其它操作后后台 reload；打开关联弹窗要求 `associatedPathCount !== 0`（0 时入口禁用；null 未知可用）；无关联路径时弹窗显示无行空态。
 
-## 10. 后端入口映射（保持校验/文案/副作用）
+## 10. 域入口映射（保持校验/文案/副作用）
 
 | 功能 | 旧 API 方法（WorkspaceService） | 用途/说明 |
 |---|---|---|
 | 读取工作区 | `GetWorkspaceState` | 配置文档（含 problems）+ inspection（含目录七态、链接/来源匹配、MCP 巡检）+ skillPathOverviews（路径摘要与来源关联计数，单次扫描，见决策记录 2026-12-25-workspace-state-single-scan）+ `skillSourcesLastFetchedAt`（全局 `<appDir>/git/reins-last-fetch` mtime） |
-| 技能路径预设 / 创建 / 更新 / 删除 | `GetSkillPathPresets`、`CreateSkillPath`、`UpdateSkillPath`、`DeleteSkillPath` | 预设按 env 解析；创建/更新必填校验与同组唯一由后端；删除只删登记不移内容 |
+| 技能路径预设 / 创建 / 更新 / 删除 | `GetSkillPathPresets`、`CreateSkillPath`、`UpdateSkillPath`、`DeleteSkillPath` | 预设按 env 解析；创建/更新必填校验与同组唯一由域入口负责；删除只删登记不移内容 |
 | 同步已存在技能路径 | `SyncDetectedSkillPaths` | 按 `AgentSpecs` 检测磁盘上真实存在的全局技能目录并补写未登记路径；仅按钮触发；返回 `{added, updatedPaths}` |
 | 来源目录/文件选择 | `SelectLocalSkillSourceDirectory`、`SelectSkillBatchImportFile`、`SelectSkillPathDirectory`、`SelectProjectDirectory` | 取消返回 null；目录选择用于导入/技能路径/项目根目录；批量导入文件返回 path+content |
 | 导入来源/发现/过滤 | `DiscoverGitSkills(repo, ref?, refresh)`、`DiscoverLocalSkills`、`FilterDiscoveredSkills`、`ImportDiscoveredSkills`、`ImportBatchGitSkills` | `refresh=true`（导入弹窗扫描）浅克隆一次保证缓存；`refresh=false`（来源编辑预览）只读现有缓存，无缓存报错；导入只写 config；批量按 JSON 逐来源浅克隆导入并逐项结果 |
@@ -287,7 +287,7 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 | 路径侧管理 | `GetSyncSkillOptions`、`PreviewSkillPathChanges`、`ApplySkillPathChanges`、`RemoveSkillPathEntry` | 预演/执行共享分发计划；单条移除 link/externalSkill；GetSyncSkillOptions 只读本地缓存 |
 | 来源关联 | `PreviewSourceAssociatedUpdate`、`PreviewSourceAssociatedRemoval`、`UpdateSourceAssociated`、`RemoveSourceSync` | 双预演与执行只读本地缓存（update 失败可降级为仅可移除）；无 cacheState/拉取/取消；移除只删链接并返回 removed |
 
-后端业务规则与文案继续由 `internal/workspace` 及其测试守卫；UI 不重复实现匹配/判重/清理语义（仅视图态派生）。
+业务规则与文案继续由 `internal/workspace` 及其测试守卫；UI 不重复实现匹配/判重/清理语义（仅视图态派生）。
 
 ## 11. 错误、竞态、幂等与边界清单
 
@@ -295,8 +295,8 @@ Skills 是模式栏顶层页（`skills-page`），包含**首页（技能路径�
 - 勾选/输入变更清理旧字段/预览错误（字段错误按字段、预览错误每次读取清除、确认弹窗错误关闭/重开清）；操作结果错误/警告通知按手动关闭规则常驻，同 ID 新结果替换旧通知。
 - 失败保持弹窗打开、保留用户输入/勾选/展开态，可重试或取消；取消不执行写操作。
 - 成功由目标对象状态（卡片、计数、区块状态点、列表项移除、矩阵刷新）表达；操作结果错误/警告走应用内通知，不在对象行/弹窗内预留结果位，无底部汇总条。
-- 删除顺序：盘面清理在前、登记提交在后；失败登记保留可重试；外部技能二次确认；删除技能路径不动盘面；删除来源清理解析得了路径的链接、共享 git cache 仅无引用时删除；批量删来源后端保留、UI 不暴露。
-- 别名路径只读；外部技能二次确认且后端二次校验；同名竞争整份计划拒绝；来源内容不可读整份拒绝不回退空集。
+- 删除顺序：盘面清理在前、登记提交在后；失败登记保留可重试；外部技能二次确认；删除技能路径不动盘面；删除来源清理解析得了路径的链接、共享 git cache 仅无引用时删除；批量删来源域保留、UI 不暴露。
+- 别名路径只读；外部技能二次确认且域入口二次校验；同名竞争整份计划拒绝；来源内容不可读整份拒绝不回退空集。
 - 来源 git 拉取策略：进入 Skills 顶层页按全局 12 小时时间检查一次，后台浅克隆全部 git 来源（临时目录 + 备份换位替换，失败保留旧缓存）；全局标记 `<appDir>/git/reins-last-fetch`（`skills`）在部分/全部失败后也刷新；单来源「更新」不改全局时间；全局/单来源失败状态只在当前 Skills 页面会话保留，离开顶层页清空；全局拉取中只禁用 Git 来源编辑/删除与更新，单来源更新只锁定该来源自身（其他 Git 来源不受影响），本地来源始终不受影响；管理关联/应用/新增来源/导出 JSON 不受限；其他使用路径只读本地缓存，不自动拉取、不检查新鲜度、无取消能力；执行阶段不拉取。
 - 错误文案契约（旧测试逐字/关键语义）：预设「读取预设失败。」、读取路径内容「读取技能路径内容失败。」、读取来源技能「读取来源技能失败。」、读取来源更新/移除预演失败拼法、来源不可发现、读取路径内容失败、后台刷新预演失败文案、`拉取 git 仓库失败`、来源本地缓存说明、全局/单来源拉取汇总与失败通知、`项目根目录需为绝对路径或以 ~/ 开头。`、`该工具没有可用的项目内路径。`、`缺少 git 仓库地址。`、`缺少本地来源目录。`、字段必填文案、各删除/更新默认错误文案。重写可优化表达但不得丢失语义；被 Go 测试/旧文案断言钉住的域错误保持原文。
 

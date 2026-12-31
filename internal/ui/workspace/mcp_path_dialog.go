@@ -461,7 +461,7 @@ func (d *mcpPathDialog) prefixRequiredForSubmit() bool {
 			return info.PrefixRequired
 		}
 	}
-	// 格式信息读取失败时仍要守住与后端一致的必填校验：当前清单里只有
+	// 格式信息读取失败时仍要守住与域入口一致的必填校验：当前清单里只有
 	// dsh 按文件结构定位条目、允许空 prefix。
 	return configType != string(agents.McpConfigDsh)
 }

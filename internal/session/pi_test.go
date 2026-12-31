@@ -809,7 +809,7 @@ func TestPiTurnsImageItemIntoRenderableImageBlock(t *testing.T) {
 	if !ok {
 		t.Fatal("image block missing")
 	}
-	// data + mimeType 还原成 data URL，前端才能直接渲染
+	// data + mimeType 还原成 data URL，界面才能直接渲染
 	if derefString(block.Text) != "data:image/png;base64,iVBORw0KGgo=" {
 		t.Errorf("image text = %q", derefString(block.Text))
 	}

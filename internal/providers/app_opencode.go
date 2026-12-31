@@ -383,8 +383,9 @@ func (a *OpencodeAdapter) Capability() AppCapability {
 		PerModelReasoning:        true,
 		SupportedReasoningLevels: opencodeSupportedLevels,
 		BehaviorNotes: []string{
-			"OpenCode 里手动选过的思考档位（变体）会覆盖这里写入的默认档并长期生效；要让默认档生效，请在 OpenCode 的 Select variant 里选回 Default。",
-			"模型声明的思考等级会写入 capabilities.reasoning 的 effort 列表（含 max，off 写成 none），由 OpenCode 生成对应变体。",
+			"OpenCode 的 Select variant 显示的是当前选中的变体：未选时界面显示空白，列表中的 Default 表示不叠加变体，使用模型 settings 里这里写入的默认档（不是关闭思考；OpenCode 顶层 model 才指默认选中的模型）；该默认档本身不显示在变体列表里。",
+			"手动选过任何变体都会覆盖这里写入的默认档并长期保留（按 provider/model 保存在 OpenCode 状态）；要让默认档生效，请在 Select variant 里选回 Default。",
+			"模型声明的思考等级会写入 capabilities.reasoning 的 effort 列表（含 max，off 写成 none），由 OpenCode 生成可选变体；列表外的档位不可选。",
 			"OpenCode 同时加载 opencode.json 与 opencode.jsonc（后者整键优先）；Reins 写入两者中已存在的最高优先级文件。",
 		},
 	}

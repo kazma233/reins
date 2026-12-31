@@ -23,8 +23,8 @@ func TestGrokbuildMcpPathPresetFollowsGrokHome(t *testing.T) {
 	t.Setenv("GROK_HOME", grokRoot)
 	env := envOf(t)
 
-	// 预设路径在派生时读取 GROK_HOME：这正是前端静态预设无法预填、需要
-	// 后端下发的原因。
+	// 预设路径在派生时读取 GROK_HOME：这正是界面静态预设无法预填、需要
+	// 域下发的原因。
 	presets := GetSkillPathPresetsInner(env)
 	var skillPreset *SkillPathPreset
 	for i := range presets {

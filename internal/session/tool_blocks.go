@@ -6,9 +6,9 @@ import "strings"
 // ：opencode（v2 session_message 的 data）与 zcode（part 表的行）的 tool 块
 // 同构——state.input 是参数对象或字符串、state.status 标记错误，差异只在
 // 字段名与输出承载，由 ToolShape 声明。
-// 输入/输出拆成两条 UI 块，与前端 function_call/function_call_output 的
-// 分组契约一致；输出文本提到 payload 顶层，前端 resultOutputText 直接读
-// payload.output。
+// 输入/输出拆成两条 UI 块，与界面时间线分组的
+// function_call/function_call_output 契约一致；输出文本提到 payload 顶层，
+// 界面 resultOutputText（internal/ui/sessions）直接读 payload.output。
 
 // ToolShape：一个来源 tool part 的形态差异。
 type ToolShape struct {
@@ -99,7 +99,7 @@ func ToolBlocks(value any, shape ToolShape) []ContentBlock {
 
 	if outputPresent {
 		payload := deepCloneJSON(value)
-		// 输出文本提到顶层，前端 resultOutputText 直接读 payload.output。
+		// 输出文本提到顶层，界面 resultOutputText 直接读 payload.output。
 		if payloadObject, ok := payload.(map[string]any); ok {
 			payloadObject["output"] = outputText
 			if inputPresent {

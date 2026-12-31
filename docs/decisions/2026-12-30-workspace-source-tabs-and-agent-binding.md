@@ -22,8 +22,8 @@
 ### 3. 项目内路径绑定工具：落盘 `agent`、名称锁定、列表图标
 
 - `skill_paths` 与 `mcp_paths` 条目新增可选字段 `agent`（`AgentSpec.Key`，空 = 未绑定）。只有创建弹窗「项目内路径」快捷拼接选定工具时写入；全局工具预设、手填、目录选择器、同步已存在路径均保持未绑定。
-- 绑定工具后条目名固定为**项目根目录的文件夹名**（从路径中去掉该工具项目布局后缀 `Project.SkillDir` / `Project.McpConfigPath` 后剩下的最后一段，如 `/work/my-app/.claude/skills` → `my-app`）；后端创建/更新时按此推导，匹配不到布局后缀或目录取不到名字时报错，界面字段只读。
-- 绑定工具的路径**整条不可修改**：编辑弹窗为只读查看（标题「查看技能路径」/「查看 MCP 路径」，无保存按钮，只能删除后重建），后端更新入口也拒绝。存量条目没有 `agent` 视为未绑定，保持现有普通文本与可编辑名称；绑定不可从编辑入口新增或解除。
+- 绑定工具后条目名固定为**项目根目录的文件夹名**（从路径中去掉该工具项目布局后缀 `Project.SkillDir` / `Project.McpConfigPath` 后剩下的最后一段，如 `/work/my-app/.claude/skills` → `my-app`）；域入口创建/更新时按此推导，匹配不到布局后缀或目录取不到名字时报错，界面字段只读。
+- 绑定工具的路径**整条不可修改**：编辑弹窗为只读查看（标题「查看技能路径」/「查看 MCP 路径」，无保存按钮，只能删除后重建），域入口更新也拒绝。存量条目没有 `agent` 视为未绑定，保持现有普通文本与可编辑名称；绑定不可从编辑入口新增或解除。
 - 重复判定带上工具：`(展示名, agent)` 唯一，且同一工具内路径唯一（同一目录/配置文件允许不同工具各登记一条，存储键被占用时附加工具后缀；未绑定条目与已占用存储键同名时附加「 · 未绑定」后缀并以可选 `name` 字段保留展示名，不覆盖既有条目）；未绑定条目按名称唯一与路径唯一。新增/修改失败（含「已存在」重复）改走应用内通知（重复类为警告通知），不在弹窗内预留错误位。
 - 路径列表（技能路径与 MCP 路径）名称文字后紧跟对应工具图标（`skill-path-agent-icon-<id>` / `mcp-path-agent-icon-<id>`，`<id>` 为存储键，避免同名不同工具冲突），未绑定条目不显示。
 - 工具图标资产归属 `internal/agents/icons/`（按 `AgentSpec.Key` 命名，原样嵌入 SVG），由 `agents.AgentIconSVG` 提供；`shared.AgentIcon` / `shared.SourceAppIcon` 统一解析缓存并渲染。品牌色图标是 `ui-design-language` 的固定色例外（替代原仅 DSH favicon 的单工具例外）。
@@ -60,5 +60,5 @@
 - MCP 的 DeepSeek Harness 全局预设保留每 profile 一个选项，工具行内按钮与其它工具按钮同样式（`choiceChip` 外观 + `base.Popover`，选中态通过 `LabelFunc` 暴露），点击弹出浮动面板，面板内 flex 横排各 profile 选项按钮（`choiceChip`，只显示 profile 名）；无可用 profile 时禁用并 hover 提示。
 - MCP 配置格式选项留在路径详情，无灰色背景/无边框（与快捷填充分组同样式）；格式说明与示例预览移到弹窗最底部并带标题「格式预览」（创建态 `mcp-path-format-preview`，编辑态 `mcp-path-format-info`）。
 - 所有切换操作（点击工具、选择/更换项目目录、清除）都覆盖当前表单值；项目目录加载/选择失败走应用内错误通知。
-- 项目内路径加载/选择/找不到工具的失败走应用内错误通知（`skill-path-project-error`/`mcp-path-project-error`、`skill-path-project-pick-error`/`mcp-path-project-pick-error`）；后端 `GetProjectPathPresets`/`SelectProjectDirectory`、`agent` 绑定/名称锁定/唯一性规则保留。
-- 编辑已绑定工具的既有路径仍整条只读（标题「查看技能路径」/「查看 MCP 路径」，无保存按钮与快捷填充，仅删除/关闭），后端更新入口继续拒绝修改。
+- 项目内路径加载/选择/找不到工具的失败走应用内错误通知（`skill-path-project-error`/`mcp-path-project-error`、`skill-path-project-pick-error`/`mcp-path-project-pick-error`）；域入口 `GetProjectPathPresets`/`SelectProjectDirectory`、`agent` 绑定/名称锁定/唯一性规则保留。
+- 编辑已绑定工具的既有路径仍整条只读（标题「查看技能路径」/「查看 MCP 路径」，无保存按钮与快捷填充，仅删除/关闭），域入口更新继续拒绝修改。

@@ -98,7 +98,7 @@ func buildWorkspaceSkillScan(store *WorkspaceConfigStore, config *ResolvedManage
 }
 
 // BuildSkillPathContent：单条技能路径的完整内容（管理弹窗）。别名路径也
-// 返回内容只读展示；是否允许写由前端按 dirLinkTarget 判定，后端写命令会
+// 返回内容只读展示；是否允许写由界面按 dirLinkTarget 判定，域入口写命令会
 // 再次拒绝。
 func BuildSkillPathContent(store *WorkspaceConfigStore, pathID string) (*SkillPathContent, error) {
 	config, err := store.Parse()

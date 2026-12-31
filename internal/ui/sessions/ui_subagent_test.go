@@ -92,7 +92,7 @@ func TestSESS13PiSubagentEntryAndDialog(t *testing.T) {
 		t.Fatalf("subagent flow should not group process items: %v", app.Texts())
 	}
 	if api.countMethod("GetSessionAgentMessages") != 0 {
-		t.Fatal("pi subagent dialog should be local, no backend agent request")
+		t.Fatal("pi subagent dialog should be local, no domain agent request")
 	}
 	if api.countMethod("GetSessionMessages") != messagesCalls {
 		t.Fatal("opening dialog should not refetch session messages")

@@ -11,7 +11,7 @@
 ## 结论
 
 1. **应用与同步弹窗支持逐模型默认思考等级**：仅对 `perModelReasoning=true` 的工具（Codex/Claude Code/OpenCode/Pi/Grok Build）在模型选择行内联 Select；选项 = 模型 `reasoning_levels`（未声明时取工具 supported）∩ 目标中所有逐模型支持工具的 supported 交集，默认取最高档；显式非推理或空等级集不渲染。DSH/ZCode 不支持，忽略 `modelReasoningLevels`（无效果）。
-2. **后端统一归一化 `modelReasoningLevels`**：`ValidatePlan` 对逐模型支持工具逐个已选模型校验工具 supported 集合；不在集合内的档位按枚举强度降为最近低档、无更低档则清空该模型等级并汇总 warnings；归一后的 map 写回实际计划，适配器只消费归一结果。Grok 还按默认模型菜单校验默认档并降档/跳过，同时同步回写 map；默认模型显式不推理时发出跳过写入 warning，并保留配置里已有的 `default_reasoning_effort`（不主动清除）。
+2. **域入口统一归一化 `modelReasoningLevels`**：`ValidatePlan` 对逐模型支持工具逐个已选模型校验工具 supported 集合；不在集合内的档位按枚举强度降为最近低档、无更低档则清空该模型等级并汇总 warnings；归一后的 map 写回实际计划，适配器只消费归一结果。Grok 还按默认模型菜单校验默认档并降档/跳过，同时同步回写 map；默认模型显式不推理时发出跳过写入 warning，并保留配置里已有的 `default_reasoning_effort`（不主动清除）。
 3. **自动应用/同步保留现有默认**：`ApplyProviderInput.preserveDefaultModel=true` 时，additive 适配器若工具现有默认指向其他条目（OpenCode 按 `opencode.json`/`opencode.jsonc` 合并后的生效视图判断），保留默认模型字段及其默认思考等级；无默认或当前默认属于本次条目时才按 `defaultModelId` 写入。工具抽屉显式切换默认不带该标记，始终覆盖。
 4. **工具抽屉当前越界档位如实显示**：默认思考等级下拉按当前默认模型能力禁用不支持的档位；当前配置反读值超出工具 supported 集合时（如 Codex 的 `none`→`off`）在末尾追加禁用选项显示，不隐藏真实配置值。
 

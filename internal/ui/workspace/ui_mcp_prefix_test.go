@@ -24,7 +24,7 @@ func TestMCP05PrefixRequiredFallbackWhenFormatInfosUnavailable(t *testing.T) {
 	waitExists(t, app, "id:mcp-path-dialog")
 	waitExists(t, app, "id:mcp-path-tool-codex")
 
-	// 格式信息缺失时仍按后端规则要求 common 填 configPrefix。
+	// 格式信息缺失时仍按域规则要求 common 填 configPrefix。
 	app.Press("id:mcp-path-tool-codex")
 	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/home/.codex/config.toml" })
 	app.Press("id:mcp-path-submit")

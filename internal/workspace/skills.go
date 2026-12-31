@@ -101,7 +101,7 @@ func scanSkillPathOptions(config *ResolvedManagerConfig, sources []skillLinkSour
 	for _, entry := range links {
 		// 目录是软链接时：能对上受管技能路径就给出它的条目名（命名归属），
 		// 对不上就把链接解出的真实目录带出去——界面的「内容属谁 / 文件在哪」
-		// 都靠这两个值，不再由前端猜。
+		// 都靠这两个值，不再由界面猜。
 		var dirLinkTarget *string
 		if entry.link.IsLink {
 			displayed := support.DisplayPath(entry.link.LinkTarget)
@@ -895,7 +895,7 @@ func UpdateSkillSourceInner(store *WorkspaceConfigStore, input SkillSourceMutati
 		if source.Source.Type == rawSourceKindGit && input.Ref != nil {
 			ref := strings.TrimSpace(*input.Ref)
 			if ref == "" {
-				// 前端把清空分支也显式回写为 ref 指针；空串落盘为 null，
+				// 界面把清空分支也显式回写为 ref 指针；空串落盘为 null，
 				// 后续拉取/发现走仓库默认分支。
 				source.Source.Ref = nil
 			} else {
@@ -1004,7 +1004,7 @@ func deleteSkillSourceEntries(
 	return nil
 }
 
-// DeleteSkillSourcesInner：批量删除。前端逐条发请求批量删，这里的单次
+// DeleteSkillSourcesInner：批量删除。界面逐条发请求批量删，这里的单次
 // read-modify-write 避免与并发命令互相竞争、也避免把文件重写 N 次。
 func DeleteSkillSourcesInner(store *WorkspaceConfigStore, sourceIDs []string) error {
 	if len(sourceIDs) == 0 {

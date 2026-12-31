@@ -657,8 +657,8 @@ func TestClaudeRootSessionAggregatesSubagentSessions(t *testing.T) {
 	}
 }
 
-// 末段断言走 GetSessionAgentMessagesInner（命令层入口，经注册表读 env
-// BACKEND），因此整个用例保持 env 根，不迁移 engine 直构。
+// 末段断言走 GetSessionAgentMessagesInner（域入口，经读取器注册表读 env），
+// 因此整个用例保持 env 根，不迁移 engine 直构。
 func TestCodexRootSessionAggregatesSubagentSessions(t *testing.T) {
 	tempHome := testsupportHomeDir(t)
 	homeGuard(t, tempHome)

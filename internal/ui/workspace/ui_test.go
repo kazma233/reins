@@ -874,7 +874,7 @@ func TestSKILLS11SkillPathManageApplyConflictAndRemoval(t *testing.T) {
 	waitExists(t, app, "text:再次确认删除外部技能 external-one")
 	waitExists(t, app, "text:确认删除目录")
 	if api.count("RemoveSkillPathEntry") != 0 {
-		t.Fatal("first external confirmation must not call backend")
+		t.Fatal("first external confirmation must not call domain entry")
 	}
 	app.Press("id:dialog-confirm")
 	waitGone(t, app, "id:skill-manage-remove-dialog")

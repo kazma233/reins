@@ -352,7 +352,7 @@ func removeProviderFromAppInner(store *ProviderConfigStore, env *support.Environ
 }
 
 // RemoveExternalEntryInner：外部条目不属于 providers.yaml，按工具配置里的
-// 原样键结构化删除；破坏性由前端确认弹窗承担，后端只做键存在性检查；
+// 原样键结构化删除；破坏性由界面确认弹窗承担，域入口只做键存在性检查；
 // 默认模型/活动 Provider 仍指向被删条目时随删除清空，不再要求先切换。
 func removeExternalEntryInner(env *support.Environment, app ProviderApp, profile string, entryKey string) (ProviderMutationResult, error) {
 	adapter := AdapterFor(app)

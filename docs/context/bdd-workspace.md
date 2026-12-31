@@ -52,7 +52,7 @@
 
 ## WS-07 问题条目的删除与确认文案
 
-**Given** Skills/MCP 各列存在带名字的可删问题条目，后端删除入口 fake 可成功/失败。  
+**Given** Skills/MCP 各列存在带名字的可删问题条目，域入口删除 fake 可成功/失败。  
 **When** 点击某问题条目的删除按钮。  
 **Then** 打开该类条目现有的删除确认弹窗（不新增编辑器/编辑入口）；确认文案如实说明问题类型：
 - 解析不了的技能来源按不存在处理，不提供问题行删除入口；
@@ -70,11 +70,11 @@
 **When** 再次进入 Skills 或 MCP 页。  
 **Then** 重新发起该页首次加载（workspace state），重新挂载面板；旧页面局部弹窗/搜索词/错误不残留；不追加成功提示、不预留临时结果位（应用内通知按根浮层独立生命周期）。
 
-## WS-09 环境重定向与路径由后端解析
+## WS-09 环境重定向与路径由域入口解析
 
 **Given** 设置 `CODEX_HOME`/`HERMES_HOME` 等环境变量到临时目录；配置读取入口返回的预设/巡检路径为解析后的真实路径。  
 **When** 进入 Skills 页打开技能路径创建弹窗（或 MCP 页打开 MCP 路径创建弹窗）查看预设。  
-**Then** UI 显示后端返回的解析路径，不自行拼接或缓存环境解析结果；环境变化后的下一次域调用即时生效（新预设/巡检结果）；不在 UI 代码里出现 `~/.codex` 等重复路径常量。
+**Then** UI 显示域入口返回的解析路径，不自行拼接或缓存环境解析结果；环境变化后的下一次域调用即时生效（新预设/巡检结果）；不在 UI 代码里出现 `~/.codex` 等重复路径常量。
 
 ## 测试命名建议（仅命名建议，不作为覆盖证据；实际测试函数名以覆盖矩阵 §1 为准）
 
@@ -93,4 +93,4 @@
 - `useWorkspaceState.test.ts`（加载/错误/静默重读/重试）→ WS-01/03/05/08。
 - `useWorkspaceAction.test.ts`（pageLock/scoped、reload 先于 onSuccess、错误兜底与 onError）→ WS-05。
 - `configProblems.test.ts`（按类别归属、可删判定）→ WS-06/07。
-- `docs/decisions/2026-12-12-config-entry-problems.md` 中的后端行为由 `internal/workspace/config_document_test.go` 继续守护（按条目解析、严格入口、删除只看登记等），不是 UI 场景重复实现。
+- `docs/decisions/2026-12-12-config-entry-problems.md` 中的业务域行为由 `internal/workspace/config_document_test.go` 继续守护（按条目解析、严格入口、删除只看登记等），不是 UI 场景重复实现。

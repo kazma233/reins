@@ -388,7 +388,7 @@ func TestPROV03CreateProviderTwoSteps(t *testing.T) {
 	app.Find("text:请填写 Base URL。")
 	select {
 	case call := <-upserts:
-		t.Fatalf("validation failure should not call backend: %+v", call)
+		t.Fatalf("validation failure should not call domain entry: %+v", call)
 	default:
 	}
 
@@ -407,7 +407,7 @@ func TestPROV03CreateProviderTwoSteps(t *testing.T) {
 	app.Find("text:该提供商 ID 已存在，请换一个。")
 	select {
 	case call := <-upserts:
-		t.Fatalf("duplicate id should not call backend: %+v", call)
+		t.Fatalf("duplicate id should not call domain entry: %+v", call)
 	default:
 	}
 
@@ -434,11 +434,11 @@ func TestPROV03CreateProviderTwoSteps(t *testing.T) {
 	app.Find("text:至少添加一个模型。")
 	select {
 	case call := <-upserts:
-		t.Fatalf("empty models should not call backend: %+v", call)
+		t.Fatalf("empty models should not call domain entry: %+v", call)
 	default:
 	}
 
-	// 手工新增一个模型，数字字段与三态归一化由后端输入承载。
+	// 手工新增一个模型，数字字段与三态归一化由域入口输入承载。
 	app.Press("id:provider-open-manual")
 	app.WaitFor("id:provider-model-dialog", time.Second)
 	if !app.Find("id:manual-model-id").Focused {
@@ -538,7 +538,7 @@ func TestPROV04ProviderMetadataAndSecretInput(t *testing.T) {
 		t.Fatal("secret should be masked again on reopen")
 	}
 
-	// 清空 API Key 保存 -> payload apiKey 空串（后端删 Key）。
+	// 清空 API Key 保存 -> payload apiKey 空串（域入口删 Key）。
 	app.Clear("id:provider-api-key")
 	app.Press("id:provider-edit-confirm")
 	input := <-upserts

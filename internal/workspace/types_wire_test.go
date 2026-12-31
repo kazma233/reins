@@ -107,8 +107,8 @@ func TestSkillSourceConfigViewOptionalFieldsOmittedWhenUnset(t *testing.T) {
 	}
 }
 
-// SkillLinkState 是前端契约里唯一的 camelCase 枚举；McpPathState 是
-// snake_case。拼写漂移会让前端 narrow 失效。
+// SkillLinkState 是界面契约里唯一的 camelCase 枚举；McpPathState 是
+// snake_case。拼写漂移会让界面的枚举分支判定失效。
 func TestEnumWireSpellings(t *testing.T) {
 	states := map[SkillLinkState]string{
 		LinkStateLinked:       `"linked"`,

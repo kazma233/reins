@@ -1859,7 +1859,7 @@ func piParseContentBlock(role string, value any) *ContentBlock {
 		kind = "unsupported_block"
 	}
 
-	// 图片项没有 text 字段：把 data + mimeType 还原成 data URL 当正文，前端
+	// 图片项没有 text 字段：把 data + mimeType 还原成 data URL 当正文，界面
 	// 才能直接渲染，而不是退成一行 JSON。
 	if !hasText && kind == "image" {
 		if reference, ok := ImageReference(value); ok {

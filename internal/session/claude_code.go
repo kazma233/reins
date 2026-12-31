@@ -587,7 +587,7 @@ func parseClaudeTimelineRecord(index int, value any, sessionID string) *Timeline
 }
 
 // claudeLocalCommandBlock：Claude Code 的本地命令记录——斜杠命令自身与它的
-// 输出分别成块，提取可读文本给前端渲染（原始报文在会话文件里，界面不需要
+// 输出分别成块，提取可读文本给界面渲染（原始报文在会话文件里，界面不需要
 // 再看 JSON）。
 func claudeLocalCommandBlock(text string) *ContentBlock {
 	if name, ok := claudeTagText(text, "command-name"); ok {
@@ -656,7 +656,7 @@ func parseClaudeMessageBlocks(content any, contentPresent bool, role string) []C
 					kind = "unknown"
 				}
 				// 图片块没有文本：把 source.data / media_type 还原成 data URL
-				// 当正文，前端才能直接渲染。
+				// 当正文，界面才能直接渲染。
 				text := ""
 				hasText := false
 				if value, ok := jsonString(item, "text"); ok {

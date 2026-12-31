@@ -55,7 +55,7 @@ type mcpFormatWriter interface {
 	// 无 prefix 概念）。
 	prefixRequired() bool
 	// description：编辑页展示的「大概会怎么配置」中文说明；格式知识归 writer，
-	// 前端不另存一份。
+	// 界面不另存一份。
 	description() string
 	// shapeExamples：编辑页展示的写入形态示例，按形态各一段（stdio、远端…）。
 	// 每段与真实写入走同一构造路径：样例 server → writer 自己的 desired 条目

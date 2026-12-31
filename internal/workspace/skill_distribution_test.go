@@ -185,7 +185,7 @@ func TestSourceUpdateSkipsConflictsAndAliases(t *testing.T) {
 	if conflicted.Status != SkillDistributionSkipped || conflicted.SkipReason != SourceAssociatedSkipConflict {
 		t.Fatalf("冲突路径应回执跳过：%+v", conflicted)
 	}
-	// 跳过的回执自带原因：执行与预演之间盘面漂移时，前端靠它说明这条没更新。
+	// 跳过的回执自带原因：执行与预演之间盘面漂移时，界面靠它说明这条没更新。
 	if conflicted.Reason == "" || len(conflicted.Conflicts) != 1 {
 		t.Fatalf("冲突跳过的回执应带原因与冲突：%+v", conflicted)
 	}
@@ -562,7 +562,7 @@ func TestPathChangesPreviewCountsMatchExecution(t *testing.T) {
 	assertSkillLink(t, filepath.Join(fixture.pathDir, "a2"), filepath.Join(fixture.sourceARoot, "a2"))
 }
 
-// 路径侧预演：冲突按来源聚合，供前端一次性确认。
+// 路径侧预演：冲突按来源聚合，供界面一次性确认。
 func TestPathChangesPreviewAggregatesConflictsPerSource(t *testing.T) {
 	fixture := newPathChangeFixture(t)
 

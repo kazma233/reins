@@ -83,7 +83,7 @@ func (s *SessionService) GetSessionEvents(sourceApp string, sourceSessionID stri
 	return GetSessionEventsInner(app, sourceSessionID)
 }
 
-// GetUsageStats 对齐 get_usage_stats（用量统计在 session 域实现，前端独立
+// GetUsageStats 对齐 get_usage_stats（用量统计在 session 域实现，界面独立
 // usage 视图消费）。
 func (s *SessionService) GetUsageStats() (UsageStats, error) {
 	return UsageStatsInner()

@@ -406,7 +406,7 @@ func TestGrokbuildNormalizesMessagesWithoutStreamDuplicatesOrEncryptedContent(t 
 	if detail.messages[1].Blocks[1].Kind != "image" {
 		t.Errorf("messages[1].blocks[1] = %s", detail.messages[1].Blocks[1].Kind)
 	}
-	// 图片块正文是引用：前端据此渲染，而不是回退成一行 JSON
+	// 图片块正文是引用：界面据此渲染，而不是回退成一行 JSON
 	if derefString(detail.messages[1].Blocks[1].Text) != "https://example.invalid/image.png" {
 		t.Errorf("image text = %q", derefString(detail.messages[1].Blocks[1].Text))
 	}

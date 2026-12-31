@@ -120,7 +120,7 @@ func PreviewMcpSyncInner(store *WorkspaceConfigStore, input McpSyncInput) (*McpS
 			switch resolveMcpCellAction(checked[serverName], isPresent) {
 			case mcpCellCreate:
 				// 构造失败的创建项不进确认清单：确认可执行的与真实写入同一
-				// 构造路径，失败的格子只告知（前端剔除后不再执行）。
+				// 构造路径，失败的格子只告知（界面剔除后不再执行）。
 				cellPreview, err := previewMCPCell(config, serverName, name)
 				if err != nil {
 					preview.FailedCreates = append(preview.FailedCreates, McpSyncPreviewItem{

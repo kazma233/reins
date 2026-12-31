@@ -108,7 +108,7 @@ func (s *WorkspaceConfigStore) Parse() (*ResolvedManagerConfig, error) {
 	return parseManagerConfig(rawContent, s.ConfigPath(), s.inner.env)
 }
 
-// LoadDocument 读给前端的配置文档；首次启动落默认模板，让用户有东西可编辑。
+// LoadDocument 读给界面的配置文档；首次启动落默认模板，让用户有东西可编辑。
 // 两条路径产出的都是「存在」的文档：文件缺失时先落模板再解析，不存在
 // 「缺失文档」的分支。
 func (s *WorkspaceConfigStore) LoadDocument() (*WorkspaceConfigDocument, error) {

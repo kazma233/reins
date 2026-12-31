@@ -18,7 +18,7 @@ import (
 // 跨天会话由消息/turn/事件级时间戳天然拆分，不做会话级近似。归一后的
 // SessionTokenUsage 直接累加，与列表页 family 求和同口径（resume 段与
 // subagent 线程是独立转录文件，各自归桶后求和）。窗口裁剪与指标推导都在
-// 前端完成。
+// 界面完成。
 
 // UsageHourBuckets：小时桶集合，键是 "YYYY-MM-DDTHH" 本地时区串。Rust 侧是
 // BTreeMap；需要确定顺序的消费点统一经 SortedKeys（map 迭代无序）。
@@ -343,7 +343,7 @@ func todayHourPoints(buckets UsageHourBuckets, today string) []UsageHourPoint {
 }
 
 // modelDayPoints：模型切片的日序列——同一模型跨小时合并成天，按 (model, day)
-// 排序，前端按模型分组消费。
+// 排序，界面按模型分组消费。
 func modelDayPoints(buckets UsageHourBuckets) []UsageModelDayPoint {
 	type modelDay struct {
 		model string

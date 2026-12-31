@@ -156,7 +156,7 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 
 // applySourceAssociatedCounts：把单次扫描得出的来源 → 已关联路径数回填进
 // 配置视图（[2026-12-25 决策记录] 计数与路径摘要同源）。计数缺失（nil）时
-// 前端按未知处理不禁用「管理关联」，保持与摘要扫描失败同口径。
+// 界面按未知处理不禁用「管理关联」，保持与摘要扫描失败同口径。
 func applySourceAssociatedCounts(view *WorkspaceConfigView, counts map[string]*int) {
 	for i := range view.SkillSources {
 		view.SkillSources[i].AssociatedPathCount = counts[view.SkillSources[i].ID]
@@ -165,7 +165,7 @@ func applySourceAssociatedCounts(view *WorkspaceConfigView, counts map[string]*i
 
 func mcpPathToView(path *ResolvedMcpPath) McpPathView {
 	writer := mcpFormatWriterFor(path.MCPConfigType)
-	// 示例生成失败（序列化异常）时留空，前端隐藏示例区——说明行仍在。
+	// 示例生成失败（序列化异常）时留空，界面隐藏示例区——说明行仍在。
 	examples := make([]McpFormatExample, 0)
 	if shaped, err := writer.shapeExamples(path.MCPConfigPrefix, "my-server"); err == nil {
 		for _, example := range shaped {
@@ -437,7 +437,7 @@ func resolveRawMcp(name string, raw *RawMcpConfig) *ResolvedMcpConfig {
 
 // DefaultConfigTemplate：生成默认 config.yaml。新装空开始（决策记录
 // 2026-11-28-skill-and-mcp-paths.md 第 4 条）：不预置任何工具条目，落点由
-// 用户从创建弹窗的预设里挑（预设值由后端按 agents 清单实时解析下发），或
+// 用户从创建弹窗的预设里挑（预设值由域按 agents 清单实时解析下发），或
 // 手写任意路径。空集合写显式形态，与 normalizeRawManagerConfig 的落盘
 // 口径一致。
 func DefaultConfigTemplate() string {
@@ -470,7 +470,7 @@ func SelectProjectDirectoryInner(dialog DialogPort, path *string) (*WorkspaceSel
 }
 
 // SelectSkillBatchImportFileInner：批量导入 JSON 文件；选完即读出内容一并
-// 返回，前端不再有读任意路径的通道。
+// 返回，界面不再有读任意路径的通道。
 func SelectSkillBatchImportFileInner(dialog DialogPort) (*SkillBatchImportFile, error) {
 	file, ok := dialog.PickFile(DialogOptions{
 		Filters: []DialogFilter{{Label: "JSON", Extensions: []string{"json"}}},

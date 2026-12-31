@@ -8,12 +8,12 @@
 
 ## 背景
 
-此前 `internal/ui/providers/diff.go` 自绘两栏 diff（`sideBySideRows` + 手写 cell/scroll/header），后端 `PreviewProviderApply` 先算 `DiffLine[]` 再经 IPC 传给 UI。NSGo v0.7.0 已内置 `github.com/nsgo-dev/nsgo/ui/diff`（`diff.View`，包装 `base/diff.DiffView`），具备 Myers diff、行内词级高亮、Chroma 语法高亮、行号/gutter、折叠未变行并展开、split/unified、选中复制、`FitContent` 等能力，重复自绘没有必要。
+此前 `internal/ui/providers/diff.go` 自绘两栏 diff（`sideBySideRows` + 手写 cell/scroll/header），域入口 `PreviewProviderApply` 先算 `DiffLine[]` 再经返回值交给界面。NSGo v0.7.0 已内置 `github.com/nsgo-dev/nsgo/ui/diff`（`diff.View`，包装 `base/diff.DiffView`），具备 Myers diff、行内词级高亮、Chroma 语法高亮、行号/gutter、折叠未变行并展开、split/unified、选中复制、`FitContent` 等能力，重复自绘没有必要。
 
 ## 决定
 
-1. 后端 `ProviderFilePreview` 改为发送原文：`{path, exists, oldContent, newContent}`；删除 `DiffLine`/`DiffLineKind`、`DiffLines` 与 `splitLines`。旧文件读取失败仍按预览 error（`Failed to read <path>`）返回，不把不可读文件当成空文件；目标文件不存在时 `exists=false`、`oldContent=""`。
-2. 前端 `diffPreview` 保留应用分组标题、可折叠文件行（路径 header sticky）与文件外层的 warnings 位置；文件展开区改用 `uidiff.View`。
+1. 域入口 `ProviderFilePreview` 改为返回原文：`{path, exists, oldContent, newContent}`；删除 `DiffLine`/`DiffLineKind`、`DiffLines` 与 `splitLines`。旧文件读取失败仍按预览 error（`Failed to read <path>`）返回，不把不可读文件当成空文件；目标文件不存在时 `exists=false`、`oldContent=""`。
+2. 界面 `diffPreview` 保留应用分组标题、可折叠文件行（路径 header sticky）与文件外层的 warnings 位置；文件展开区改用 `uidiff.View`。
 3. 完整采用 `uidiff.View` 默认行为：split 双栏、行号与 gutter、增删行 tint、行内词级高亮、默认 `ContextLines`（0 等价 3 行，其余未变行折叠为可展开分隔条）、竖条 indicators、每侧独立横向滚动；接受 NSGo 默认英文文案（`Expand all`、`N unchanged lines` 等），不自建 `RenderSeparator`、不设置 `NoLineNumbers`/`ExpandAll`/`SoftWrap`/`Indicators` 覆盖。
 4. 为让纵向滚动仍归弹窗唯一滚动区，设置 `FitContent: true`（视图高度随行自适应，不渲染内部 `diff-scroll`）。
 5. 语法高亮按文件后缀选择语言：`.json`/`.jsonc` → `json`，`.toml` → `toml`，`.yaml`/`.yml` → `yaml`；未知后缀按纯文本。

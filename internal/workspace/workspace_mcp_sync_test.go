@@ -163,7 +163,7 @@ mcps:
 	}}
 
 	// 构造失败的创建项不进确认清单，单独走 failedCreates 通道（只告知不
-	// 参与，执行集合由前端剔除对应格子）。
+	// 参与，执行集合由界面剔除对应格子）。
 	preview, err := PreviewMcpSyncInner(store, input)
 	if err != nil {
 		t.Fatalf("preview: %v", err)

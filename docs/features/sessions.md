@@ -7,12 +7,12 @@
 
 ## 1. 核心模型与边界
 
-- **来源（SourceApp）**：`codex`、`claude_code`、`opencode`、`pi`、`grokbuild`、`zcode`、`dsh`（Hermes 不是会话来源；空来源占位不在界面出现）。产品名取 `internal/agents` 唯一清单（`claude_code → claude` 别名）；来源顺序由后端 `Sources` 注册表决定（codex、claude_code、opencode、pi、grokbuild、zcode、dsh）。
+- **来源（SourceApp）**：`codex`、`claude_code`、`opencode`、`pi`、`grokbuild`、`zcode`、`dsh`（Hermes 不是会话来源；空来源占位不在界面出现）。产品名取 `internal/agents` 唯一清单（`claude_code → claude` 别名）；来源顺序由业务域 `Sources` 注册表决定（codex、claude_code、opencode、pi、grokbuild、zcode、dsh）。
 - **会话身份**：`${sourceApp}:${sourceSessionId}`（复合主键；`transcriptPath` 仅展示，不作缓存键/主键）。`selectedSummary` 解析：`selectedKey null → null`；否则在可见列表按身份 key 找；找不到回退 `overview.summary`（仅其身份 key 等于 selectedKey）；否则 null。`canLoadDetail(summary, selectedSource)`：null 拒绝；单来源要求 `summary.sourceApp === selectedSource`；合并视图 `"all"` 允许按 summary 自身来源加载；否则拒绝。`placeholderOverview(summary)` = `{summary, sourcePaths:[transcriptPath], messageCount:null, eventCount:null, agents:[]}`。
 - **列表选择项**：`SourceSelection = SourceApp | "all"`；默认来源 `"all"`（合并视图）；`all` 只合并**可用**（根目录存在）来源；单来源即使不可用也尝试 reader（错误/空由 reader 决定）。
-- **搜索**：后端 trim 空 → 不过滤；否则按 `Title` 或 `SourceSessionID` 小写子串包含；过滤前会加载全部摘要（非按页伪分页，性能语义需保留或明确优化）；前端仍按 offset/limit 分页。
+- **搜索**：域入口 trim 空 → 不过滤；否则按 `Title` 或 `SourceSessionID` 小写子串包含；过滤前会加载全部摘要（非按页伪分页，性能语义需保留或明确优化）；界面仍按 offset/limit 分页。
 - **排序**：`reverse=false` 默认降序（SortTimestamp 降序，同刻路径分量升序）；`reverse=true` 在过滤/分页前对整体顺序反转；合并视图按 SortTimestamp stable 重排（同刻路径分量）。
-- **分页**：列表页大小 20（后端缺省 20，limit 钳制 [1,200]）；`SessionPage{sourceApp(null for all), sessions, offset, limit, nextOffset(null if !hasMore), totalCount, hasMore}`；offset 超总数钳到 total；空 sessions 空数组（非 nil）。
+- **分页**：列表页大小 20（域缺省 20，limit 钳制 [1,200]）；`SessionPage{sourceApp(null for all), sessions, offset, limit, nextOffset(null if !hasMore), totalCount, hasMore}`；offset 超总数钳到 total；空 sessions 空数组（非 nil）。
 - **token 用量口径（列表/详情/统计共用，单一来源）**：
   - 总消耗 = input + output + cacheRead + cacheWrite（四项和）。
   - 缓存命中率 = `cacheRead / (input + cacheRead)`；分母 0 → null（显示 `—`）。
@@ -22,7 +22,7 @@
   - 详情精确值用 zh-CN 千分位数字串。
 - **模型展示**：`formatSessionModel` 有 provider → `provider/model`，否则 model；`formatSessionModels` 按顺序用 `、` 连接全部；`sessionModelsBadge` 空→null，单个→model 名（不带 provider），多个→`primary.model +${n-1}`。
 - **不提供会话删除**（决策 2026-11-11）：列表/详情无删除按钮/确认框；不要恢复旧删除能力。
-- **子代理形态**：两条路径并存不可合并：Pi 旧扩展内嵌 `subagent_run` payload（`subagent-payload` 解析）与 family marker（`subagent_started` payload，由后端 marker 构造统一生成；会话族聚合）。
+- **子代理形态**：两条路径并存不可合并：Pi 旧扩展内嵌 `subagent_run` payload（`subagent-payload` 解析）与 family marker（`subagent_started` payload，由业务域 marker 构造统一生成；会话族聚合）。
 
 ## 2. 工作区外壳与状态保持（列表↔详情 / 切模式）
 
@@ -38,7 +38,7 @@
 - 页头 `AppPageHeader`：标题「历史会话」，meta「读取各 AI 编码工具本地目录中的会话记录」；右侧控件组：来源选择（AppSelect label「会话来源」，aria-label「选择会话来源」；选项与选中值在文字前显示对应工具图标，「全部」不加图标）、搜索框（type search，aria-label「筛选会话」，placeholder「按标题或 Session ID 模糊搜索」）、倒序切换图标按钮（aria-label/title 随状态：当前默认/反向切换提示）、刷新按钮（`aria-label="刷新会话来源"`，文案「刷新」；加载时 BusyLabel「刷新中」并禁用，使用 `shared.BusyButtonMinWidth` 保留宽度，min-width 88）。
 - 首次进入 `retryDetectSources`：loadingSources true、清 sourceError；调用 `DetectSources` → 成功写 sources；失败 sourceError=`extractErrorMessage(err,"加载来源失败。")`；finally 收 loadingSources false；无论探测成功/失败随后 `bootstrapToken++` 强制触发列表 watcher 首屏加载（即使初始 selectedSource 等于默认 all，setter 同值 no-op 不会触发 watcher）。
 - 探测中（loadingSources）不渲染列表（避免空态/加载并存），正文居中加载态：`role=status`；aria-label「正在检测会话来源」；进度条 + 「正在扫描历史会话」（reduced-motion 静态轨道/文案），不显示耗时数字；探测错误条 `AppLoadError` 在正文上方常驻，retrying=loadingSources，重试 `retryDetectSources`。
-- 来源选项：首项 `all` label `全部 · {availableCount}`（仅 available 来源 sessionCount 之和）；其余按后端顺序 label `{formatSourceAppName} · {count}`，不可用 `disabled`；切换来源禁用条件 refreshing || loadingSources || loadingSessions || loadingMoreSessions；**没有**“来源列表变化后自动回落” watcher（只有刷新返回 result.selectedSource 才切来源）；同值切换 no-op 保留列表/选中/overview；不同值清空 sessions/selectedKey/overview 后触发列表 replace；同源筛选/排序变化不清选中详情（`selectedSummary` 两级回退保留 overview）。
+- 来源选项：首项 `all` label `全部 · {availableCount}`（仅 available 来源 sessionCount 之和）；其余按域顺序 label `{formatSourceAppName} · {count}`，不可用 `disabled`；切换来源禁用条件 refreshing || loadingSources || loadingSessions || loadingMoreSessions；**没有**“来源列表变化后自动回落” watcher（只有刷新返回 result.selectedSource 才切来源）；同值切换 no-op 保留列表/选中/overview；不同值清空 sessions/selectedKey/overview 后触发列表 replace；同源筛选/排序变化不清选中详情（`selectedSummary` 两级回退保留 overview）。
 
 ### 3.2 列表请求与刷新
 
@@ -51,7 +51,7 @@
   - 成功：`store.setSources(result.sources ?? [])`；`nextSelection = result.selectedSource ?? "all"`；若 nextSelection !== 当前 source → `store.setSelectedSource(nextSelection)` 后直接 return（当前页结果不提交，来源变化 watcher 重新 replace；此时 store 已清 sessions/selectedKey/overview）；否则 `request.commit(page)` 应用并更新 resultKey（触发列表回顶）；
   - 失败非 stale：`listError=`extractErrorMessage(err,"刷新会话失败。")`；
   - finally 非 stale `request.settle()`；无论是否 stale `refreshing=false`。
-  后端 RefreshSessions 只清内存目录/reader 内存缓存（`RescanSessionCachesInner`），重新 DetectSources（进程内目录）再 ListSessions(refresh=false)；不清持久摘要/行/用量缓存（靠 mtime 自失效）；单来源不可用回退首个可用来源否则 Codex；all 视图保持 all；返回 sources + page。
+  域入口 RefreshSessions 只清内存目录/reader 内存缓存（`RescanSessionCachesInner`），重新 DetectSources（进程内目录）再 ListSessions(refresh=false)；不清持久摘要/行/用量缓存（靠 mtime 自失效）；单来源不可用回退首个可用来源否则 Codex；all 视图保持 all；返回 sources + page。
 - **加载更多**：无限滚动阈值 240px（距底 ≤240 触发）；`canLoadMore` 门控 = 机器 canLoadMore（nextOffset 非空、hasMore、!loading、!loadingMore）且页面门 `!loadMoreError`；`autoFillDeps` = loading/loadingMore/hasMore/loadMoreError/sessions.length/queryKey/reverse/sourceKey，挂载/deps 变时自动 check 内容短于视口自动补拉；错误未清停止自动重试；重试按钮点击先清 loadMoreError 再 loadMore（机器门控不含 error）。追加成功后 `nextOffset` 推进，resultKey 字符串不变（不触发滚动回顶）。
 - 列表展示：
   - loading 时不显示列表顶部状态条/耗时提示；加载态由页头刷新按钮 Busy（「刷新中」，保留宽度）与禁用、选择/搜索禁用以及无数据时骨架卡表达；有旧数据保留旧行（不清空），不闪空态。
@@ -137,7 +137,7 @@
 
 **Pi 内嵌 `subagent_run` 入口（SubagentEntryRow + SubagentProcessDialog）**
 - 入口行：badge 子代理 strong、item.label、状态胶囊 失败/完成（error/ok）、title 单行省略、chevron；点击打开本地弹窗。
-- 弹窗（DialogShell）：title `子代理过程 · {run.agent ?? "子代理"}（{nestedMessages.length} 条消息）`；头部徽标 agent、状态胶囊、失败且有 exitCode 显示「退出码 N」、run.model 显示「模型 {model}」；任务 `task` 真值显示完整（pre-wrap）；用量 chips 仅 truthy 显示：输入/输出/缓存读/轮次/上下文（formatTokenCount）、成本（number 或 cost.total，`$${toFixed(4)}`）；不显示 cacheWrite；失败原因 errorMessage 非空先 pre（stderr 样式），stderr 非空再渲染一个；嵌套消息用 `buildTimelineItems(run.nestedMessages)` 完整走同一分组器，非空渲染 `SubagentFlow`，空显示「该运行没有留下过程消息。」；弹窗关闭/重开重来，无后端请求（数据来自 run payload）。
+- 弹窗（DialogShell）：title `子代理过程 · {run.agent ?? "子代理"}（{nestedMessages.length} 条消息）`；头部徽标 agent、状态胶囊、失败且有 exitCode 显示「退出码 N」、run.model 显示「模型 {model}」；任务 `task` 真值显示完整（pre-wrap）；用量 chips 仅 truthy 显示：输入/输出/缓存读/轮次/上下文（formatTokenCount）、成本（number 或 cost.total，`$${toFixed(4)}`）；不显示 cacheWrite；失败原因 errorMessage 非空先 pre（stderr 样式），stderr 非空再渲染一个；嵌套消息用 `buildTimelineItems(run.nestedMessages)` 完整走同一分组器，非空渲染 `SubagentFlow`，空显示「该运行没有留下过程消息。」；弹窗关闭/重开重来，无业务域请求（数据来自 run payload）。
 - `SubagentFlow`：只读 `.flow`；分发 text/tool/collapsed-block/message-error/image；不渲染 subagent/subagent-group/process-group；不做过程分组。
 
 **Family marker 子代理（SubagentGroupRow + SubagentGroupDialog）**
@@ -145,9 +145,9 @@
 - 顶部 agent tab：`agentOptions = (overview.agents ?? []).filter(!isRoot)`；每个 tab label `agentDisplayLabel(sessionId, agentOptions)`：在 agents（传入即非 root 列表）按 sessionId 找；无 match 或 isRoot → `agentLabel`（无 match 回退 `Agent ${id前8}`）；非 root 且同名 label 重复（同 label 的 agents count>1）→ `label · id前8`；唯一原样。点击 tab 不切换/不过滤时间线，只打开同一弹窗（标题用原始 `agent.label`，不是消歧文本）。
 - 弹窗状态：`subagentPanel{sessionId,label}|null`、`subagentItems`、`subagentLoad latest-wins`；`openSubagentDialog`：需 activeDetail；设 panel；清空 items；`subagentLoad.run`: fetch `GetSessionAgentMessages(detail.summary.sourceApp, detail.summary.sourceSessionId, sessionId)` 后用 `buildTimelineItems(agentMessages)` 找第一个 `subagent-group` 取 `.items`（无则 []），apply items，failureText「加载子代理内容失败。」；快速切换 latest-wins 丢弃旧；关闭 invalidate 并清 panel；overview 变化自动关闭。
 - 弹窗 DialogShell：title `子代理 · {label}`；loading →「正在加载子代理内容...」；error →错误文案（无内联重试，关闭重开可重试）；否则 meta `{items.length} 条消息`（实际渲染项数）、items 非空 `SubagentFlow`，空「该子代理暂无内容。」；弹窗尺寸可重设计（旧覆盖 DialogShell 宽度与高度适配长消息）。
-- 入口行与 agent tab 共用同一实例；重写保留“按需后端拉全量 + 分组取第一条 subagent-group”契约或等价后端返回，不依赖已加载时间线。
+- 入口行与 agent tab 共用同一实例；重写保留“按需域入口拉全量 + 分组取第一条 subagent-group”契约或等价域入口返回，不依赖已加载时间线。
 
-## 5. 后端方法映射（session 9 个）
+## 5. 域入口方法映射（session 9 个）
 
 | 方法 | 语义/关键规则 |
 |---|---|
@@ -156,17 +156,17 @@
 | `ListSessions` | 参数：sourceApp（`all` 或合法 SourceApp，非法由 `ParseSourceSelection`/`ParseSourceApp` 报错文案保留）；offset 缺省 0；limit 缺省 20 钳 [1,200]；query 缺省 ""；reverse 缺省 false；refresh 缺省 `offset==0`，显式传 false 优先；`ListSessionsInner` refresh=false 若缓存路径失败自动 refresh=true 重试一次，仍失败报 `Failed to load cached session page: <err>`；返回 page；合并视图按可用来源合并；reverse 在过滤/分页前；query 过滤全量摘要；`sourceApp` 对 all 为 null；空数组非 nil；totalCount/nextOffset/hasMore 规则见 §1 |
 | `RefreshSessions` | 清内存 catalog+reader cache（`RescanSessionCachesInner`）→ `DetectSourcesInner`；单来源请求若不可用回退首个可用否则 Codex；合并保持 all；再 ListSessions(refresh=false)；返回 `{selectedSource(null=all), sources, page}`；不清持久缓存 |
 | `GetSessionOverview` | `ParseSourceApp`（`all` 不属于 SourceApp，`Unsupported source app: all` 等文案保留）；reader.ParseOverview；返回 `SessionOverview{summary, sourcePaths, messageCount?, eventCount?, agents}`（agents 含 root+子代理；sourcePaths 族成员；messageCount/eventCount 可 null）；取数失败不缓存错误 |
-| `GetSessionMessages` | ParseSourceApp → reader.ParseMessages；全量返回（无分页）；`SessionMessage{id, role, timestamp, blocks[], model?, sessionId?}`；blocks 数组（空非 nil）；供前端完整分组/配对 |
+| `GetSessionMessages` | ParseSourceApp → reader.ParseMessages；全量返回（无分页）；`SessionMessage{id, role, timestamp, blocks[], model?, sessionId?}`；blocks 数组（空非 nil）；供界面完整分组/配对 |
 | `GetSessionEvents` | ParseSourceApp → reader.ParseEvents；全量；`SessionEvent{id, kind, timestamp, summary, payload, sessionId?}` |
-| `GetSessionAgentMessages` | ParseSourceApp → reader.ParseAgentMessages(source, sourceSessionID, agentSessionID)；family 来源返回 marker + agent 完整消息；不支持独立子会话的来源专门 error；前端取第一个 subagent-group items |
+| `GetSessionAgentMessages` | ParseSourceApp → reader.ParseAgentMessages(source, sourceSessionID, agentSessionID)；family 来源返回 marker + agent 完整消息；不支持独立子会话的来源专门 error；界面取第一个 subagent-group items |
 | `GetUsageStats` | 摘要/用量见 [usage.md](usage.md)；并行调各来源 UsageDays，任一 error 整调用 error；只返回可用且有数据的来源，按 Sources 注册顺序 |
 
-**后端数据与缓存约束（必须保留）**：
+**域数据与缓存约束（必须保留）**：
 - `SessionSummary`：title 无截断（空回退 sourceSessionId，后者缺失从文件名 stem 派生）；cwd/gitBranch/createdAt/updatedAt 可 null；transcriptPath 展示；tokenUsage 可省略；models 恒数组；archived/compressed bool。
 - Token：`input` 不含缓存读；`output` 含 reasoning；`cacheWrite` 仅 Anthropic 系有，OpenAI 系恒 0；各 reader 归一；模型计数 `ModelTally` 按次数降序同次首次出现序、family 合并 count 0 排后；主模型是首项。
 - Sources 注册表驱动：根目录/探测/缓存清理/用量采集统一；`DetectNote` 文案保留（wire 契约但 UI 未展示）；`ParallelCollect` 保序，panic 折叠 `<label> thread panicked`；`Root` 重定向（CODEX_HOME、CLAUDE_CONFIG_DIR、PI_CODING_AGENT_DIR、GROK_HOME、DSH_HOME 等）每命令读取环境；历史会话发现跟随重定向（session roots follow redirect）；Hermes 不在会话来源。
 - Catalog/分页：`DetectSourcesInner` 缓存 catalog；availableSources 只含存在根；排序规则 sortEntries；伪分页仅对当前页按需 ParseSummary（摘要为 nil 来源如 Pi 才补）；过滤时全量摘要；持久缓存 mtime 自失效（不靠清空）；SQL 来源（opencode/zcode）usage-day cache 带采集日校验跨午夜失效；JSONL 单文件失败跳过记日志不阻断；任一来源 UsageDays error 整调用 fail-fast。
-- marker 构造：后端唯一生产点生成 `SessionMessage{role:"assistant", blocks:[{kind:"output_text", text:"Sub-agent session: <title>\n<sessionId>", payload:{type:"subagent_started", session_id, title, extras}}], sessionId}`；事件 kind `subagent_started`、summary `Sub-agent session started: <title>`。前端依赖此 payload 契约。
+- marker 构造：域内唯一生产点生成 `SessionMessage{role:"assistant", blocks:[{kind:"output_text", text:"Sub-agent session: <title>\n<sessionId>", payload:{type:"subagent_started", session_id, title, extras}}], sessionId}`；事件 kind `subagent_started`、summary `Sub-agent session started: <title>`。界面依赖此 payload 契约。
 
 ## 6. 旧前端测试与迁移去向
 
@@ -185,7 +185,7 @@
 | `timeline-group.test.ts`（23） | 全部 21+ 个 buildTimelineItems/groupProcessItems/processGroupSummary 用例（配对/孤儿/子代理入口/嵌套流/family group/搜索文本/标签/裁摘要/message-error/分组边界/摘要计数）→ Go 单测逐条迁，不缩水 + sessions BDD 渲染集成 |
 | `token-usage.test.ts`（11） | 总消耗/命中率/prompt 0/格式化 floor 99.6 不四舍五入/formatSessionUsage/缓存读 0/占位 → Go 单测（shared/token） |
 | 相关 shared 测试（format/infinite-scroll/use-load-elapsed/latest-wins） | 见 shared-ui 文档迁移去向；加载耗时仅保留 Go 控制器单测，生产界面不展示耗时；sessions 列表/详情通过 BDD 集成 |
-| 后端测试 | `internal/session/*_test.go`（catalog listing、usage_stats、service、token_usage、cache、readers 等）全部保留；进程内入口的参数解析等文案仍由入口测试守；wire-only 测试按架构审计 |
+| 域测试 | `internal/session/*_test.go`（catalog listing、usage_stats、service、token_usage、cache、readers 等）全部保留；进程内入口的参数解析等文案仍由入口测试守；wire-only 测试按架构审计 |
 
 ## 7. 易遗漏约束、已知漂移与重写核对
 
@@ -194,9 +194,9 @@
 - **列表细节**：空态文案区分筛选；骨架仅在无数据时；无限滚动 240 阈值、8 个 autoFillDeps、错误阻断自动补拉、手动重试清错；页脚四状态与文案；卡片 meta 顺序/模型角标/archived/compressed 说明/token 格式化/选中态；搜索 200ms 防抖；sort 图标按钮 aria-label/title 随状态；刷新按钮加载时 Busy 显示「刷新中」并保留宽度，禁用不改视觉宽度；详情页使用统一页头返回按钮（无独立返回栏）。
 - **详情**：overview 占位/骨架/错误覆盖层；字段展示与缺省「未知」；隐藏 wire 字段；token 精确值/命中率；agent tabs 非 root/消歧/空隐藏/点击只开弹窗；过滤输入跨 tab 共享但立即按 tab 过滤；消息 300ms 防抖；过滤时不分组；计数标签按未分组单元；错误与空态不互相隐藏；空/加载/骨架状态。
 - **时间线分组**（最高遗漏风险，逐条见 §4.3）：三种 tool call/result kind；跨消息配对只向前；孤儿结果独立行；status no-result/ok/error 判定与 detail 分隔符；8 条 toolVerb 顺序；参数摘要 9 字段顺序 + JSON parse 一层 + 首行 80 截断；callInput/detail 读取顺序；Pi `subagent_run` 独占整消息、每 run 独立入口/key、失败判定、title 60 截断；抑制对应 tool 调用行；family marker 预扫/buckets/subagent-group 位置/key；子会话按 session 桶不与根交错；文本只认 conversation kind、合并连续文本、thinking 空丢弃、image 空入折叠、message_error 空入折叠；通用折叠标签映射与 system_prompt 摘要首行裁掉规则；过程组连续 ≥2 才包组、单条裸行、边界类型、key、摘要类别/顺序/只列出现类别；搜索文本 key 可搜、collapsed 不搜 label、image 不搜 payload、subagent 搜嵌套最后消息、不搜 usage/model 等；旧“只看对话”开关/消息级模型标注/单条过程包组已过时，不要复活。
-- **渲染**：Markdown 仅三 kind、GFM/breaks、原始 HTML 转义、非 Markdown pre；thinking 展开走 Markdown，其他折叠走 pre（优先 bodyText）；过程行默认收起；错误行 aria-expanded；图片 data:image 大小写敏感内联/外链不发请求仅引用行+展开 payload（展开时序列化）、caption；SubagentFlow 不支持子代理/分组/过程组；Pi 弹窗字段/chips（truthy 才显示、cacheWrite 不展示）/errorMessage+stderr 两处/嵌套空态；family 弹窗 title/loading/error/meta/empty、按需后端取全量、latest-wins/close invalidate/overview 变化关弹窗；raw 事件 lifecycle 四 kind/agent chip 条件/kind 危险正则/payload 空不渲染；messageCount/sourcePaths 等不渲染但契约保留。
+- **渲染**：Markdown 仅三 kind、GFM/breaks、原始 HTML 转义、非 Markdown pre；thinking 展开走 Markdown，其他折叠走 pre（优先 bodyText）；过程行默认收起；错误行 aria-expanded；图片 data:image 大小写敏感内联/外链不发请求仅引用行+展开 payload（展开时序列化）、caption；SubagentFlow 不支持子代理/分组/过程组；Pi 弹窗字段/chips（truthy 才显示、cacheWrite 不展示）/errorMessage+stderr 两处/嵌套空态；family 弹窗 title/loading/error/meta/empty、按需域入口取全量、latest-wins/close invalidate/overview 变化关弹窗；raw 事件 lifecycle 四 kind/agent chip 条件/kind 危险正则/payload 空不渲染；messageCount/sourcePaths 等不渲染但契约保留。
 - **错误文案 fallback**：加载来源失败。 / 加载会话列表失败。 / 加载更多会话失败。 / 刷新会话失败。 / 加载会话详情失败。 / 加载会话时间线失败。 / 加载会话记录失败。 / 加载子代理内容失败。 / 空态/计数文案（引号/“条消息”“条记录”）。`extractErrorMessage` 规则见 shared-ui。
-- **后端边界**：SourceApp 只有 7 个；`all` 仅列表/刷新；详情 API 必须具体来源；SourceStatus.note/rootPath 不展示但契约保留；SessionPage sourceApp all 为 null；空切片非 nil；Limit 钳制 [1,200]；ListSessions refresh=false 失败自动 refresh 重试一次并加前缀 `Failed to load cached session page:`；RefreshSessions 内存刷新语义；ClearSessionCaches 持久清空三库+内存；DetectSources 单来源失败整调用 error（Ref 注意单来源探测是否因 unavailable 报错）；reader 失败/损坏跳过单文件但整体某些调用 fail-fast；usage-day cache SQL 跨午夜校验；缓存文件名版本号不得改（summary v5 / rows v1 / usage-day v3）；`~/.reins/` 位置与 `reins-last-fetch` 保留；旧 `clearSelectedSession` 无 UI 调用（死代码）；不恢复会话删除；调用面无取消能力，UI 靠令牌/版本/卸载守卫。
+- **业务域边界**：SourceApp 只有 7 个；`all` 仅列表/刷新；详情 API 必须具体来源；SourceStatus.note/rootPath 不展示但契约保留；SessionPage sourceApp all 为 null；空切片非 nil；Limit 钳制 [1,200]；ListSessions refresh=false 失败自动 refresh 重试一次并加前缀 `Failed to load cached session page:`；RefreshSessions 内存刷新语义；ClearSessionCaches 持久清空三库+内存；DetectSources 单来源失败整调用 error（Ref 注意单来源探测是否因 unavailable 报错）；reader 失败/损坏跳过单文件但整体某些调用 fail-fast；usage-day cache SQL 跨午夜校验；缓存文件名版本号不得改（summary v5 / rows v1 / usage-day v3）；`~/.reins/` 位置与 `reins-last-fetch` 保留；旧 `clearSelectedSession` 无 UI 调用（死代码）；不恢复会话删除；调用面无取消能力，UI 靠令牌/版本/卸载守卫。
 - **文档漂移**（重写以功能文档/当前代码为准，实现时顺带更新旧文档指向）：`2026-10-15-session-pages-navigation.md` 的 1200/1000 限宽、48px 左栏、只看对话开关、消息级模型标注、单条过程也包组均已失效/变更；`2026-11-19-app-page-header.md` 中 usage meta 描述与代码不同（见 usage 文档）；旧 bindings 生成说明已随旧前端清理归档；Go UI 直接使用域类型/新 UI 类型，不保留 TS 副本。
-- **旧限制/缺口记录**（可重设计时评估修正但不得遗漏功能）：消息中 Markdown 链接/图片由 marked 输出可触发外链（仅 ImageRow 遵守本地优先；重写需按安全策略显式决定，至少原始 HTML 不执行与 data:image 本地内联保持）；消息错误与空态可能同屏；事件错误处理同；详情概览变化清 filter 关闭子代理弹窗同时清详情滚动位置（旧详情不 restoreOnMount）；`changeAppMode` 非 sessions 切换误 capture 问题（见 app-shell）；`GetSessionAgentMessages` 依赖前端分组取 group，重写需保持契约或显式调整后端返回。
+- **旧限制/缺口记录**（可重设计时评估修正但不得遗漏功能）：消息中 Markdown 链接/图片由 marked 输出可触发外链（仅 ImageRow 遵守本地优先；重写需按安全策略显式决定，至少原始 HTML 不执行与 data:image 本地内联保持）；消息错误与空态可能同屏；事件错误处理同；详情概览变化清 filter 关闭子代理弹窗同时清详情滚动位置（旧详情不 restoreOnMount）；`changeAppMode` 非 sessions 切换误 capture 问题（见 app-shell）；`GetSessionAgentMessages` 依赖界面分组取 group，重写需保持契约或显式调整域入口返回。
 - **NSGo 重设计**：布局/卡片样式/骨架/进度条/详情排版/行展开图标/弹窗样式/表格/图片容器/Subagent 弹窗尺寸均可重构；必须保留列表/详情分屏导航、所有状态与交互、滚动/状态保持、数据加载与竞态语义、时间线分组与渲染语义、子代理两形态、错误/空态就地、可访问名称/键盘展开/弹窗焦点/Esc。旧 CSS 破损样式/阴影/鼠标优先 hover 规则由 `ui-design-language.md` 与 better-ui 指导；不需要复刻旧间距/像素。

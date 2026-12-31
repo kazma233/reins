@@ -1,7 +1,7 @@
-// subagent_marker.go：子代理 marker 的跨端外壳构造（前端 timeline-group 按
-// payload.type="subagent_started" 分组）。读取器引擎、pi、grokbuild 三个
-// 生产点都是它的适配器——基底 payload、缺省文案与 event 形状只此一处，
-// 方言差异（id 方案、extras、入口行文案）由调用方声明。
+// subagent_marker.go：子代理 marker 的跨端外壳构造（界面时间线分组
+// buildTimelineItems 按 payload.type="subagent_started" 分组）。读取器引擎、
+// pi、grokbuild 三个生产点都是它的适配器——基底 payload、缺省文案与 event
+// 形状只此一处，方言差异（id 方案、extras、入口行文案）由调用方声明。
 package session
 
 import "fmt"

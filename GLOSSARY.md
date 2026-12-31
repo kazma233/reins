@@ -1,10 +1,22 @@
 # reins
 
-reins 是管理多个 AI CLI 编码工具的桌面应用：浏览历史会话、统计 token 用量、配置聚合平台模型、向各工具分发 MCP 与 skills。术语按域分组，中文名为准。
+reins 是管理多个 AI CLI 编码工具的桌面应用：浏览历史会话、统计 token 用量、配置聚合平台模型、向各工具分发 MCP 与 skills。术语按域分组，中文名为准。历史决策与归档里的「前端 / 后端」指已退役的 Wails/Vue 分层，只作背景，不作为现行口径。
 
 ## 语言
 
 ### 通用
+
+**界面层（UI / `internal/ui`）**：
+NSGo 原生 Go 界面，按功能域分包（app/shared/sessions/usage/workspace/providers）；除 `internal/ui/app` 外，各 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。与业务域同进程，没有独立前端工程、WebView 或 IPC。
+_Avoid_: 前端 / Web 前端（指代当前界面层时；「无前端构建链 / 无前端工程」这类明确否定与历史描述除外）
+
+**业务域（domain / `internal/session|workspace|providers`）**：
+纯 Go 业务实现与进程内入口，不导入 NSGo；界面只经域入口调用。三域两两不依赖。
+_Avoid_: 后端、服务端（上游字段名如 `api_backend` 除外）
+
+**域入口（domain entry / `service`）**：
+业务域暴露给界面的进程内方法面（`internal/<域>/service.go`），承担参数归一/校验、诊断日志与取消登记；界面不直接触碰域内 store。
+_Avoid_: API 层、RPC、command（Wails/Tauri 时代的调用概念）
 
 **工具清单（agents / AgentSpec）**：
 reins 管理的全部 AI 编码工具的静态描述表：规范键、产品名、跨域 id 映射、全局布局，以及仅供创建路径时拼接的项目内布局；是唯一的单一来源，各域的 defaults 表与文案从中派生。
@@ -41,7 +53,7 @@ _Avoid_: 会话组
 _Avoid_: 兜底分组
 
 **会话身份（session identity）**：
-跨层寻址一个会话的唯一二元组（来源, source_session_id）；transcript_path 只是展示字段，不参与寻址、缓存键或前端主键。
+跨层寻址一个会话的唯一二元组（来源, source_session_id）；transcript_path 只是展示字段，不参与寻址、缓存键或界面主键。
 _Avoid_: 路径主键、transcript key
 
 ### 工作区（workspace 域）
@@ -127,6 +139,14 @@ _Avoid_: 供应商、平台（单独使用太泛）
 **方言（dialect）**：
 一个归一化枚举（协议、思考档位）在某工具配置文件里的实际拼写知识：正向写入、反向识别（含只读别名与有损折叠）由同一张表派生，各适配器经 `AppAdapter` 声明（Pi 与 dsh 共用 pi-ai 方言），roundtrip 测试守卫正反互逆。
 _Avoid_: 映射函数（指散落在适配器里的正反函数对）
+
+**模型默认思考档（model default reasoning level）**：
+Reins 按模型写入目标工具的默认思考等级（OpenCode 为模型条目 `settings.reasoningEffort` / `settings.thinking`；Codex 为 `default_reasoning_level` 等），工具在没有显式选择变体时使用。它不等于工具界面上「当前选中的变体」，也不保证会显示在变体列表里。
+_Avoid_: 默认档（单独使用易与默认模型混淆）、当前变体
+
+**OpenCode 变体（variant）**：
+OpenCode 的请求级思考档覆盖层（Select variant）：未选时界面显示空白，列表中的 `Default` 表示不叠加变体、使用模型 `settings` 的模型默认思考档；它不是关闭思考，也不是「默认模型」选择（OpenCode 配置里的顶层 `model` 才指默认选中的模型，与 variant 的 `Default` 无关）。手动选中的变体会覆盖默认档并保留这次选择（会话的 `model.variant`；TUI/CLI 另按 `provider/model` 保存到 `model.json`），选回 `Default` 才恢复。可选变体只来自 `capabilities.reasoning.effort`，列表外的档位不可选。
+_Avoid_: 默认思考等级（指 Reins 写入的模型 settings 时）、默认模型
 
 **DSH profile**：
 DeepSeek Harness 在 `$DSH_HOME/profiles/<name>/` 下的一份独立运行组合（如 `desktop`、`web` 或自定义 profile），路由与默认模型的用户 patch 位于该目录的 `cordis.patch.yml`。在 providers 域它是仅 DSH 拥有的环境/目标维度；workspace MCP 也为每个发现的 profile 生成独立的 `mcp_paths` 路径（指向该 profile 的 patch 文件）。

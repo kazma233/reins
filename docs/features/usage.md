@@ -7,20 +7,20 @@
 
 ## 1. 目标与核心口径
 
-- 数据唯一事实源：`GetUsageStats()` 返回各来源的全周期统计（日桶、今日小时桶、模型切片日桶/今日小时桶、sessionCount 等）；窗口裁剪、来源/模型筛选、指标与图表切换全部在前端（新 UI 控制器）推导，不改后端统计口径、不在 Go/后端重复窗口逻辑。
+- 数据唯一事实源：`GetUsageStats()` 返回各来源的全周期统计（日桶、今日小时桶、模型切片日桶/今日小时桶、sessionCount 等）；窗口裁剪、来源/模型筛选、指标与图表切换全部在界面（新 UI 控制器）推导，不改域统计口径、不在 Go/域内重复窗口逻辑。
 - **时间窗口**（固定枚举，label 与 days 精确）：
 
 | days | label | 模式 |
 |---:|---|---|
-| 1 | 今日 | 小时粒度（24 个小时桶，今日序列以后端统计时刻的今天为准） |
+| 1 | 今日 | 小时粒度（24 个小时桶，今日序列以域统计时刻的今天为准） |
 | 7 | 7 天 | 日粒度窗口裁剪 |
 | 30 | 30 天 | 日粒度窗口裁剪 |
 | 90 | 90 天 | 日粒度窗口裁剪 |
 | 0 | 全部 | 日粒度，从最早有记录日至今天 |
 
-- 默认窗口「今日」；窗口切换只改前端推导，不重新请求后端。
+- 默认窗口「今日」；窗口切换只改界面推导，不重新请求域入口。
 - 页面级刷新/首次加载：进入页面时加载一次 `GetUsageStats`；手动点击刷新/错误重试再加载；不自动轮询；跨午夜后点刷新（或重新进入触发加载）拿新一天。
-- 时区口径：前后端都用**本地时区**：后端小时桶键 `YYYY-MM-DDTHH`（`time.UnixMilli(ts).Format("2006-01-02T15")`）、今日前缀 `time.Now().Format("2006-01-02")`；前端 `localTodayDay()` 本地年月日；日期算术 `shiftDay` 用 UTC 日期搬移防 DST 跳变。
+- 时区口径：界面层与业务域都用**本地时区**：域小时桶键 `YYYY-MM-DDTHH`（`time.UnixMilli(ts).Format("2006-01-02T15")`）、今日前缀 `time.Now().Format("2006-01-02")`；界面 `localTodayDay()` 本地年月日；日期算术 `shiftDay` 用 UTC 日期搬移防 DST 跳变。
 
 ## 2. 页面结构、状态与工具栏
 
@@ -46,7 +46,7 @@
   - 从 start 到 today 按天 `shiftDay(x,1)` 补齐完整序列（无数据日会补零）→ axis `YYYY-MM-DD[]`。
   - 示例：today=2026-09-07，present 仅 01-01、09-06，7 天窗口 → axis 09-01..09-07；present 晚于窗口开始（如数据仅从 06 起）→ 从 06 起。
 - `shiftDay(day, offsetDays)`：解析 YYYY-MM-DD → `Date.UTC(y,m-1,d)+offsetDays*86400000` → 格式化 YYYY-MM-DD；跨月/跨年/闰年正确。
-- `todayPrefix`（后端）用于今日小时桶过滤；今日小时桶后端返回 `bucket` 为整数小时（`0..23`），前端 `todaySources` 转两位字符串桶 `String(hour).padStart(2,"0")`；日桶 `day` 直接字符串。
+- `todayPrefix`（业务域）用于今日小时桶过滤；今日小时桶域入口返回 `bucket` 为整数小时（`0..23`），界面 `todaySources` 转两位字符串桶 `String(hour).padStart(2,"0")`；日桶 `day` 直接字符串。
 - 窗口裁剪：`windowSources(sources, axis)` 只保留 `day ∈ axis`；`todaySources(sources)` 转今日小时桶（不按 axis 再裁，但桶均 00..23）。
 
 ## 4. 筛选与选项联动
@@ -146,13 +146,13 @@
 - 无 stats 且非首次 loading（失败后无数据/未加载完异常路径）→ 空态「暂无用量数据」。
 - `hasWindowUsage` 与 chartSeries 的区别要保持：`hasWindowUsage` 不受筛选；筛掉所有数据时进入第二分支；若整个窗口无任何来源消耗，第一分支且不提供清除筛选按钮。
 
-## 9. 后端统计接口与缓存约束（`GetUsageStats`）
+## 9. 域统计接口与缓存约束（`GetUsageStats`）
 
-- `internal/session` service 第 9 方法 `GetUsageStats()` → `UsageStatsInner`：并行调用各来源 `UsageDays()`，任来源 error 整个调用 error；只保留当前可用且有数据的来源（nil 跳过）；按注册表 Sources 顺序输出；`UsageStats{sources: []UsageSourceStats}`；每来源 `{sourceApp, days[], todayHours[], sessionCount, todaySessionCount, modelDays[], modelTodayHours[]}`（前端当前只消费 days/todayHours/modelDays/modelTodayHours）。
+- `internal/session` service 第 9 方法 `GetUsageStats()` → `UsageStatsInner`：并行调用各来源 `UsageDays()`，任来源 error 整个调用 error；只保留当前可用且有数据的来源（nil 跳过）；按注册表 Sources 顺序输出；`UsageStats{sources: []UsageSourceStats}`；每来源 `{sourceApp, days[], todayHours[], sessionCount, todaySessionCount, modelDays[], modelTodayHours[]}`（界面当前只消费 days/todayHours/modelDays/modelTodayHours）。
 - 类型：`UsageHourBucket`/`UsageDayPoint` 等（具体字段以 Go `internal/session` 为准；Go 重写 UI 直接用域类型，不保留 TS 副本）。`SessionTokenUsage` 四项 uint64；归桶统一本地时区小时键；日内按天升序合并、todayHours 只今日 0..23 升序、modelDayPoints 按 (model, day) 排序、modelTodayHourPoints 按 (model, hour) 排序、空 model 只进总量不进模型切片。
 - 各来源采集类型：codex/claude_code/pi/dsh CachedJsonl；opencode/zcode SQL；grokbuild RawFiles（CachedJsonl/SQL/raw 细节由 reader engine 管）；`FullScopeUsage`（zcode input 含 cacheRead 时减）、`SplitReasoningUsage`（opencode output 加 reasoning）、负值钳 0；`MergeUsageEvent` 无小时键不进曲线（但 summary 总量可含）。
 - 缓存：`~/.reins/usage-day-cache_v3.db`（`UsageDayDBFileName`，文件名字段/结构变更必须 bump 版本）；JSONL 以 (source, path, mtime) 命中；SQL 以 (db path, mtime) 命中且缓存值带采集日 `Day`，与今天不符即 miss 重算（跨午夜失效）；读/写缓存失败静默按 miss；清缓存 `UsageDayClearAll` 清表（关于页 ClearSessionCaches 连带清 summary/rows/usage-day）；单文件失败跳过日志不阻断，整体任一来源 error fail-fast；会话计数按非空桶文件计（family resume/subagent 每文件计，列表 family 求和一致）。
-- 时间/时区：`HourKey` 本地格式、`TodayPrefix` 本地今天；前端轴/窗口从 today 本地推导；跨午夜刷新由用户触发（无自动轮询/定时刷新）；`TodayMode` 今日序列以后端统计时刻的今天为准，前端只映射。
+- 时间/时区：`HourKey` 本地格式、`TodayPrefix` 本地今天；界面轴/窗口从 today 本地推导；跨午夜刷新由用户触发（无自动轮询/定时刷新）；`TodayMode` 今日序列以域统计时刻的今天为准，界面只映射。
 - 不改变文件路径/文件名/缓存键语义；不改 store 位置（`support.ConfigDirInApp` 与 `~/.reins`）。
 
 ## 10. 旧测试与迁移去向
@@ -160,14 +160,14 @@
 - `usage/composables/useUsageState.test.ts`（2）→ Go 状态控制器测试：初始 all/all；先 setSelectedModel 再 setSelectedSource 重置模型 all；补 cross-entry 保留偏好测试（模块级偏好跨页面保留、数据重载）在控制器/BDD。
 - `usage/model.test.ts`（33 个断言，22 组）→ **逐条迁 Go 表驱动单测**：buildDayAxis 补天/窗口裁剪/全部从最早/忽略未来/空轴；buildHourAxis；shiftDay 跨月跨年闰年；windowSources/todaySources/两位小时桶；sourceSeries 补零；windowSourceSummaries 降序/no-zero/空；computeMetrics 汇总/日均/命中率/同天多来源合并/今日按 24 小时轴/空轴 null；usageComposition 四项顺序/值/份额和/零数据；niceCeil 0/7/1.4e6/600k；windowModelSummaries 跨来源合并/分母切片总和/窗口外排除；modelFilteredSources 只保留切片/今日小时切片/无模型切片来源空；新增测试补：source/target watchers 选项回落、clearFilters 清模型、今日模式日均 UI 隐藏但计算按 24、图例排序、hasWindowUsage 不受筛选、sourceSeries 全零过滤。
 - 旧前端组件/图表（已删除）无组件测试 → 全部由 BDD 场景覆盖（见 bdd-usage：USAGE-01…USAGE-10）。
-- 相关 shared 测试（format/token-usage/load-elapsed/useUsageState）及 `sessions/token-usage.test.ts` 保留迁移见 sessions/shared 文档；后端 `internal/session/usage_stats_test.go`、`usage_day_cache*`、`token_usage_test.go` 等全部保留（窗口/缓存/跨天/来源 fail-fast/差分/模型切片语义）。
+- 相关 shared 测试（format/token-usage/load-elapsed/useUsageState）及 `sessions/token-usage.test.ts` 保留迁移见 sessions/shared 文档；业务域 `internal/session/usage_stats_test.go`、`usage_day_cache*`、`token_usage_test.go` 等全部保留（窗口/缓存/跨天/来源 fail-fast/差分/模型切片语义）。
 - 历史决策 `2026-12-09-usage-page-metric-scope.md` 中旧指标/开关若已被代码取代以本功能文档为准；旧 `2026-10-15` 限宽/开关漂移同样不适用。
 
 ## 11. 易遗漏约束与重写核对
 
-- 窗口枚举精确（今日1/7/30/90/全部0）；默认今日；窗口切换纯前端不请求；只有进入/刷新/重试请求；跨午夜需刷新。
+- 窗口枚举精确（今日1/7/30/90/全部0）；默认今日；窗口切换纯界面不请求；只有进入/刷新/重试请求；跨午夜需刷新。
 - 筛选偏好跨页面进入保留（windowDays/source/model 模块级状态；stats 每次进入重拉），`setSelectedSource` 同值也清模型且是 clearFilters 唯一入口。
-- Axis 全规则（missing 天补零、未来忽略、空轴、早于窗口只裁不外延、until today）；今日 axis 固定 "00".."23"；后端/前端本地时区一致；`shiftDay` UTC 算术。
+- Axis 全规则（missing 天补零、未来忽略、空轴、早于窗口只裁不外延、until today）；今日 axis 固定 "00".."23"；域与界面本地时区一致；`shiftDay` UTC 算术。
 - 来源下拉口径（全来源窗口总量、不随模型筛选变、过期/无消耗不显示、秒 share 四舍五入）；模型下拉口径（当前来源裁剪、跨来源合并、分母模型切片总和、无模型切片来源除外）；选项中所有项 value 为 string filter。
 - 指标口径（四项和/日均 total/axis.length/今日按24但隐藏/命中率 null/构成分母 max(total,1)/无会话数或峰值卡/零数据展示）；`sessionCount/todaySessionCount` 不消费但 wire 保留。
 - 空态与清除筛选三态顺序（hasWindowUsage 判断全来源；筛选无消耗显示清除；无任何数据不清除）；旧 stats 失败保留 + 错误条 + 重试。

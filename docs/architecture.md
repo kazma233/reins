@@ -2,7 +2,7 @@
 
 - 状态：生效中（NSGo 原生 Go UI 与业务域均已落地；旧 Wails/Vue 前端和旧打包目录已于 2026-12-24 清理）
 - 决策来源：[2026-12-23 NSGo 原生 UI 重写](../docs/decisions/2026-12-23-nsgo-native-ui.md)
-- 当前仓库运行在 NSGo 原生 Go UI 上；本文件描述当前结构与约束。
+- 当前仓库运行在 NSGo 原生 Go UI 上；本文件描述当前结构与约束。现行文档统一用「界面层 / 界面」与「业务域 / 域 / 域入口」描述同进程两层；历史决策与归档里的「前端 / 后端」指已退役的 Wails/Vue 分层，仅作背景。
 
 ## 1. 总体结构
 
@@ -76,7 +76,7 @@
   - 参数使用域内 Go 类型（枚举用 `ProviderApp`/`ProviderProtocol`/`McpTransport`/`ConfigEntryKind` 等），只为确实来自配置/文件的 wire 串保留解析并保留对应报错测试；
   - 保留诊断日志、参数归一/校验与原有错误文案；
   - 对应 `*_service_test.go` 继续守住入口装配/解析。
-- 每个 UI 域有 `api.go`（或 `backend.go`）作为唯一域调用面：组件/控制器不直接触碰 store，只经它调用域入口；便于测试时替换 fake 入口与记录调用。
+- 每个 UI 域有 `api.go` 作为唯一域调用面：组件/控制器不直接触碰 store，只经它调用域入口；便于测试时替换 fake 入口与记录调用。
 - 旧 wire-only 约束：JSON tag 只保留给持久化/缓存仍需要的 DTO；只为 TS 绑定存在的 wire 形状断言、`$zero` 枚举占位、camelCase/omitempty 约束清理或改写。
 
 ### 2.4 状态所有权与 Scope 生命周期
@@ -147,7 +147,7 @@
   - 端口调用于 worker goroutine，适配器用 `cx.Post` 到 engine goroutine 调用 `PickDirectories`/`PickFiles` 并以 channel 等结果；scope 销毁时取消/丢弃。
 - 剪贴板/链接/计时：`cx.SetClipboard(text, core.ClipboardOptions{Sensitive: true})` 用于导出 JSON；`core.CheckLinkURL` + `cx.OpenURL`；`cx.Now`/`cx.WallTime`/`cx.AfterFunc` 用于可测试时间。
 - 文件系统/进程/网络仍在业务域内用标准 Go 库完成；无 WebView、无 JS 运行时、无本地 HTTP server。
-- Linux 原生后端依赖 GTK 4.14+/Pango/Cairo（运行开发/目标测试需要）；不涉及 WebKitGTK。
+- Linux 原生平台层依赖 GTK 4.14+/Pango/Cairo（运行开发/目标测试需要）；不涉及 WebKitGTK。
 
 ### 4.2 持久化契约（逐字保留）
 

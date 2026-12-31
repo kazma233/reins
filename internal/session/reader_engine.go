@@ -19,7 +19,7 @@ import (
 // 缓存（rows_cache）、三级摘要缓存、marker 外壳与 (timestamp, id) 终排、
 // 分页五元组、clear 编排。读取器经 FamilySpec + FamilyHooks 声明真差异，
 // hook 为 nil 时吃引擎默认，典型来源大部分方法吃默认值。锁与错误文案是
-// 前端可见契约，一律由 label 数据逐字还原。
+// 界面可见契约，一律由 label 数据逐字还原。
 
 // MemberTimeline：单成员双半时间线，读取器一次扫描产出，engine 负责缓存、
 // marker 注入与终排。
@@ -30,7 +30,7 @@ type MemberTimeline struct {
 
 // assembleMemberTimelines：LoadMembers 的尾部装配（opencode/zcode 共用）——
 // 按成员 id 顺序取出各会话的双半并补空集合（nil 集合 JSON 序列化成 null，
-// 前端契约要空数组）；消费过的键从 map 删除，让残余引用尽早可回收。
+// 界面契约要空数组）；消费过的键从 map 删除，让残余引用尽早可回收。
 func assembleMemberTimelines(
 	memberIDs []string,
 	messagesBySession map[string][]SessionMessage,

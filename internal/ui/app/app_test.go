@@ -97,7 +97,7 @@ func TestSHELL08ClearCachesFailureStaysInDialog(t *testing.T) {
 	app.Press("id:dialog-confirm")
 	app.WaitFor("id:about-clear-error", time.Second)
 	if !app.Exists("id:about-clear-error >> text:清空缓存失败：磁盘忙") {
-		t.Fatal("clear failure notification missing backend message")
+		t.Fatal("clear failure notification missing domain message")
 	}
 	if !app.Exists("text:强制清空会话缓存？") {
 		t.Fatal("dialog must stay open on failure")

@@ -236,7 +236,7 @@ func skillPathDisplayTitle(source domain.SkillSourceConfigView) string {
 	return source.Label
 }
 
-// skillSourceRowLabel 是来源表格里显示的名称/副标题：git 来源的后端 label
+// skillSourceRowLabel 是来源表格里显示的名称/副标题：域下发的 git 来源 label
 // 带「· 分支」后缀，分支已经在独立列展示，这里去掉以免重复。
 func skillSourceRowLabel(source domain.SkillSourceConfigView) string {
 	if source.Type == "git" && strings.TrimSpace(source.Repo) != "" {

@@ -7,7 +7,7 @@ import (
 
 // 对齐 Rust 版 tests/tool_blocks.rs：tool part 装配的形态测试，两种
 // ToolShape 共用同一装配体，断言字段差异由 shape 承载、payload 手术（输入
-// 块剥输出、输出提到顶层）与前端契约。
+// 块剥输出、输出提到顶层）与界面契约。
 
 func mustJSON(t *testing.T, raw string) any {
 	t.Helper()
@@ -78,7 +78,7 @@ func TestZcodeShapeSplitsInputAndStringOutput(t *testing.T) {
 	if second.Text == nil || *second.Text != "file body" {
 		t.Errorf("text = %v, want file body", second.Text)
 	}
-	// 输出提到顶层，前端 resultOutputText 直接读 payload.output。
+	// 输出提到顶层，界面 resultOutputText 直接读 payload.output。
 	if top, ok := second.Payload.(map[string]any)["output"].(string); !ok || top != "file body" {
 		t.Errorf("payload.output = %v, want file body", second.Payload)
 	}

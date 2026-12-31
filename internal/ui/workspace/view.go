@@ -21,7 +21,7 @@ func McpView(cx *core.Scope, svc *domain.WorkspaceService, notifier *shared.Noti
 }
 
 // NewSkillsViewWithAPI builds the Skills page over a neutral API adapter,
-// which tests use to drive the full UI with a fake backend.
+// which tests use to drive the full UI with a fake API adapter.
 func NewSkillsViewWithAPI(cx *core.Scope, api API, notifier *shared.Notifier) core.Node {
 	vm := newWorkspaceVM(cx, api, notifier, true)
 	cx.Effect(func() {

@@ -164,7 +164,7 @@ type McpLayout struct {
 	ConfigType McpConfigType
 	// SSEUnsupported：官方契约——该工具的 MCP 配置不接受 legacy SSE
 	// transport，写入会被工具拒连（当前仅 pi）。知识归清单，路径视图据此
-	// 判定并下发给前端禁格，前端不按条目名猜。
+	// 判定并下发给界面禁格，界面不按条目名猜。
 	SSEUnsupported bool
 }
 
@@ -201,12 +201,12 @@ type ProjectLayout struct {
 // AgentSpec：一个被管理工具的静态描述。清单只读，查询返回的指针不得改写。
 type AgentSpec struct {
 	// Key：规范键：各域 id 与 workspace 预设名的公共形式（连字符小写）；
-	// 读者只在前端生成物导出（RenderAgentLabelsTS），生产路径不按键查询。
+	// 查询走 SpecByKey，workspace 预设与图标映射也按它取值。
 	Key string
 	// Label：产品名：跨层唯一一份展示文案。
 	Label string
 	// SourceApp：session 域 wire id 映射（wire 写法各自保持现状）；空串 = 无。
-	// 同样只被前端生成物导出读取。
+	// 查询走 SpecBySourceApp；session 读取器/来源名派生也消费它。
 	SourceApp SourceApp
 	// ProviderApp：providers 域键；空串 = 无。
 	ProviderApp ProviderApp

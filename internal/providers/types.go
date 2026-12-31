@@ -192,7 +192,7 @@ func (p *ResolvedProvider) StoredAPIKey() (string, bool) {
 }
 
 // ---------------------------------------------------------------------------
-// View 类型：前后端边界（camelCase）
+// View 类型：界面层–业务域接口契约（camelCase）
 // ---------------------------------------------------------------------------
 
 // ProviderView 对齐 generated ProviderView.ts。i64 经 JSON 序列化为 number，
@@ -364,7 +364,7 @@ type FetchedModel struct {
 	Name *string `json:"name,omitempty"`
 }
 
-// FetchModelsAttempt 是一次候选路径请求的诊断记录：前端失败弹窗按请求
+// FetchModelsAttempt 是一次候选路径请求的诊断记录：界面失败弹窗按请求
 // 顺序逐条列举，让用户看到实际打了哪些 URI、每一跳拿到什么响应。Status 为
 // 0 表示传输层失败、没有响应；Detail 是响应体开头或错误摘要原文（不做脱敏）。
 type FetchModelsAttempt struct {
@@ -374,7 +374,7 @@ type FetchModelsAttempt struct {
 	Detail     string `json:"detail,omitempty"`
 }
 
-// FetchedModelsResult.URL 是最终成功的那一个候选路径，前端弹窗展示它以便
+// FetchedModelsResult.URL 是最终成功的那一个候选路径，界面弹窗展示它以便
 // 确认实际请求打到哪里。候选全部失败时 Error 非空、URL/Models 为空，
 // Attempts 带出逐跳诊断——error 只能带一条字符串，失败信息要按 URI 逐条
 // 列举，所以请求失败也走返回值，error 只用于入参校验。

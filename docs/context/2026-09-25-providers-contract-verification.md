@@ -304,6 +304,15 @@
 - 本机 OpenCode v2.6.6 隔离项目配置实测（三个 Reins 使用的包 `@opencode/ai/providers/openai/responses`、`openai-compatible`、`anthropic`）：`{supported:true, effort:["none","low","high","max"]}` 时 `#none/#low/#high/#max` 均可解析、`#off` 不可用；仅 `toggle:true` 在 openai 系包不会生成 none 变体，off 必须作为 `"none"` 放进 `effort`；anthropic 包把 effort 的 `"none"` 映射为 disabled。`{supported:true}` 无控件会清空包默认变体，故仅 `reasoning=true` 且无档位时省略该字段。
 - 处置：OpenCode Apply 逐模型写 `capabilities.reasoning`：`reasoning=false` → `{supported:false}`；有 `reasoning_levels` → `{supported:true, effort:[恒等方言拼写]}`（off→`none`、max→`max`）；仅 `reasoning=true` 无档位或全无元数据不写。默认思考等级仍写 `settings.reasoningEffort`（openai 系，max 直写）/ `settings.thinking` 预算（anthropic，max 与 xhigh 同为 32768）。新增测试 `TestOpencodeApplyWritesModelReasoningCapabilities`，并在 `TestOpencodeApplyWritesReasoningEffortOrThinkingBudget` 补 max 断言。详见 [OpenCode 思考等级映射决策](../decisions/2026-12-22-opencode-reasoning-capabilities.md)。
 
+### 2026-12-31 补充：Select variant 的 Default 语义
+
+用户反馈逐模型设置 `max` 后，OpenCode 里看到的思考等级仍是空或 `medium`，怀疑 Reins 未写入。核对本机配置与 OpenCode v2.6.6 源码/运行行为后确认：
+
+- 模型条目的 `settings.reasoningEffort`（openai 系）/ `settings.thinking`（anthropic 包）是**模型默认档**；`Select variant` 是请求级覆盖层，两者是两层。
+- `Select variant` 的 `Default`（未选变体时模型/会话界面显示空白）表示**不叠加任何变体**，请求继续使用模型 `settings` 的默认档；它不是关闭思考，也不是「默认模型」（OpenCode 配置里的顶层 `model` 才指默认选中的模型，与 variant 的 `Default` 无关）。模型默认档本身不出现在变体列表里，所以不能据此判断 Reins 写入失败；工具配置抽屉的模型列反读的是实际写入值。
+- 手动选择任意变体会覆盖默认档并保留这次选择：会话的 `model.variant` 记录当前变体；TUI/CLI 另按 `provider/model` 保存到 `~/.local/state/opencode/model.json` 的 `variant` 映射（值 `default` 表示恢复默认档）。选回 `Default` 才恢复使用模型默认档。
+- 变体列表只来自 `capabilities.reasoning.effort` 的声明；列表外的档位不可选（例如 `deepseek-v4.1-flash-eco` 只有 low/high/max，出现 `medium` 只能来自 OpenCode 侧该模型的变体选择）。隔离运行实测：不选变体时，OpenCode 实际请求体为 `reasoning.effort = "max"`，与 Reins 写入值一致。
+
 ## 处置结果
 
 1. ✅ Pi `off` 档：单独映射为 `"off"`（pi.rs `thinking_level`），新增测试 `pi_off_level_writes_off`。

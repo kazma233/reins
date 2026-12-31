@@ -882,7 +882,7 @@ func (DshSpec) AgentName(row DshFamilyRow) string {
 }
 
 // markerShape：message/event 同 id（无 start/event 后缀），payload 不对称：
-// event 不带 transcript_path。payload.type=subagent_started 是前端
+// event 不带 transcript_path。payload.type=subagent_started 是界面
 // subagent-group 分组契约。
 func (DshSpec) markerShape(memberID string, row DshFamilyRow) MarkerShape {
 	return MarkerShape{

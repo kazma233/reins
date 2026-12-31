@@ -37,7 +37,7 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:source-card-edit-0")
 
-	// 清空 git ref 保存：显式回写空指针，后端据此清掉分支覆盖。
+	// 清空 git ref 保存：显式回写空指针，域入口据此清掉分支覆盖。
 	app.Press("id:source-card-edit-0")
 	waitExists(t, app, "id:source-edit-dialog")
 	app.Clear("id:source-edit-ref")

@@ -1,7 +1,7 @@
 # BDD：历史会话（sessions）
 
 - 对应功能说明：[features/sessions.md](../features/sessions.md)
-- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；域入口用 fake/固定夹具替换；会话/时间线数据用固定测试对象，不读真实 HOME 会话目录（后端域测试夹具自建临时数据）。时间/防抖用 `app.Advance` 等可推进时钟。
+- 测试规范同 [bdd-app-shell](bdd-app-shell.md)；域入口用 fake/固定夹具替换；会话/时间线数据用固定测试对象，不读真实 HOME 会话目录（业务域测试夹具自建临时数据）。时间/防抖用 `app.Advance` 等可推进时钟。
 
 ## SESS-01 进入历史会话、来源探测与加载态
 
@@ -39,7 +39,7 @@
 **When** 连续输入搜索词。  
 **Then** 200ms 内只发一次新查询请求（用防抖后的 query）；请求期间页头刷新按钮 Busy「刷新中」并按即时 query 保留旧行（不显示顶部加载条或已用时）；列表 loading 时不空白闪烁；清空恢复无过滤请求；页面内切换详情再返回列表保留搜索词，离开历史会话模式重进重置。  
 **When** 点击排序切换按钮。  
-**Then** reverseSessions 翻转，aria-label/title 提示随状态改变（当前默认/反向、切换提示）；触发列表 replace（带 reverse 参数，后端在过滤/分页前反转整体）；再次点击翻回；排序状态保留。  
+**Then** reverseSessions 翻转，aria-label/title 提示随状态改变（当前默认/反向、切换提示）；触发列表 replace（带 reverse 参数，业务域在过滤/分页前反转整体）；再次点击翻回；排序状态保留。  
 **And** 加载/刷新中搜索与排序控件仍可交互（旧行为），变化通过 replace 作废旧请求。
 
 ## SESS-05 刷新的接管式语义与来源变化
@@ -113,7 +113,7 @@
 
 **Given** 事件列表含 lifecycle 四 kind、普通 kind、error/abort kind、不同 sessionId/payload session_id/无 sessionId、payload null/对象、summary。  
 **When** 渲染事件列表。  
-**Then** 卡片 kind pill 仅 error/abort（大小写不敏感）危险色；lifecycle 卡片带子代理标识；时间格式未知/本地；agent chip 仅 `eventAgentSessionId != null && != rootSessionId` 显示，label 在非 root agentOptions 中找否则 `Agent 前8`；summary 显示；payload 非 null 才显示 2 空格缩进 pre（限高内部滚动、不透传）；stable key 优先 event.sessionId → payload.session_id → root；搜索包含 id/kind/summary/sessionId/agentSessionId/payloadText；错误/空/骨架/底部计数与消息 tab 对应；过滤时不重新分组/不丢失原始匹配；排序保持后端顺序。
+**Then** 卡片 kind pill 仅 error/abort（大小写不敏感）危险色；lifecycle 卡片带子代理标识；时间格式未知/本地；agent chip 仅 `eventAgentSessionId != null && != rootSessionId` 显示，label 在非 root agentOptions 中找否则 `Agent 前8`；summary 显示；payload 非 null 才显示 2 空格缩进 pre（限高内部滚动、不透传）；stable key 优先 event.sessionId → payload.session_id → root；搜索包含 id/kind/summary/sessionId/agentSessionId/payloadText；错误/空/骨架/底部计数与消息 tab 对应；过滤时不重新分组/不丢失原始匹配；排序保持域顺序。
 
 ## SESS-13 子代理 Pi 内嵌入口与过程弹窗
 
@@ -146,7 +146,7 @@
 
 **Given** 列表/详情页。  
 **Then** 不存在任何会话删除按钮/菜单/确认弹窗/删除 API 调用入口（功能已明确移除，矩阵标记移出）。  
-**And** 后端若仍保留旧删除函数/测试则不得暴露到新 UI；旧 `clearSelectedSession` 无 UI 调用不作为功能。
+**And** 业务域若仍保留旧删除函数/测试则不得暴露到新 UI；旧 `clearSelectedSession` 无 UI 调用不作为功能。
 
 ## SESS-18 加载耗时控制器（界面不展示耗时）
 
@@ -176,4 +176,4 @@
 
 ## 旧测试去向
 
-详见 [features/sessions.md §6](../features/sessions.md)：13 个 sessions 测试文件逐文件映射到 Go 单测/控制器测试 + 上述 BDD；相关 shared 测试（format/token/load-elapsed/latest-wins/infinite-scroll）见 [bdd-shared-ui](bdd-shared-ui.md)；后端 `internal/session/*_test.go` 全部保留（列表分页/搜索/排序/合并、refresh all、usage stats、service 解析文案、缓存清理/自愈、reader 行为等）。
+详见 [features/sessions.md §6](../features/sessions.md)：13 个 sessions 测试文件逐文件映射到 Go 单测/控制器测试 + 上述 BDD；相关 shared 测试（format/token/load-elapsed/latest-wins/infinite-scroll）见 [bdd-shared-ui](bdd-shared-ui.md)；业务域 `internal/session/*_test.go` 全部保留（列表分页/搜索/排序/合并、refresh all、usage stats、service 解析文案、缓存清理/自愈、reader 行为等）。

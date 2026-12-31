@@ -52,7 +52,7 @@ func debugTransport(t McpTransport) string {
 }
 
 // parseMcpConfigType：config_type 存储串 → 枚举；未知值报错（serde
-// unknown variant 语义，config_type 只在后端内部与预设下发使用）。
+// unknown variant 语义，config_type 只在域内部与预设下发使用）。
 func parseMcpConfigType(value string) (agents.McpConfigType, error) {
 	switch agents.McpConfigType(value) {
 	case agents.McpConfigCommon, agents.McpConfigOpenCode, agents.McpConfigGrokBuild, agents.McpConfigDsh:
@@ -80,7 +80,7 @@ const (
 )
 
 // SkillLinkState：技能路径目录下链接的归类（serde camelCase——该枚举
-// 是前端契约里唯一的 camelCase 枚举，拼写以 ts 生成物为准）。
+// 是界面契约里唯一的 camelCase 枚举，拼写以 wire 测试为准）。
 type SkillLinkState string
 
 const (
@@ -99,7 +99,7 @@ const (
 	PathStateError   McpPathState = "error"
 )
 
-// McpSyncAction：MCP 矩阵同步预演条目的动作（值即契约，前端按成员引用
+// McpSyncAction：MCP 矩阵同步预演条目的动作（值即契约，界面按成员引用
 // 分组渲染确认清单）。
 type McpSyncAction string
 
@@ -109,7 +109,7 @@ const (
 )
 
 // SkillPathEntryKind：技能路径里可单独移除的条目类型。链接与外部技能目录
-// 的删除确认强度不同，前端按成员引用分流。
+// 的删除确认强度不同，界面按成员引用分流。
 type SkillPathEntryKind string
 
 const (
@@ -118,7 +118,7 @@ const (
 )
 
 // SourceAssociatedSkipReason：来源批量更新里整条路径被跳过的原因（预演与
-// 执行回执共用）。零值表示可执行；值即契约，前端按成员引用分流。
+// 执行回执共用）。零值表示可执行；值即契约，界面按成员引用分流。
 type SourceAssociatedSkipReason string
 
 const (
@@ -148,7 +148,7 @@ type WorkspaceSelection struct {
 	WorkspaceDir string `json:"workspaceDir"`
 }
 
-// SkillBatchImportFile：批量导入文件选择返回；内容由后端读出，前端不再
+// SkillBatchImportFile：批量导入文件选择返回；内容由域入口读出，界面不再
 // 另发读文件请求（也没有读任意路径的通用 command）。
 type SkillBatchImportFile struct {
 	Path    string `json:"path"`
@@ -169,7 +169,7 @@ type BatchGitSkillImportInput struct {
 	JSONContent string `json:"jsonContent"`
 }
 
-// ConfigEntryKind：问题条目所属的登记类别，值即契约，前端据此把它归到所属
+// ConfigEntryKind：问题条目所属的登记类别，值即契约，界面据此把它归到所属
 // 的那一列。零值表示问题不属于任何条目（YAML 读不出来）。
 type ConfigEntryKind string
 
@@ -239,7 +239,7 @@ type McpPathView struct {
 	// 提交前据此逐字段校验。
 	PrefixRequired bool `json:"prefixRequired"`
 	// SSEUnsupported：该配置文件对应的工具不接受 legacy SSE transport；
-	// 前端据此禁用矩阵里 SSE server 的格子（值即契约，知识来自清单）。
+	// 界面据此禁用矩阵里 SSE server 的格子（值即契约，知识来自清单）。
 	SSEUnsupported bool `json:"sseUnsupported"`
 }
 
@@ -260,7 +260,7 @@ type SkillPathPreset struct {
 
 // McpPathPreset：MCP 路径创建弹窗的内置工具全局预设。AgentKey 是工具
 // 规范键；profile 维度工具按 profile 下发多条时共用同一 AgentKey。
-// ConfigType 随预设下发、创建时原样传回（预设的格式知识归清单，前端不再静态维护）。
+// ConfigType 随预设下发、创建时原样传回（预设的格式知识归清单，界面不再静态维护）。
 type McpPathPreset struct {
 	AgentKey          string `json:"agentKey"`
 	Name              string `json:"name"`
@@ -278,7 +278,7 @@ type McpFormatInfo struct {
 	Description    string             `json:"description"`
 	FormatExamples []McpFormatExample `json:"formatExamples"`
 	// PrefixRequired：该格式的 configPrefix 是否必填（dsh 按文件结构定位
-	// 条目，无前缀概念）。前端据此在提交前给出逐字段错误。
+	// 条目，无前缀概念）。界面据此在提交前给出逐字段错误。
 	PrefixRequired bool `json:"prefixRequired"`
 }
 
@@ -301,7 +301,7 @@ type ProjectPathPreset struct {
 // 侧建模为单一 struct：Type 是判别字段，Local/Git 变体字段并集且全部
 // omitempty（local 变体不含 git 字段、反之亦然，wire 形状与 serde 输出
 // 一致，由 types_wire_test.go 逐字节钉住）；公共字段（id/patterns/label）
-// 两个变体都恒出现，不带 omitempty。前端按 .type narrow，无需改动。
+// 两个变体都恒出现，不带 omitempty。界面按 .type narrow，无需改动。
 type SkillSourceConfigView struct {
 	Type                string   `json:"type"` // "local" | "git"
 	ID                  string   `json:"id"`
@@ -314,7 +314,7 @@ type SkillSourceConfigView struct {
 	IncludePathPatterns []string `json:"includePathPatterns"`
 	// AssociatedPathCount：已关联路径数（≥1 条链接归属该来源的受管路径数），
 	// 纯本地归属扫描，不触发来源发现。nil = 未能计算（路径目录读取失败），
-	// 前端不得据此禁用「管理关联」；0 才是「确认没有关联」。
+	// 界面不得据此禁用「管理关联」；0 才是「确认没有关联」。
 	AssociatedPathCount *int   `json:"associatedPathCount,omitempty"`
 	Label               string `json:"label"`
 }
@@ -400,7 +400,7 @@ type McpPathStateInspection struct {
 }
 
 // SkillDirLinkView：给界面的落点链接归属（可选字段只发有值的那部分）。
-// 别名 = 这条技能路径不拥有那个目录，前端据它禁用与标注。
+// 别名 = 这条技能路径不拥有那个目录，界面据它禁用与标注。
 type SkillDirLinkView struct {
 	LinkedPathID *string `json:"linkedPathId,omitempty"`
 	LinkTarget   string  `json:"linkTarget"`
@@ -474,7 +474,7 @@ type McpSyncPreviewItem struct {
 
 // McpSyncPreview：聚合预演结果。items 是确认可执行的清单（「看到的就
 // 是将要发生的」按此成立）；failedCreates 是条目构造失败的创建项——只告知
-// 不参与执行，确认执行集合由前端剔除对应格子；warnings 记录整条跳过的
+// 不参与执行，确认执行集合由界面剔除对应格子；warnings 记录整条跳过的
 // 路径（文件读不出）与未知格子。
 type McpSyncPreview struct {
 	Items         []McpSyncPreviewItem `json:"items"`
@@ -578,7 +578,7 @@ type SkillLinkAssociation struct {
 }
 
 // SkillSourceRelative：链接在归属来源根下的相对路径（Windows 前缀/大小写
-// 口径只在后端算一次，前端展示直接取用）。
+// 口径只在域内算一次，界面展示直接取用）。
 type SkillSourceRelative struct {
 	SourceID     string `json:"sourceId"`
 	RelativePath string `json:"relativePath"`
@@ -600,7 +600,7 @@ type SyncSkillOptionsResult struct {
 }
 
 // SkillPathOverview：技能路径卡片摘要。计数只统计条目自己的内容；目录本身
-// 是软链接（别名路径）时内容归链接另一端，计数为 0，前端据 dirLinkTarget
+// 是软链接（别名路径）时内容归链接另一端，计数为 0，界面据 dirLinkTarget
 // 识别只读态。
 type SkillPathOverview struct {
 	ID                  string  `json:"id"`
@@ -1105,7 +1105,7 @@ type ResolvedMcpPath struct {
 	MCPConfigType   agents.McpConfigType
 	Agent           string
 	// SSEUnsupported：配置文件与声明了 SSE 不兼容的内置工具一致（解析时
-	// 判定一次）；视图据此下发，前端禁用 SSE server 的格子。
+	// 判定一次）；视图据此下发，界面禁用 SSE server 的格子。
 	SSEUnsupported bool
 }
 

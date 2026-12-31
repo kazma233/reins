@@ -1105,7 +1105,7 @@ func TestUSAGE08EmptyStatesAndClearFilters(t *testing.T) {
 	app.WaitFor("id:usage-chart-empty", 2*time.Second)
 
 	// Active filters with no points in the chart: synthetic model slice outside
-	// the hour axis (defensive branch, backend emits 0..23).
+	// the hour axis (defensive branch, domain emits 0..23).
 	defensive := session.UsageStats{Sources: []session.UsageSourceStats{
 		{
 			SourceApp:       session.SourceCodex,

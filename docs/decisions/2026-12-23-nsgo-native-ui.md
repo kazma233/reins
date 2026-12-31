@@ -36,7 +36,7 @@
 
 - 删除 `frontend/`（71 个 Vue、101 个 TS、27 个 CSS、41 个测试文件）、`frontend/bindings/`、`package.json`/lock、Vite/TS 配置与 `@wailsio/runtime`。
 - 删除 `go.mod` 的 Wails 依赖，删除 `application.New`/service 注册/`embed frontend/dist`、Wails 窗口创建、`wailsDialogPort`、`ApplicationShouldTerminateAfterLastWindowClosed` 配置与 Wails 特定注释/文案。
-- 三域 `service.go` 去 Wails 化：保留域入口职责（调用域内操作、诊断日志、取消槽登记、参数校验），不再保留 Wails service/Promise/wire 协议语义；参数以 Go 类型为主，只有仍被配置/外部输入使用的 wire 字符串解析保留并迁移对应断言。前后端不再有生成的绑定或 TS DTO 类型副本；仅持久化需要的 JSON tag 保留。
+- 三域 `service.go` 去 Wails 化：保留域入口职责（调用域内操作、诊断日志、取消槽登记、参数校验），不再保留 Wails service/Promise/wire 协议语义；参数以 Go 类型为主，只有仍被配置/外部输入使用的 wire 字符串解析保留并迁移对应断言。界面与域之间不再有生成的绑定或 TS DTO 类型副本；仅持久化需要的 JSON tag 保留。
 - 应用版本号不再由 `AppInfoService.Version()` 常量维护：改用 NSGo 从 `nsgo.yaml` 注入的 `core.App().Version`（About 页读取）。`appinfo.go` 常量、`appinfo_test.go` 对 `build/config.yml`、`package.json`、plist、Windows `info.json`、nfpm、wails manifest 的跨文件版本守卫随旧打包链删除。
 - 工具产品名/别名不再生成 `frontend/src/shared/lib/agent-labels.ts`；`internal/agents` 是唯一来源，UI 直接引用；`internal/agents` 的生成一致性测试与 `agent-labels.test.ts` 退役。
 - 文件/目录选择适配器 `workspace.DialogPort` 的 Wails 实现替换为 NSGo 原生 picker（`cx.PickDirectories`/`cx.PickFiles`）；域内端口与测试 fake 保留，生产适配器处理 worker goroutine 与 engine goroutine 之间的回调转接。

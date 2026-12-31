@@ -8,12 +8,12 @@ Reins 的 `config.yaml` 新装为空；工具的全局技能目录与全局 MCP 
 
 ## 决策
 
-1. **仅按钮触发，不在启动/加载/刷新时自动改写配置。** Skills 首页页头增加「同步已存在路径」（`skills-sync-detected`），MCP 首页页头增加同名按钮（`mcp-sync-detected`）。点击后才调用后端扫描并补写 `config.yaml`；成功由后台 reload 后的路径表表达，失败走应用内错误通知（`skills-sync-detected-error` / `mcp-sync-detected-error`，常驻手动关闭）。删除自动加入的路径后不会自动回来，需要时再次点击按钮。
+1. **仅按钮触发，不在启动/加载/刷新时自动改写配置。** Skills 首页页头增加「同步已存在路径」（`skills-sync-detected`），MCP 首页页头增加同名按钮（`mcp-sync-detected`）。点击后才调用域入口扫描并补写 `config.yaml`；成功由后台 reload 后的路径表表达，失败走应用内错误通知（`skills-sync-detected-error` / `mcp-sync-detected-error`，常驻手动关闭）。删除自动加入的路径后不会自动回来，需要时再次点击按钮。
 2. **识别条件只看磁盘真实存在。** 按 `internal/agents` 的 `AgentSpecs` 清单顺序与 `Root.ResolvePath` 解析环境重定向后的全局落点：
    - 技能路径：全局技能目录必须 `os.Stat` 存在且是目录（跟随符号链接）；不存在、解析失败或不是目录跳过；
    - MCP 路径：全局 MCP 配置文件必须 `os.Stat` 存在且不是目录；不存在、解析失败或是目录跳过。
 3. **命名取产品名，去重同时看同名与同路径。** 新条目名取 `spec.Label`（与创建弹窗预设一致）；已有条目名与产品名或内置规范键同名（忽略大小写）跳过；已有条目（任意名字）解析/规范化后的目标路径与候选相同也跳过（`support.PathKey` 口径）。已有条目一律保留，不覆盖、不删除。
-4. **单次锁内补齐、一次原子提交、幂等。** 后端 `SyncDetectedSkillPaths` / `SyncDetectedMcpPaths` 在配置锁内扫描并一次性 `Commit`；没有可新增项时不写盘；重复点击不会重复添加；写盘失败整份配置不变。MCP 条目显式写入 `config_type` 与 `config_prefix`（空前缀的 dsh/hermes 写 `null`），技能条目写解析后的目录路径。返回 `{added, updatedPaths}`，`added` 按清单顺序。
+4. **单次锁内补齐、一次原子提交、幂等。** 域入口 `SyncDetectedSkillPaths` / `SyncDetectedMcpPaths` 在配置锁内扫描并一次性 `Commit`；没有可新增项时不写盘；重复点击不会重复添加；写盘失败整份配置不变。MCP 条目显式写入 `config_type` 与 `config_prefix`（空前缀的 dsh/hermes 写 `null`），技能条目写解析后的目录路径。返回 `{added, updatedPaths}`，`added` 按清单顺序。
 5. **不改分发语义。** 自动登记的路径与手动创建的路径完全等价，仍由用户自行在矩阵/来源侧分发技能与服务；不自动安装任何东西。
 
 ## 边界

@@ -28,7 +28,7 @@ func startCapturedProvidersApp(t *testing.T, api API) (*nsgotest.App, *workspace
 	return app, <-ready
 }
 
-func TestPROV02CardEditDeleteConfirmAndBackendError(t *testing.T) {
+func TestPROV02CardEditDeleteConfirmAndDomainError(t *testing.T) {
 	var mu sync.Mutex
 	current := &domain.ProvidersState{
 		ConfigPath: "providers.yaml",
@@ -97,7 +97,7 @@ func TestPROV02CardEditDeleteConfirmAndBackendError(t *testing.T) {
 	app.Press("id:dialog-confirm")
 	app.WaitFor("id:provider-delete-error", time.Second)
 	if !app.Exists("id:provider-delete-error >> text:Claude Code 仍在引用该平台，请先从 Claude Code 移除后再删除平台。") {
-		t.Fatal("delete failure notification missing backend message")
+		t.Fatal("delete failure notification missing domain message")
 	}
 	app.Find("id:provider-delete-dialog")
 	app.Find("id:provider-card-alpha")
@@ -105,7 +105,7 @@ func TestPROV02CardEditDeleteConfirmAndBackendError(t *testing.T) {
 		t.Fatal("delete failure must not use a confirm-dialog error slot")
 	}
 
-	// 后端成功后：先整页重读再关闭确认；只调用 DeleteProvider 后 GetProvidersState。
+	// 域入口成功后：先整页重读再关闭确认；只调用 DeleteProvider 后 GetProvidersState。
 	mu.Lock()
 	removeOnSuccess = true
 	mu.Unlock()
@@ -127,7 +127,7 @@ func TestPROV02CardEditDeleteConfirmAndBackendError(t *testing.T) {
 	}
 }
 
-func TestPROV03UpsertBackendFormErrorStaysInDialog(t *testing.T) {
+func TestPROV03UpsertDomainFormErrorStaysInDialog(t *testing.T) {
 	current := &domain.ProvidersState{
 		ConfigPath: "providers.yaml", Providers: []domain.ProviderView{}, Apps: []domain.ProviderAppState{},
 	}
@@ -152,7 +152,7 @@ func TestPROV03UpsertBackendFormErrorStaysInDialog(t *testing.T) {
 	app.Find("text:Base URL 必须以 http:// 或 https:// 开头：ftp://bad")
 	app.Find("id:provider-edit-dialog")
 	if app.Find("id:provider-id").Text != "custom" || app.Find("id:provider-label").Text != "Custom" || app.Find("id:provider-base-url").Text != "ftp://bad" {
-		t.Fatal("form values should stay after backend error")
+		t.Fatal("form values should stay after domain error")
 	}
 	fail = false
 	app.Press("id:provider-edit-confirm")

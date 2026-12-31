@@ -363,7 +363,7 @@ func TestGrokWarnsDefaultLevelForNonReasoningModel(t *testing.T) {
 	}
 }
 
-// Grok 的 messages 后端固定请求 {base_url}/messages 不补 /v1（grok 1.0.41
+// Grok 的 messages 协议端点固定请求 {base_url}/messages 不补 /v1（grok 1.0.41
 // 实测）：providers.yaml 按 anthropic 生态习惯不带 /v1 时，写入补 /v1，
 // 且反读按同一口径比对、不误判漂移。
 func TestGrokAnthropicBaseURLGetsV1SuffixAndInspectStaysApplied(t *testing.T) {

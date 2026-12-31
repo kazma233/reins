@@ -1,6 +1,6 @@
 // subagent_marker_test.go：跨端分组契约（payload.type="subagent_started"，
-// 前端 timeline-group 据此分组）的形状守卫。三个生产点收成 subagentMarker
-// 一处构造后，契约由这里的直测钉住，不再靠前端注释约定。
+// 界面时间线分组 buildTimelineItems 据此分组）的形状守卫。三个生产点收成
+// subagentMarker 一处构造后，契约由这里的直测钉住，不再靠界面注释约定。
 package session
 
 import "testing"
@@ -43,7 +43,7 @@ func TestSubagentMarkerContract(t *testing.T) {
 	if event.Summary != "Sub-agent session started: Explore" {
 		t.Fatalf("event summary：%q", event.Summary)
 	}
-	// event payload 不带 type：三家现状一致，前端按 kind 分组事件。
+	// event payload 不带 type：三家现状一致，界面按 kind 分组事件。
 	eventPayload, ok := event.Payload.(map[string]any)
 	if !ok {
 		t.Fatalf("event payload 应是对象：%+v", event.Payload)

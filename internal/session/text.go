@@ -55,7 +55,7 @@ func ToolText(payload any) (string, bool) {
 }
 
 // stringifyJSON 对齐 serde_json::to_string_pretty：两空格缩进、无尾随换行、
-// 不做 HTML 转义（serde_json 原样输出 < > &，Go 默认转义会让前端读到的
+// 不做 HTML 转义（serde_json 原样输出 < > &，Go 默认转义会让界面读到的
 // payload 字面量与 Rust 时代不一致）。
 func stringifyJSON(value any) (string, bool) {
 	var buf bytes.Buffer
@@ -95,7 +95,7 @@ func EmptyMessageBlock(_source string, _reason string, payload any) ContentBlock
 }
 
 // MessageErrorBlock：消息没有可见内容、但来源自己给了错误文案（Pi 的
-// errorMessage）：正文放错误文案，让前端按错误样式展示；原始报文留在
+// errorMessage）：正文放错误文案，让界面按错误样式展示；原始报文留在
 // payload 里供展开查看。
 func MessageErrorBlock(errorMessage string, payload any) ContentBlock {
 	isError := true
@@ -136,7 +136,7 @@ func stripEncrypted(value any) any {
 
 // ImageReference：会话里的图片项，各来源字段不同（Codex `image_url`、Pi
 // `data`+`mimeType`、Claude `source.data`/`media_type`、Grok Build `url`），
-// 统一还原成前端能直接用的引用：能拼成 data: URL 的拼成 data: URL，否则
+// 统一还原成界面能直接用的引用：能拼成 data: URL 的拼成 data: URL，否则
 // 原样给出外链/路径。缺字段时不猜：返回 false，调用方仍按未支持块展示
 // 原始报文。
 func ImageReference(item any) (string, bool) {

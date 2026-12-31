@@ -8,6 +8,7 @@ Reins 是管理多个 AI CLI 编码工具的本地桌面应用（NSGo 原生 Go 
 - 业务域纯 Go：`internal/session/`（会话/用量）、`internal/workspace/`（Skills/MCP 分发）、`internal/providers/`（聚合模型配置），共享底座 `internal/support|agents|logger|testsupport/`。三个业务域两两禁止依赖，也不导入 NSGo；跨域工具静态知识（产品名、布局、MCP 格式/SSE、env 重定向）唯一来源是 `internal/agents`（AgentSpec 清单）。
 - 界面层 `internal/ui/`：`app/`（根壳、模式栏、关于页、长生命周期状态所有权）、`shared/`（共享控件/对话框、格式化/错误/异步控制器）、`sessions/`、`usage/`、`workspace/`（Skills + MCP）、`providers/`。界面域包两两禁止依赖；`internal/ui/shared` 不承载业务类型/store，禁止依赖任何 feature。
 - 路由：`internal/ui/app` 是唯一知道全部 feature 的包；其余 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。
+- 用语：同进程两层称「界面层 / 界面」（`internal/ui`）与「业务域 / 域」（`internal/<域>`），域暴露给界面的方法面称「域入口（`service`）」。除「无前端构建链 / 无前端工程」这类明确否定与历史描述外，不用「前端 / 后端」指代当前界面层与业务域。
 - 文档：`docs/architecture.md`、`docs/features/`（功能规格）、`docs/context/bdd-*.md`（BDD 场景）、`docs/context/nsgo-parity-matrix.md`（功能覆盖矩阵与历史迁移记录）、`docs/decisions/`、`docs/runbooks/nsgo-development.md`。
 
 ## 常用命令

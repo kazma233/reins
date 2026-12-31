@@ -120,7 +120,7 @@ func TestGitSkillSourceViewSerializesLastFetchedAt(t *testing.T) {
 	if _, exists := value["last_fetched_at"]; exists {
 		t.Fatalf("不应出现 snake_case 键：%v", value)
 	}
-	// 未填描述时字段整体省略，前端按无标题处理。
+	// 未填描述时字段整体省略，界面按无标题处理。
 	if _, exists := value["description"]; exists {
 		t.Fatalf("未填描述应省略：%v", value)
 	}

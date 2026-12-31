@@ -634,7 +634,7 @@ func TestDaysFromSQLReusesCacheUntilDayChanges(t *testing.T) {
 	}
 
 	// 篡改持久缓存里的 input 总量：再采集读到篡改值，证明没有重查 db。
-	// 缓存 JSON 走 camelCase（与前端契约同形）。
+	// 缓存 JSON 走 camelCase（与界面契约同形）。
 	cacheDB := openSQLite(t, filepath.Join(home, ".reins", UsageDayDBFileName))
 	updated := mustExecRowsAffected(t, cacheDB,
 		`UPDATE usage_day_cache SET days = replace(days, '"inputTokens":1000', '"inputTokens":9999')`)

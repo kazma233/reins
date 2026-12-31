@@ -204,7 +204,7 @@ func TestMergedListingSkipsUnavailableSourcesAndFiltersByQuery(t *testing.T) {
 	}
 }
 
-// 刷新合并视图时 selected_source 为 None（前端映射回"全部"）。
+// 刷新合并视图时 selected_source 为 None（界面映射回"全部"）。
 func TestRefreshWithAllSelectionReturnsMergedPage(t *testing.T) {
 	tempHome := testsupportHomeDir(t)
 	homeGuard(t, tempHome)

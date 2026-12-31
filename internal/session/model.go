@@ -6,7 +6,7 @@
 // 「null」区分，供持久缓存与读取器序列化。
 //
 // 切片约定：wire DTO 的切片字段恒输出 []，构造时必须给 []T{} 而不是 nil——
-// nil 会被 encoding/json 序列化成 null，破坏前端消费契约（wire 测试逐类型
+// nil 会被 encoding/json 序列化成 null，破坏界面消费契约（wire 测试逐类型
 // 钉住该行为）。map 字段同理（nil → null 与 JSON 的 {} 不一致），涉及跨
 // 二进制共读的 UsageHourBucket 用 MarshalJSON 显式归一。
 package session
@@ -124,7 +124,7 @@ type UsageDayPoint struct {
 type UsageSourceStats struct {
 	SourceApp SourceApp       `json:"sourceApp"`
 	Days      []UsageDayPoint `json:"days"`
-	// 今日窗口的小时序列：本地时区今天有消耗的小时，前端补齐 0..23。
+	// 今日窗口的小时序列：本地时区今天有消耗的小时，界面补齐 0..23。
 	TodayHours []UsageHourPoint `json:"todayHours"`
 	// 有消耗记录的会话数；jsonl 来源按产出日桶的转录文件计（resume 段与
 	// subagent 线程是独立文件，与列表页 family 求和口径一致）。
@@ -158,7 +158,7 @@ type UsageHourPoint struct {
 	Usage SessionTokenUsage `json:"usage"`
 }
 
-// UsageStats：全量日序列是唯一事实源，时间窗裁剪与指标推导都在前端完成。
+// UsageStats：全量日序列是唯一事实源，时间窗裁剪与指标推导都在界面完成。
 type UsageStats struct {
 	// 只含当前可用且有数据的来源。
 	Sources []UsageSourceStats `json:"sources"`
@@ -224,7 +224,7 @@ type SessionSummary struct {
 	Cwd             *string   `json:"cwd"`
 	GitBranch       *string   `json:"gitBranch"`
 	TranscriptPath  string    `json:"transcriptPath"`
-	// i64 时间戳经 invoke 以 JSON number 传输，与 Rust ts(type = "number | null") 一致。
+	// i64 时间戳以 JSON number 序列化，与旧 Rust 契约 ts(type = "number | null") 一致。
 	CreatedAt *int64 `json:"createdAt"`
 	UpdatedAt *int64 `json:"updatedAt"`
 	// 列表扫描时聚合；无 usage 数据的来源（GrokBuild）与旧缓存行为 nil。
@@ -248,11 +248,11 @@ type ContentBlock struct {
 	Text       *string `json:"text"`
 	ToolName   *string `json:"toolName"`
 	ToolCallID *string `json:"toolCallId"`
-	// Pi toolResult 等来源携带工具失败标记，读取时原样透出，前端据此展示
+	// Pi toolResult 等来源携带工具失败标记，读取时原样透出，界面据此展示
 	// 失败状态。serde skip → 省略字段。
 	IsError *bool `json:"isError,omitempty"`
-	// payload 保持 opaque（Rust 注释：递归 JsonValue 绑定会让 Vue 的
-	// UnwrapRef 爆 TS2589），nil ≡ serde None ≡ JSON null。
+	// payload 保持 opaque：形状由各来源上游决定，读取器原样透出、界面按需
+	// 解析；nil ≡ serde None ≡ JSON null。
 	Payload any `json:"payload"`
 }
 

@@ -1,7 +1,7 @@
 // skill_distribution.go：技能分发的分发计划——「预演 → 确认 → 执行 → 回执」
 // 的唯一计算。一个单元 = 一条技能路径 × 一个技能源收敛到一个技能集合；来源
 // 更新与路径侧「管理技能」各自拼出单元列表，预演呈现单元的预判结果，执行照
-// 同一份单元列表落盘。计划不保存、不经前端回填：执行命令收到入参后重新算
+// 同一份单元列表落盘。计划不保存、不经界面回填：执行命令收到入参后重新算
 // 一遍，只扫描本地目录、不拉取（决策记录 2026-12-12-skill-distribution-plan.md）。
 package workspace
 
@@ -274,7 +274,7 @@ func pathChangeUnits(store *WorkspaceConfigStore, input SkillPathChangeInput) ([
 }
 
 // PreviewSkillPathChangesInner：路径侧预演，即分发计划的呈现：逐来源给出
-// 冲突与净变化计数，供前端一次性聚合确认。只读本地内容，不拉取。
+// 冲突与净变化计数，供界面一次性聚合确认。只读本地内容，不拉取。
 func PreviewSkillPathChangesInner(
 	store *WorkspaceConfigStore,
 	input SkillPathChangeInput,
