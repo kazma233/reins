@@ -203,6 +203,16 @@ func (vm *workspaceVM) skillSourceBusy(sourceID string) bool {
 	return vm.skillSourceSyncing.Get()[sourceID]
 }
 
+// skillSourceLocked：该来源是否因 Git 拉取而锁定。全局拉取锁定全部 Git
+// 来源；单来源强制更新只锁定该来源自身，其他来源的操作不受影响。
+func (vm *workspaceVM) skillSourceLocked(sourceID string) bool {
+	return vm.skillSourcesSyncing.Get() || vm.skillSourceBusy(sourceID)
+}
+
+func (vm *workspaceVM) skillSourceLockedNow(sourceID string) bool {
+	return vm.skillSourcesSyncing.GetUntracked() || vm.skillSourceSyncing.GetUntracked()[sourceID]
+}
+
 func (vm *workspaceVM) skillSourceError(sourceID string) string {
 	return vm.skillSourceErrors.Get()[sourceID]
 }
@@ -353,7 +363,7 @@ func (vm *workspaceVM) notifySkillSourcesSyncSummary(result *domain.SkillSourceS
 }
 
 func (vm *workspaceVM) refreshSkillSource(source domain.SkillSourceConfigView) {
-	if vm.skillSourcesBusyNow() || vm.running.GetUntracked() {
+	if vm.running.GetUntracked() || vm.skillSourceLockedNow(source.ID) {
 		return
 	}
 	sourceID := source.ID
@@ -381,7 +391,7 @@ type actionOptions[T any] struct {
 	pageLock      bool
 	reload        bool
 	errorFallback string
-	onError       func(string)
+	onError       func(message string, err error)
 	onSuccess     func(T)
 	work          func() (T, error)
 }
@@ -406,7 +416,7 @@ func runAction[T any](vm *workspaceVM, panelCx *core.Scope, opts actionOptions[T
 			}
 			message := shared.ExtractErrorMessage(err, fallback)
 			if alive() && opts.onError != nil {
-				opts.onError(message)
+				opts.onError(message, err)
 			}
 			if pageLock {
 				vm.running.Set(false)

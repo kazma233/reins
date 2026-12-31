@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 
@@ -14,8 +13,9 @@ import (
 )
 
 type diffPreview struct {
-	Previews []domain.ProviderApplyPreview
-	TestID   string
+	Previews   []domain.ProviderApplyPreview
+	TestID     string
+	ApplyNotes map[string][]string
 }
 
 // diffLanguageForPath：NSGo ui/diff 的旧/新文本模式按语言名着色，不按路径
@@ -44,33 +44,22 @@ func (p diffPreview) Render(cx *core.Scope) core.Node {
 		fileNodes := make([]core.Node, 0, len(previewCopy.Files))
 		for fileIndex, file := range previewCopy.Files {
 			fileCopy := file
-			open := core.NewSignal(cx, true)
-			pathText := fileCopy.Path
 			header := ui.ListRow{
-				Leading: core.Icon{SVGFunc: func() *core.SVG {
-					if open.Get() {
-						return lucide.ChevronDown()
-					}
-					return lucide.ChevronRight()
-				}, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: core.ColorTextMuted}},
-				TitleFunc: func() string { return pathText },
-				LabelFunc: func() string { return pathText },
-				OnPress:   func() { open.Set(!open.GetUntracked()) }, Style: core.Style{Position: core.Sticky, Top: core.Pt(0)}.Merge(core.Style{Background: core.ColorSurface}), TestID: "diff-file-toggle-" + itoa(previewIndex) + "-" + itoa(fileIndex),
+				Title:  fileCopy.Path,
+				TestID: "diff-file-path-" + itoa(previewIndex) + "-" + itoa(fileIndex),
 			}
-			body := core.View{
-				Style: core.Style{Padding: core.Edges{Left: listRowTitleIndent, Right: 8, Top: 2, Bottom: 4}, MinWidth: core.Pt(0)},
-				Children: []core.Node{uidiff.View{
-					TestID:       "diff-view-" + itoa(previewIndex) + "-" + itoa(fileIndex),
-					OldValue:     func() string { return fileCopy.OldContent },
-					NewValue:     func() string { return fileCopy.NewContent },
-					LanguageFunc: func() string { return diffLanguageForPath(fileCopy.Path) },
-					FitContent:   true,
-					Style:        core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
-				}},
+			diff := uidiff.View{
+				TestID:       "diff-view-" + itoa(previewIndex) + "-" + itoa(fileIndex),
+				OldValue:     func() string { return fileCopy.OldContent },
+				NewValue:     func() string { return fileCopy.NewContent },
+				LanguageFunc: func() string { return diffLanguageForPath(fileCopy.Path) },
+				FitContent:   true,
+				Style:        core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
 			}
 			fileNode := core.View{
 				TestID:   "diff-file-" + itoa(previewIndex) + "-" + itoa(fileIndex),
-				Children: []core.Node{header, core.Show{When: open.Get, Then: func(*core.Scope) core.Node { return body }}},
+				Style:    core.Style{Gap: 4, MinWidth: core.Pt(0)},
+				Children: []core.Node{header, diff},
 			}
 			fileNodes = append(fileNodes, fileNode)
 		}
@@ -78,6 +67,17 @@ func (p diffPreview) Render(cx *core.Scope) core.Node {
 		headerChildren := []core.Node{shared.SectionTitle(appLabel(previewCopy.App))}
 		if target.Profile != "" {
 			headerChildren = append(headerChildren, profileTag(target, "diff-profile-tag-"+target.key()))
+		}
+		if notes := p.ApplyNotes[target.key()]; len(notes) > 0 {
+			noteNodes := make([]core.Node, 0, len(notes))
+			for _, note := range notes {
+				noteNodes = append(noteNodes, shared.Muted(note))
+			}
+			headerChildren = append(headerChildren, core.View{
+				TestID:   "diff-apply-note-" + target.key(),
+				Style:    core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Children: noteNodes,
+			})
 		}
 		sections = append(sections, core.View{
 			TestID: "diff-preview-app-" + target.key(),

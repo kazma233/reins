@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -143,7 +142,7 @@ func TestPROV22DshProfileTargetsApplySyncAndDrawer(t *testing.T) {
 	app := startProvidersApp(t, api, defaultTestEnv())
 	app.WaitFor("id:provider-card-alpha", time.Second)
 
-	// provider 行已应用 chip 按 profile 拆开，显示 profile 文本但不带鲸鱼 logo。
+	// provider 行已应用 chip 按 profile 拆开，只显示 profile 文本、不带图标。
 	if !app.Exists("id:provider-applied-chip-alpha-dsh-desktop") || !app.Exists("id:provider-applied-chip-alpha-dsh-web") {
 		t.Fatal("dsh profile applied chips missing")
 	}
@@ -159,7 +158,7 @@ func TestPROV22DshProfileTargetsApplySyncAndDrawer(t *testing.T) {
 		}
 	}
 
-	// 应用目标：两个 profile 各一行，带小鲸鱼 + profile tag；选中/批量按目标独立。
+	// 应用目标：两个 profile 各一行，带仅含 profile 名的 tag；每个工具名前有 agent icon；选中/批量按目标独立。
 	app.Press("id:provider-apply-targets-alpha")
 	app.WaitFor("id:provider-apply-target-dialog", time.Second)
 	app.Find("id:apply-target-row-dsh-desktop")
@@ -170,15 +169,19 @@ func TestPROV22DshProfileTargetsApplySyncAndDrawer(t *testing.T) {
 		!app.Exists("id:apply-target-profile-tag-dsh-web >> text:web") {
 		t.Fatal("dsh target profile tags missing")
 	}
-	// 非 DSH 目标无 profile tag；DSH tag 含鲸鱼图标与 profile 文本。
+	if !hasIconDescendant(app.Find("id:apply-target-check-dsh-web")) ||
+		!hasIconDescendant(app.Find("id:apply-target-agent-icon-dsh-desktop")) {
+		t.Fatal("apply target rows must show agent icons before tool names")
+	}
+	if !app.Exists("id:apply-target-check-dsh-web >> text:DeepSeek Harness") {
+		t.Fatal("apply target checkboxes must keep tool names")
+	}
+	// 非 DSH 目标无 profile tag；DSH tag 只保留 profile 文本，不带图标。
 	if app.Exists("id:apply-target-profile-tag-codex") {
 		t.Fatal("non-dsh target must not render a profile tag")
 	}
-	if !hasIconDescendant(app.Find("id:apply-target-profile-tag-dsh-web")) {
-		t.Fatal("dsh profile tag must render the whale icon")
-	}
-	if got := len(dsWhaleSVGMarkup); got == 0 || !strings.Contains(dsWhaleSVGMarkup, "#4D6BFE") {
-		t.Fatalf("dsh favicon asset missing or wrong: %d bytes", got)
+	if hasIconDescendant(app.Find("id:apply-target-profile-tag-dsh-web")) {
+		t.Fatal("dsh profile tag must not render an icon")
 	}
 	app.Press("id:apply-target-check-dsh-web")
 	app.Find("text:批量应用所选（1）")
@@ -235,6 +238,14 @@ func TestPROV22DshProfileTargetsApplySyncAndDrawer(t *testing.T) {
 	app.Find("id:tool-card-dsh-desktop")
 	if !app.Exists("id:tool-profile-tag-dsh-web >> text:web") || !app.Exists("id:tool-profile-tag-dsh-desktop >> text:desktop") {
 		t.Fatal("tool card profile tags missing")
+	}
+	for _, key := range []string{"dsh-web", "dsh-desktop"} {
+		if !app.Exists("id:tool-card-"+key+" >> id:tool-agent-icon-"+key) || !hasIconDescendant(app.Find("id:tool-agent-icon-"+key)) {
+			t.Fatalf("tool card %s missing agent icon before tool name", key)
+		}
+	}
+	if hasIconDescendant(app.Find("id:tool-profile-tag-dsh-web")) {
+		t.Fatal("tool card dsh profile tag must not render an icon")
 	}
 	app.Find("id:tool-entry-dsh-web-reins-alpha")
 	app.Find("id:tool-entry-dsh-desktop-reins-alpha")
@@ -298,7 +309,15 @@ func TestPROV22DshProfileTargetsApplySyncAndDrawer(t *testing.T) {
 	// 同步：两个 profile 都为独立目标，提示/预览/确认输入都带 profile。
 	app.Press("id:provider-sync-alpha")
 	app.WaitFor("id:provider-sync-dialog", time.Second)
-	app.Find("id:provider-sync-dialog >> text:参与同步：DeepSeek Harness · desktop、DeepSeek Harness · web。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。")
+	app.Find("id:provider-sync-hint >> text:勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型与思考等级保持当前值。")
+	for _, key := range []string{"dsh-desktop", "dsh-web"} {
+		if !app.Exists("id:provider-sync-target-"+key) || !hasIconDescendant(app.Find("id:provider-sync-target-agent-icon-"+key)) {
+			t.Fatalf("sync target %s chip missing agent icon", key)
+		}
+	}
+	if !app.Exists("id:provider-sync-target-dsh-web >> text:DeepSeek Harness · web") {
+		t.Fatal("sync target chip must show profile label")
+	}
 	syncPreviewDesktop := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool {
 		return v.App == agents.ProviderDsh && v.Profile == "desktop" && v.PreserveDefaultModel
 	})

@@ -63,6 +63,7 @@ func sourceOptions(st *State) []ui.Option[string] {
 		options = append(options, ui.Option[string]{
 			Value:    string(source.App),
 			Label:    fmt.Sprintf("%s · %d", formatSourceAppName(source.App), source.SessionCount),
+			Leading:  shared.SourceAppIcon(source.App, 14),
 			Disabled: func() bool { return disabled },
 		})
 	}
@@ -346,13 +347,24 @@ func sessionCard(cx *core.Scope, st *State, row core.ListRow) core.Node {
 	sourceNode := core.Show{
 		When: func() bool { return st.selectedSource.Get() == allSources },
 		Then: func(cx *core.Scope) core.Node {
-			return core.Text{
-				ContentFunc: func() string {
-					if item, ok := summary(); ok {
-						return formatSourceAppName(item.SourceApp)
-					}
-					return ""
-				}, Style: noWrap(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						if item, ok := summary(); ok {
+							return shared.SourceAppIcon(item.SourceApp, 12)
+						}
+						return core.Group(nil)
+					}),
+					core.Text{
+						ContentFunc: func() string {
+							if item, ok := summary(); ok {
+								return formatSourceAppName(item.SourceApp)
+							}
+							return ""
+						}, Style: noWrap(ui.TypeCaption).Merge(core.Style{Color: core.ColorTextMuted}),
+					},
+				},
 			}
 		},
 	}

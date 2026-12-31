@@ -185,8 +185,20 @@ func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardIt
 	target := targetOfState(appState)
 	key := target.key()
 	loading := func() bool { return w.runningAction.Get() }
+	headerTitleChildren := make([]core.Node, 0, 2)
+	if spec := agents.SpecByProviderApp(app); spec != nil {
+		headerTitleChildren = append(headerTitleChildren, core.View{
+			TestID:   "tool-agent-icon-" + key,
+			Style:    core.Style{FlexShrink: core.NoShrink},
+			Children: []core.Node{shared.AgentIcon(spec.Key, 16)},
+		})
+	}
+	headerTitleChildren = append(headerTitleChildren, core.Text{Content: appLabel(app), Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})})
 	headerLeft := []core.Node{
-		core.Text{Content: appLabel(app), Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
+		core.View{
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+			Children: headerTitleChildren,
+		},
 	}
 	if target.Profile != "" {
 		headerLeft = append(headerLeft, profileTag(target, "tool-profile-tag-"+key))

@@ -400,6 +400,16 @@ var AgentSpecs = []AgentSpec{
 	},
 }
 
+// SpecByKey：规范键 → AgentSpec；缺失返回 nil。
+func SpecByKey(key string) *AgentSpec {
+	for i := range AgentSpecs {
+		if AgentSpecs[i].Key == key {
+			return &AgentSpecs[i]
+		}
+	}
+	return nil
+}
+
 // SpecByProviderApp：providers 域键 → AgentSpec；缺失返回 nil。
 func SpecByProviderApp(app ProviderApp) *AgentSpec {
 	for i := range AgentSpecs {

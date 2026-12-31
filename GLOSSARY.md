@@ -47,7 +47,7 @@ _Avoid_: 路径主键、transcript key
 ### 工作区（workspace 域）
 
 **技能路径（skill path）**：
-接受 skills 分发的一个命名目录条目：技能以目录链接装入，同步、冲突预演与卸载的物理语义都挂在这条路径上。路径侧「管理技能」是查看与精调该路径内容的主入口；来源侧只批量更新/移除已关联路径。skills 与 MCP 各自独立配置，互不引用。
+接受 skills 分发的一个命名目录条目：技能以目录链接装入，同步、冲突预演与卸载的物理语义都挂在这条路径上。路径侧「管理技能」是查看与精调该路径内容的主入口；来源侧只批量更新/移除已关联路径。skills 与 MCP 各自独立配置，互不引用。通过项目内快捷拼接选定工具时条目可带 `agent`（工具规范键），此后名称固定为项目根目录文件夹名并在列表显示工具图标，不可编辑。
 _Avoid_: 目标、target（已废弃的旧概念）、容器
 
 **技能路径内容（skill path content）**：
@@ -63,7 +63,7 @@ _Avoid_: 未知技能（未知还包含非受管链接）、未注册技能
 _Avoid_: 全部路径、项目列表
 
 **MCP 路径（MCP path）**：
-接受 MCP 分发的一份命名条目：MCP 配置文件路径 + 格式 writer + 前缀。与技能路径互不约束。
+接受 MCP 分发的一份命名条目：MCP 配置文件路径 + 格式 writer + 前缀。与技能路径互不约束。`agent` 字段与技能路径同义，绑定工具后名称固定为项目根目录文件夹名。
 _Avoid_: 目标、target（已废弃的旧概念）
 
 **目标（target）**：
@@ -91,7 +91,7 @@ _Avoid_: 继承（只在需要强调来源时使用）、写穿（这是个动�
 _Avoid_: 禁用（已废弃的启停概念）、忽略
 
 **技能源（skill source）**：
-workspace 管理的 skill 来源（git 或本地目录），负责发现、同步、导入与分发。来源侧「更新关联」按该来源的 include patterns 收敛已关联路径；git 来源缓存通过 `git clone --depth 1` 浅克隆建立与替换，进入 Skills 顶层页按全局 12 小时上次拉取时间检查一次（全部 git 来源逐个刷新），来源子页页头可手动「全部拉取」、每个 git 来源行可「强制更新」单个来源；其他使用路径一律只读本地缓存，不检查新鲜度、不自动拉取。
+workspace 管理的 skill 来源（git 或本地目录），负责发现、同步、导入与分发。来源侧「更新关联」按该来源的 include patterns 收敛已关联路径；git 来源缓存通过 `git clone --depth 1` 浅克隆建立与替换，进入 Skills 顶层页按全局 12 小时上次拉取时间检查一次（全部 git 来源逐个刷新），来源子页按本地 / Git 分类同页切换，Git 分类表头可手动「全部拉取」与「导出」、每个 git 来源行可「更新」单个来源；其他使用路径一律只读本地缓存，不检查新鲜度、不自动拉取。
 _Avoid_: skill 仓库
 
 **来源更新（source update）**：
@@ -133,5 +133,5 @@ DeepSeek Harness 在 `$DSH_HOME/profiles/<name>/` 下的一份独立运行组合
 _Avoid_: 配置档案、工作区（workspace 域已有专指）
 
 **目标条目（provider target）**：
-providers 域一次应用/反显/同步/移除的目标身份 `(app, profile)`：非 DSH 工具的 profile 恒为空串；DSH 按每个发现的 profile 展开成独立条目，界面固定以小鲸鱼 + profile name tag 标识。
+providers 域一次应用/反显/同步/移除的目标身份 `(app, profile)`：非 DSH 工具的 profile 恒为空串；DSH 按每个发现的 profile 展开成独立条目，界面固定以仅含 profile 名的 profile name tag 标识。
 _Avoid_: 工具条目（工具清单条目另有专指）、环境（单独使用太泛）

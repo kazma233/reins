@@ -45,18 +45,12 @@ func TestConfigProblemsRules(t *testing.T) {
 }
 
 func TestSkillPathModelHelpers(t *testing.T) {
-	errors := buildSkillPathErrors(" ", " ")
+	errors := buildSkillPathErrors(" ", " ", "")
 	if errors["name"] != "请填写条目名。" || errors["dir"] != "请填写技能目录，或先选一个预设。" {
 		t.Fatalf("errors = %+v", errors)
 	}
-	if len(buildSkillPathErrors("x", "/y")) != 0 {
+	if len(buildSkillPathErrors("x", "/y", "")) != 0 {
 		t.Fatal("filled form should pass validation")
-	}
-	if got := uniquePathName("app · Claude", []string{"app · Claude", "app · Claude (2)"}); got != "app · Claude (3)" {
-		t.Fatalf("uniquePathName = %q", got)
-	}
-	if got := uniquePathName("app", []string{"other"}); got != "app" {
-		t.Fatalf("free name = %q", got)
 	}
 	if formatMcpTransport(domain.TransportStdio) != "本地命令（stdio）" || formatMcpTransport(domain.TransportHTTP) != "HTTP" || formatMcpTransport(domain.TransportSSE) != "SSE" {
 		t.Fatal("transport labels mismatch")
@@ -123,8 +117,8 @@ func TestBuildSkillSourcesBatchJSON(t *testing.T) {
 func TestSkillDirLinkMapAndTone(t *testing.T) {
 	linked := "codex"
 	inspection := &domain.WorkspaceInspection{SkillPaths: []domain.SkillPathInspection{
-		{Name: "codex", DirExists: true, DirState: domain.SkillPathDirReady, DirStateDetail: "目录存在，可正常访问。", DirLink: nil},
-		{Name: "alias", DirExists: true, DirState: domain.SkillPathDirAlias, DirStateDetail: "目录是软链接。", DirLink: &domain.SkillDirLinkView{LinkedPathID: &linked, LinkTarget: "/home/.codex/skills"}},
+		{ID: "codex", Name: "codex", DirExists: true, DirState: domain.SkillPathDirReady, DirStateDetail: "目录存在，可正常访问。", DirLink: nil},
+		{ID: "alias", Name: "alias", DirExists: true, DirState: domain.SkillPathDirAlias, DirStateDetail: "目录是软链接。", DirLink: &domain.SkillDirLinkView{LinkedPathID: &linked, LinkTarget: "/home/.codex/skills"}},
 	}}
 	m := buildSkillDirLinkMap(inspection)
 	if m["codex"].Place != "" || m["codex"].State != domain.SkillPathDirReady || m["codex"].Exists != true {
@@ -353,9 +347,9 @@ func TestMcpMatrixRules(t *testing.T) {
 		{Name: "beta", Transport: domain.TransportHTTP},
 	}
 	paths := []domain.McpPathView{
-		{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
-		{Name: "pi", ConfigPath: "/tmp/pi/mcp.json", ConfigPrefix: "mcpServers", PrefixRequired: true, SSEUnsupported: true},
-		{Name: "zcode", ConfigPath: "/tmp/zcode.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+		{ID: "claude", Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+		{ID: "pi", Name: "pi", ConfigPath: "/tmp/pi/mcp.json", ConfigPrefix: "mcpServers", PrefixRequired: true, SSEUnsupported: true},
+		{ID: "zcode", Name: "zcode", ConfigPath: "/tmp/zcode.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
 	}
 	inspection := &domain.WorkspaceInspection{Mcps: []domain.McpInspection{
 		{Name: "alpha", Paths: []domain.McpPathStateInspection{
@@ -453,6 +447,35 @@ func TestMcpMatrixRules(t *testing.T) {
 	pruned := m.pruneChecked(mcpCheckedCells{"alpha": {"claude": true, "nonexistent": true}, "pi-remote": {"claude": true, "pi": true}})
 	if !isCellChecked(pruned, "alpha", "claude") || isCellChecked(pruned, "alpha", "nonexistent") || isCellChecked(pruned, "pi-remote", "pi") || isCellChecked(pruned, "pi-remote", "claude") {
 		t.Fatalf("prune wrong: %+v", pruned)
+	}
+}
+
+// 同名不同工具的路径按存储键区分矩阵列、可选集合与默认勾选。
+func TestMcpMatrixKeysPathsByStorageID(t *testing.T) {
+	servers := []domain.McpConfigView{{Name: "alpha", Transport: domain.TransportStdio}}
+	paths := []domain.McpPathView{
+		{ID: "my-app", Name: "my-app", ConfigPath: "/a/.mcp.json", ConfigPrefix: "mcpServers", PrefixRequired: true, Agent: "claude"},
+		{ID: "my-app · codex", Name: "my-app", ConfigPath: "/b/.codex/config.toml", ConfigPrefix: "mcp_servers", PrefixRequired: true, Agent: "codex"},
+	}
+	inspection := &domain.WorkspaceInspection{Mcps: []domain.McpInspection{{Name: "alpha", Paths: []domain.McpPathStateInspection{
+		{PathID: "my-app", State: domain.PathStatePresent},
+		{PathID: "my-app · codex", State: domain.PathStatePresent},
+	}}}}
+	doc := &domain.WorkspaceConfigDocument{Config: &domain.WorkspaceConfigView{Mcps: servers, McpPaths: paths}}
+	m := newMcpMatrix(doc, inspection)
+	if got := m.path("my-app · codex"); got == nil || got.ID != "my-app · codex" || got.Name != "my-app" {
+		t.Fatalf("path lookup by storage key failed: %+v", got)
+	}
+	if got := m.selectablePathIDs("alpha"); len(got) != 2 || got[0] != "my-app" || got[1] != "my-app · codex" {
+		t.Fatalf("selectable path IDs = %v", got)
+	}
+	cells := m.allSelectableCells()
+	if len(cells) != 2 || cells[0].PathID != "my-app" || cells[1].PathID != "my-app · codex" {
+		t.Fatalf("all selectable cells = %+v", cells)
+	}
+	checked := defaultCheckedCells(servers, paths, buildMcpCellStates(inspection))
+	if !isCellChecked(checked, "alpha", "my-app") || !isCellChecked(checked, "alpha", "my-app · codex") {
+		t.Fatalf("default checked must key by storage ID: %+v", checked)
 	}
 }
 

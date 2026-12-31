@@ -38,8 +38,9 @@ func buildWorkspaceSkillScan(store *WorkspaceConfigStore, config *ResolvedManage
 	overviews := make([]SkillPathOverview, 0, len(options))
 	for i := range options {
 		option := &options[i]
-		path := config.SkillPaths[option.Name]
+		path := config.SkillPaths[option.ID]
 		overview := SkillPathOverview{
+			ID:            option.ID,
 			Name:          option.Name,
 			Dir:           option.Dir,
 			DirExists:     path != nil && pathExistsFollow(path.Dir),
@@ -99,14 +100,14 @@ func buildWorkspaceSkillScan(store *WorkspaceConfigStore, config *ResolvedManage
 // BuildSkillPathContent：单条技能路径的完整内容（管理弹窗）。别名路径也
 // 返回内容只读展示；是否允许写由前端按 dirLinkTarget 判定，后端写命令会
 // 再次拒绝。
-func BuildSkillPathContent(store *WorkspaceConfigStore, pathName string) (*SkillPathContent, error) {
+func BuildSkillPathContent(store *WorkspaceConfigStore, pathID string) (*SkillPathContent, error) {
 	config, err := store.Parse()
 	if err != nil {
 		return nil, err
 	}
-	path := config.skillPathByName(pathName)
+	path := config.skillPathByName(pathID)
 	if path == nil {
-		return nil, pathUnavailable(pathName)
+		return nil, pathUnavailable(pathID)
 	}
 	sources, err := buildSkillLinkSources(store, config)
 	if err != nil {
@@ -114,7 +115,8 @@ func BuildSkillPathContent(store *WorkspaceConfigStore, pathName string) (*Skill
 	}
 
 	content := &SkillPathContent{
-		Name:           pathName,
+		ID:             path.ID,
+		Name:           path.Name,
 		Dir:            support.DisplayPath(path.Dir),
 		DirExists:      pathExistsFollow(path.Dir),
 		Links:          []SkillLinkAssociation{},
@@ -126,7 +128,7 @@ func BuildSkillPathContent(store *WorkspaceConfigStore, pathName string) (*Skill
 		return nil, err
 	}
 	for i := range entries {
-		if entries[i].name != pathName {
+		if entries[i].name != pathID {
 			continue
 		}
 		if entries[i].link.IsLink {

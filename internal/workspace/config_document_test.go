@@ -152,8 +152,8 @@ func TestDeleteMcpPathWithoutCleanupIgnoresInvalidEntries(t *testing.T) {
     config_type: common
 `, filepath.Join(root, "claude.json")))
 
-	if _, err := DeleteMcpPathInner(store, "claude", false); err != nil {
-		t.Fatalf("不带清理的删除只看登记：%v", err)
+	if _, err := DeleteMcpPathInner(store, "claude"); err != nil {
+		t.Fatalf("删除只看登记：%v", err)
 	}
 	rawContent := readFileT(t, store.ConfigPath())
 	var raw RawManagerConfig
@@ -168,8 +168,8 @@ func TestDeleteMcpPathWithoutCleanupIgnoresInvalidEntries(t *testing.T) {
 	}
 }
 
-func TestDeleteMcpPathCleanupOnlyNeedsItselfResolvable(t *testing.T) {
-	store, root := newTestStore(t, "config-delete-mcp-path-cleanup")
+func TestDeleteMcpPathDoesNotTouchToolConfig(t *testing.T) {
+	store, root := newTestStore(t, "config-delete-mcp-path-no-cleanup")
 	claudeConfig := filepath.Join(root, "claude.json")
 	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
   claude:
@@ -183,19 +183,12 @@ mcps:
 %s`, claudeConfig, stdioMcp("srv", "node")))
 	writeFileT(t, claudeConfig, `{"mcpServers": {"srv": {"type": "stdio", "command": "node"}}}`)
 
-	// 清的是这一条路径自己的配置文件：别的条目解析不了不影响清理预演与带清理的删除。
-	preview, err := PreviewMcpPathCleanupInner(store, "claude")
-	if err != nil {
-		t.Fatalf("preview: %v", err)
+	// 删除只移除登记，不主动删除任何工具配置文件里的 MCP 条目。
+	if _, err := DeleteMcpPathInner(store, "claude"); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
-	if !equalStrings(preview.ServerNames, []string{"srv"}) {
-		t.Fatalf("清理预演：%v", preview.ServerNames)
-	}
-	if _, err := DeleteMcpPathInner(store, "claude", true); err != nil {
-		t.Fatalf("delete with cleanup: %v", err)
-	}
-	if strings.Contains(readFileT(t, claudeConfig), "srv") {
-		t.Fatalf("该路径配置文件里的条目应已清理：%s", readFileT(t, claudeConfig))
+	if !strings.Contains(readFileT(t, claudeConfig), "srv") {
+		t.Fatalf("删除 MCP 路径不应改动工具配置文件：%s", readFileT(t, claudeConfig))
 	}
 	rawContent := readFileT(t, store.ConfigPath())
 	var raw RawManagerConfig
@@ -207,34 +200,24 @@ mcps:
 	}
 }
 
-func TestDeleteMcpPathWithCleanupRejectsUnresolvableSelf(t *testing.T) {
-	store, root := newTestStore(t, "config-delete-mcp-path-cleanup-self")
+func TestDeleteMcpPathAllowsUnresolvableEntry(t *testing.T) {
+	store, root := newTestStore(t, "config-delete-mcp-path-broken-self")
 	writeFileT(t, store.ConfigPath(), fmt.Sprintf(`mcp_paths:
   broken:
     config_path: %s
     config_type: common
 `, filepath.Join(root, "broken.json")))
 
-	// 带清理清的是它自己，自己解析不了就如实报错；不带清理就能只删登记。
-	_, err := DeleteMcpPathInner(store, "broken", true)
-	if err == nil ||
-		!strings.Contains(err.Error(), "不能清理它的配置文件") ||
-		!strings.Contains(err.Error(), "config_prefix 不能为空") ||
-		!strings.Contains(err.Error(), "只删除登记") {
-		t.Fatalf("error：%v", err)
+	if _, err := DeleteMcpPathInner(store, "broken"); err != nil {
+		t.Fatalf("问题条目本身应可删除：%v", err)
 	}
 	rawContent := readFileT(t, store.ConfigPath())
 	var raw RawManagerConfig
 	if err := unmarshalRawManagerConfig(rawContent, &raw); err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if _, exists := raw.McpPaths["broken"]; !exists {
-		t.Fatal("报错时登记应原样保留")
-	}
-
-	// 不带清理只删登记：它自己解析不了也删得掉。
-	if _, err := DeleteMcpPathInner(store, "broken", false); err != nil {
-		t.Fatalf("不带清理时问题条目本身应可删除：%v", err)
+	if _, exists := raw.McpPaths["broken"]; exists {
+		t.Fatal("条目应已删除")
 	}
 }
 

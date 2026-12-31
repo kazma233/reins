@@ -184,7 +184,7 @@ func (c *ResolvedManagerConfig) skipReason(name string) (*PathSkip, error) {
 
 // skillDirLinkEntry：skillDirLinks 的三元组元素。
 type skillDirLinkEntry struct {
-	name string
+	name string // 条目 ID（存储键；与展示名可不同）
 	path *ResolvedSkillPath
 	link SkillDirLink
 }
@@ -197,17 +197,17 @@ func (c *ResolvedManagerConfig) skillDirLinks() ([]skillDirLinkEntry, error) {
 	// 受管落点 → 条目名。归属比较按「链接自身路径」算：对目录链接
 	// canonicalize 会解析到另一端，别名就会与它的目标撞进同一个 key。
 	dirToPath := map[string]string{}
-	for _, name := range sortedKeys(c.SkillPaths) {
-		path := c.SkillPaths[name]
+	for _, id := range sortedKeys(c.SkillPaths) {
+		path := c.SkillPaths[id]
 		key := normalizeOwnDir(path.Dir)
 		if _, exists := dirToPath[key]; !exists {
-			dirToPath[key] = name
+			dirToPath[key] = id
 		}
 	}
 
 	entries := make([]skillDirLinkEntry, 0, len(c.SkillPaths))
-	for _, name := range sortedKeys(c.SkillPaths) {
-		path := c.SkillPaths[name]
+	for _, id := range sortedKeys(c.SkillPaths) {
+		path := c.SkillPaths[id]
 		linked, err := readSkillDirLink(path.Dir)
 		if err != nil {
 			return nil, err
@@ -221,7 +221,7 @@ func (c *ResolvedManagerConfig) skillDirLinks() ([]skillDirLinkEntry, error) {
 				link.HasLinkedPath = true
 			}
 		}
-		entries = append(entries, skillDirLinkEntry{name: name, path: path, link: link})
+		entries = append(entries, skillDirLinkEntry{name: id, path: path, link: link})
 	}
 	return entries, nil
 }

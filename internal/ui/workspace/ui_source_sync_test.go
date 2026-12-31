@@ -101,7 +101,7 @@ func TestSKILLS20SkillsEntryAutoSyncDueAndHomeMarquee(t *testing.T) {
 	}
 
 	// 来源子页页头右侧有全局拉取按钮与全局上次拉取时间。
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:skills-sync-sources")
 	if !app.Exists("id:skills-sync-sources >> text:全部拉取") {
 		t.Fatal("全局拉取按钮文案应为「全部拉取」")
@@ -144,7 +144,7 @@ func TestSKILLS20SkillSyncSkippedWhenNotDueOrNoGitOrMcp(t *testing.T) {
 	}
 	apiLocal := newFakeAPI(localOnly)
 	appLocal := startSkillsView(t, apiLocal)
-	openSkillSources(t, appLocal)
+	openGitSourcesTab(t, appLocal)
 	if apiLocal.count("SyncSkillSources") != 0 {
 		t.Fatalf("没有 git 来源不应触发全局拉取：%d", apiLocal.count("SyncSkillSources"))
 	}
@@ -178,9 +178,6 @@ func TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence(t *testing
 		syncTestSource("s2", "来源二", &recent, 1),
 		{Type: "local", ID: "local", RootPath: "/local/skills", Label: "本地来源", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(0)},
 	}
-	state.Document.Validation = domain.ValidationReport{Valid: false, Problems: []domain.ConfigProblem{
-		{Kind: domain.ConfigEntrySkillSource, ID: "bad", Message: "skill source 缺少 repo"},
-	}, Warnings: []string{}}
 	api := newFakeAPI(state)
 	api.onPreviewSourceAssociatedUpdate = func(sourceID string) (*domain.SourceAssociatedUpdatePreview, error) {
 		return &domain.SourceAssociatedUpdatePreview{Paths: []domain.SourceAssociatedUpdatePath{{PathID: "codex", Dir: "/codex", AddCount: 1}}, Warnings: []string{}}, nil
@@ -201,7 +198,7 @@ func TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence(t *testing
 		}, nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:skills-sources-last-fetched")
 	if got := app.Find("id:skills-sources-last-fetched").Text; got != "上次拉取："+shared.FormatTimestampValue(recent) {
 		t.Fatalf("初始全局上次拉取时间 = %q", got)
@@ -221,9 +218,6 @@ func TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence(t *testing
 	// 来源管理操作全部禁用。
 	if app.Enabled("id:source-card-edit-0") || app.Enabled("id:source-force-update-0") || app.Enabled("id:source-force-update-1") {
 		t.Fatal("拉取中来源编辑与强制更新按钮应禁用")
-	}
-	if app.Enabled("id:config-problem-delete") {
-		t.Fatal("拉取中问题来源删除按钮应禁用")
 	}
 	// 其他操作不被拉取锁定。
 	if !app.Enabled("id:source-manage-0") || !app.Enabled("id:skills-add-source") || !app.Enabled("id:skills-export-json") {
@@ -265,15 +259,15 @@ func TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence(t *testing
 
 	// 首页↔来源子页切换保留失败状态；来源子页显示新的全局时间，失败来源按钮
 	// 转警告态，hover 显示错误原因；其余操作恢复可用。
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.WaitUntil(2*time.Second, func() bool {
 		return app.Find("id:skills-sources-last-fetched").Text == "上次拉取："+shared.FormatTimestampValue(newTs)
 	})
 	if !app.Enabled("id:skills-sync-sources") || !app.Enabled("id:source-force-update-0") || !app.Enabled("id:source-force-update-1") {
 		t.Fatal("拉取完成后来源管理操作应恢复可用")
 	}
-	if !app.Enabled("id:source-card-edit-0") || !app.Enabled("id:config-problem-delete") {
-		t.Fatal("拉取完成后编辑/删除应恢复可用")
+	if !app.Enabled("id:source-card-edit-0") {
+		t.Fatal("拉取完成后编辑应恢复可用")
 	}
 	waitExists(t, app, "id:source-force-update-border-1-warning")
 	if app.Exists("id:source-force-update-border-0-warning") {
@@ -290,7 +284,7 @@ func TestSKILLS20GlobalSyncLocksSourceManagementFailureAndPersistence(t *testing
 	// 再回首页仍保持警告边框，再进来源子页警告按钮仍在。
 	backToSkillsHome(t, app)
 	waitExists(t, app, "id:skills-open-sources-border-warning")
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:source-force-update-border-1-warning")
 }
 
@@ -328,7 +322,7 @@ func TestSKILLS20SyncFailureStateClearsAfterLeavingTopLevelTab(t *testing.T) {
 	if app.Exists("id:skills-open-sources-border-warning") || app.Exists("id:skills-open-sources-border-marquee") {
 		t.Fatal("切换顶层 tab 后应清空 Skills 来源失败状态")
 	}
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	if app.Exists("id:source-force-update-border-0-warning") {
 		t.Fatal("重新进入 Skills 后来源强制更新按钮不应保留旧警告态")
 	}
@@ -357,7 +351,7 @@ func TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry(t *testing.T) {
 		return nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:source-force-update-0")
 	waitExists(t, app, "id:skills-sources-last-fetched")
 	initialFetchedText := app.Find("id:skills-sources-last-fetched").Text
@@ -375,8 +369,11 @@ func TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry(t *testing.T) {
 	if api.count("SyncSkillSources") != 0 {
 		t.Fatal("单来源强制更新不能触发全局拉取")
 	}
-	if app.Enabled("id:skills-sync-sources") || app.Enabled("id:source-force-update-0") || app.Enabled("id:source-force-update-1") || app.Enabled("id:source-card-edit-0") {
-		t.Fatal("单来源更新中应禁用全局拉取、其他强制更新与编辑")
+	if app.Enabled("id:skills-sync-sources") || app.Enabled("id:source-force-update-0") || app.Enabled("id:source-card-edit-0") {
+		t.Fatal("单来源更新中应禁用全局拉取与该来源自身的编辑/更新")
+	}
+	if !app.Enabled("id:source-force-update-1") || !app.Enabled("id:source-card-edit-1") {
+		t.Fatal("单来源更新中其他 Git 来源的操作不应受影响")
 	}
 	if !app.Enabled("id:source-manage-0") || !app.Enabled("id:skills-add-source") || !app.Enabled("id:skills-export-json") {
 		t.Fatal("单来源更新中不应禁用管理关联、新增来源或导出 JSON")
@@ -421,7 +418,7 @@ func TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry(t *testing.T) {
 
 	backToSkillsHome(t, app)
 	waitExists(t, app, "id:skills-open-sources-border-warning")
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	api.onRefreshGitSkillSource = func(sourceID string) error { return nil }
 	app.Press("id:source-force-update-1")
 	waitExists(t, app, "id:skills-source-refresh >> text:来源「来源二」已更新。")
@@ -431,6 +428,167 @@ func TestSKILLS20PerSourceForceUpdateIsolationAndErrorRetry(t *testing.T) {
 	}
 	backToSkillsHome(t, app)
 	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:skills-open-sources-border-warning") })
+}
+
+// 全局 Git 拉取期间本地来源不受影响：仍可打开编辑、保存与删除确认。
+func TestSKILLS20LocalSourceEditableDuringGitSync(t *testing.T) {
+	recent := testClockBase.Add(-time.Hour).UnixMilli()
+	state := emptyState()
+	state.SkillSourcesLastFetchedAt = &recent
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		syncTestSource("s1", "来源一", &recent, 1),
+		{
+			Type: "local", ID: "local", RootPath: "/local/skills", Label: "/local/skills",
+			Description:         new("本地来源"),
+			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1),
+		},
+	}
+	api := newFakeAPI(state)
+	api.onDiscoverLocalSkills = func(path string) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{
+			DiscoveryID: "d-local", Repo: path, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+			Skills: []domain.DiscoveredSkill{}, ExcludedSkills: []domain.DiscoveredSkill{},
+		}, nil
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	releasePull := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releasePull()
+	api.onSyncSkillSources = func(force bool) (*domain.SkillSourceSyncResult, error) {
+		startOnce.Do(func() { close(started) })
+		<-release
+		return &domain.SkillSourceSyncResult{Refreshed: true, FetchedAt: &recent, Failed: []domain.SkillSourceSyncFailure{}}, nil
+	}
+	app := startSkillsView(t, api)
+	openGitSourcesTab(t, app)
+	waitExists(t, app, "id:skills-sync-sources")
+	app.Press("id:skills-sync-sources")
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("全局拉取未开始")
+	}
+	if app.Enabled("id:source-card-edit-0") {
+		t.Fatal("Git 拉取中 Git 来源编辑应禁用")
+	}
+
+	openLocalSourcesTab(t, app)
+	waitExists(t, app, "id:source-card-edit-0")
+	if !app.Enabled("id:source-card-edit-0") {
+		t.Fatal("Git 拉取中本地来源仍应可编辑")
+	}
+	app.Press("id:source-card-edit-0")
+	waitExists(t, app, "id:source-edit-dialog")
+	if !app.Exists("id:source-edit-submit >> text:保存") || app.Exists("id:source-edit-submit >> text:保存并同步") {
+		t.Fatal("来源编辑主按钮应写「保存」")
+	}
+	if !app.Enabled("id:source-edit-description") || !app.Enabled("id:source-edit-submit") || !app.Enabled("id:source-edit-delete") {
+		t.Fatal("Git 拉取中本地来源编辑弹窗字段与操作应可用")
+	}
+	app.Clear("id:source-edit-description")
+	app.Type("id:source-edit-description", "新的本地来源")
+	app.Press("id:source-edit-submit")
+	waitGone(t, app, "id:source-edit-dialog")
+	updateArgs := api.args("UpdateSkillSource")
+	if len(updateArgs) != 1 {
+		t.Fatalf("UpdateSkillSource args = %#v", updateArgs)
+	}
+	input, ok := updateArgs[0].(domain.SkillSourceMutationInput)
+	if !ok || input.SourceID != "local" || input.Description == nil || *input.Description != "新的本地来源" {
+		t.Fatalf("UpdateSkillSource input = %#v", updateArgs[0])
+	}
+
+	// 本地来源删除确认同样不被 Git 拉取禁用。
+	app.Press("id:source-card-edit-0")
+	waitExists(t, app, "id:source-edit-dialog")
+	app.Press("id:source-edit-delete")
+	waitExists(t, app, "id:source-delete-dialog")
+	if !app.Enabled("id:dialog-confirm") || !app.Enabled("id:dialog-cancel") {
+		t.Fatal("Git 拉取中本地来源删除确认按钮应可用")
+	}
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:source-delete-dialog")
+
+	releasePull()
+	waitExists(t, app, "id:skills-sources-sync >> text:Skills 源更新完成：成功更新 1 个来源。")
+}
+
+// 单来源「更新」只锁定该来源自身；其他 Git 来源仍可编辑、删除确认与发起更新，
+// 按钮文案为「更新」。
+func TestSKILLS20PerSourceUpdateDoesNotLockOtherGitSources(t *testing.T) {
+	recent := testClockBase.Add(-time.Hour).UnixMilli()
+	state := emptyState()
+	state.SkillSourcesLastFetchedAt = &recent
+	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
+		syncTestSource("s1", "来源一", &recent, 1),
+		syncTestSource("s2", "来源二", &recent, 1),
+	}
+	api := newFakeAPI(state)
+	api.onDiscoverGitSkills = func(repo string, ref *string, refresh bool) (*domain.SkillDiscoveryResultView, error) {
+		return &domain.SkillDiscoveryResultView{
+			DiscoveryID: "d-git", Repo: repo, Ref: ref, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
+			Skills: []domain.DiscoveredSkill{}, ExcludedSkills: []domain.DiscoveredSkill{},
+		}, nil
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	releasePull := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releasePull()
+	api.onRefreshGitSkillSource = func(sourceID string) error {
+		if sourceID == "s1" {
+			startOnce.Do(func() { close(started) })
+			<-release
+		}
+		return nil
+	}
+	app := startSkillsView(t, api)
+	openGitSourcesTab(t, app)
+	waitExists(t, app, "id:source-force-update-0")
+	if !app.Exists("id:source-force-update-0 >> text:更新") || app.Exists("id:source-force-update-0 >> text:强制更新") {
+		t.Fatal("来源行更新按钮文案应为「更新」")
+	}
+	app.Press("id:source-force-update-0")
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("单来源更新未开始")
+	}
+	if app.Enabled("id:source-force-update-0") || app.Enabled("id:source-card-edit-0") {
+		t.Fatal("正在更新的来源自身应禁用编辑与更新")
+	}
+	if app.Exists("id:source-force-update-0 >> text:更新中...") {
+		t.Fatal("更新按钮 busy 时只显示转圈，不显示忙碌文案")
+	}
+	if !app.Enabled("id:source-force-update-1") || !app.Enabled("id:source-card-edit-1") {
+		t.Fatal("单来源更新中其他 Git 来源的操作不应受影响")
+	}
+
+	// 其他 Git 来源可正常打开编辑弹窗，字段与删除确认可用。
+	app.Press("id:source-card-edit-1")
+	waitExists(t, app, "id:source-edit-dialog")
+	if !app.Enabled("id:source-edit-description") || !app.Enabled("id:source-edit-submit") {
+		t.Fatal("其他 Git 来源的编辑字段应可用")
+	}
+	app.Press("id:source-edit-delete")
+	waitExists(t, app, "id:source-delete-dialog")
+	if !app.Enabled("id:dialog-confirm") || !app.Enabled("id:dialog-cancel") {
+		t.Fatal("其他 Git 来源的删除确认应可用")
+	}
+	app.Press("id:dialog-cancel")
+	waitGone(t, app, "id:source-delete-dialog")
+
+	// 其他 Git 来源可独立发起更新。
+	app.Press("id:source-force-update-1")
+	waitExists(t, app, "id:skills-source-refresh >> text:来源「来源二」已更新。")
+	got := api.args("RefreshGitSkillSource")
+	if len(got) != 1 || got[0] != "s2" {
+		t.Fatalf("其他来源更新参数 = %#v", got)
+	}
+
+	releasePull()
+	waitExists(t, app, "id:skills-source-refresh >> text:来源「来源一」已更新。")
 }
 
 // 命令级错误：常驻错误通知 + 首页警告边框；随后一次非错误返回（含未刷新）
@@ -447,7 +605,7 @@ func TestSKILLS20CommandErrorNotificationAndClear(t *testing.T) {
 		return nil, errString("磁盘只读")
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.Press("id:skills-sync-sources")
 	waitExists(t, app, "id:skills-sources-sync-error >> text:磁盘只读")
 	app.Advance(4 * time.Second)
@@ -461,7 +619,7 @@ func TestSKILLS20CommandErrorNotificationAndClear(t *testing.T) {
 	api.onSyncSkillSources = func(force bool) (*domain.SkillSourceSyncResult, error) {
 		return &domain.SkillSourceSyncResult{Refreshed: false, FetchedAt: &recent, Failed: []domain.SkillSourceSyncFailure{}}, nil
 	}
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.Press("id:skills-sync-sources")
 	app.WaitUntil(2*time.Second, func() bool { return app.Enabled("id:skills-sync-sources") })
 	backToSkillsHome(t, app)
@@ -491,7 +649,7 @@ func TestSKILLS20AllFailedSummaryAndSuccessClearsSourceErrors(t *testing.T) {
 		}, nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.Press("id:skills-sync-sources")
 	waitExists(t, app, "id:skills-sources-sync >> text:/成功 0 个，失败 2 个/")
 	waitExists(t, app, "id:source-force-update-border-0-warning")
@@ -525,7 +683,7 @@ func TestSKILLS20SummaryCountsStartSnapshotWhenSourceAddedMidSync(t *testing.T) 
 		return &domain.SkillSourceSyncResult{Refreshed: true, FetchedAt: &newTs, Failed: []domain.SkillSourceSyncFailure{}}, nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.Press("id:skills-sync-sources")
 	select {
 	case <-started:
@@ -561,7 +719,7 @@ func TestSKILLS20DeletedFailedSourceClearsStaleError(t *testing.T) {
 		}, nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.Press("id:skills-sync-sources")
 	waitExists(t, app, "id:source-force-update-border-1-warning")
 
@@ -607,7 +765,7 @@ func TestSKILLS20MarqueeReducedMotionStaticAndClickable(t *testing.T) {
 		return workspaceTestRoot(notifier, NewSkillsViewWithAPI(cx, api, notifier))
 	}, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop),
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true}))
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	app.Press("id:skills-sync-sources")
 	select {
 	case <-started:

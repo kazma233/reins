@@ -12,33 +12,32 @@ func TestMCP05PrefixRequiredFallbackWhenFormatInfosUnavailable(t *testing.T) {
 	api.onGetMcpFormatInfos = func() ([]domain.McpFormatInfo, error) {
 		return nil, errString("格式坏了")
 	}
-	api.onGetProjectPresets = func(dir string) ([]domain.ProjectPathPreset, error) {
-		return []domain.ProjectPathPreset{
-			{AgentKey: "claude", Label: "Claude Code", SuggestedName: "app · Claude Code", McpConfigPath: "/app/.mcp.json", McpConfigPrefix: "mcpServers", McpConfigType: "common"},
-			{AgentKey: "dsh", Label: "DeepSeek Harness", SuggestedName: "app · DeepSeek Harness", McpConfigPath: "/app/cordis.yml", McpConfigPrefix: "", McpConfigType: "dsh"},
+	api.onGetMcpPathPresets = func() ([]domain.McpPathPreset, error) {
+		return []domain.McpPathPreset{
+			{AgentKey: "codex", Name: "Codex", ConfigPath: "/home/.codex/config.toml", ConfigPrefix: "", ConfigType: "common"},
+			{AgentKey: "dsh", Name: "DeepSeek Harness · web", ConfigPath: "/home/.dsh/profiles/web/cordis.patch.yml", ConfigPrefix: "", ConfigType: "dsh"},
 		}, nil
 	}
 	app := startMcpView(t, api)
 	waitExists(t, app, "id:mcp-panel")
 	app.Press("id:mcp-path-create-open")
 	waitExists(t, app, "id:mcp-path-dialog")
-	app.Type("id:mcp-path-project-root", "/code/app")
-	app.Submit("id:mcp-path-project-root")
-	waitExists(t, app, "id:mcp-path-project-agent-claude")
+	waitExists(t, app, "id:mcp-path-tool-codex")
 
-	// common 格式信息缺失时仍要求 configPrefix。
-	app.Press("id:mcp-path-project-agent-claude")
-	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/app/.mcp.json" })
-	app.Clear("id:mcp-path-prefix")
+	// 格式信息缺失时仍按后端规则要求 common 填 configPrefix。
+	app.Press("id:mcp-path-tool-codex")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/home/.codex/config.toml" })
 	app.Press("id:mcp-path-submit")
 	waitExists(t, app, "text:请填写 configPrefix。")
 	if api.count("CreateMcpPath") != 0 {
-		t.Fatal("missing prefix must not submit")
+		t.Fatal("missing required prefix must not submit")
 	}
 
-	// dsh 允许空前缀，格式信息缺失时也不应误拦。
-	app.Press("id:mcp-path-project-agent-dsh")
-	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/app/cordis.yml" })
+	// DSH 下拉选 profile 后允许空前缀提交。
+	app.Press("id:mcp-path-tool-dsh")
+	waitExists(t, app, "id:mcp-path-preset-DeepSeek Harness · web")
+	app.Press("id:mcp-path-preset-DeepSeek Harness · web")
+	app.WaitUntil(2*time.Second, func() bool { return app.Find("id:mcp-path-config").Text == "/home/.dsh/profiles/web/cordis.patch.yml" })
 	if got := app.Find("id:mcp-path-prefix").Text; got != "" {
 		t.Fatalf("dsh preset prefix = %q", got)
 	}
@@ -46,5 +45,9 @@ func TestMCP05PrefixRequiredFallbackWhenFormatInfosUnavailable(t *testing.T) {
 	waitGone(t, app, "id:mcp-path-dialog")
 	if api.count("CreateMcpPath") != 1 {
 		t.Fatalf("CreateMcpPath calls = %d", api.count("CreateMcpPath"))
+	}
+	args := api.args("CreateMcpPath")
+	if len(args) != 5 || args[0] != "DeepSeek Harness · web" || args[1] != "/home/.dsh/profiles/web/cordis.patch.yml" || args[2] != "dsh" || args[3] != "" || args[4] != "" {
+		t.Fatalf("CreateMcpPath args = %#v", args)
 	}
 }

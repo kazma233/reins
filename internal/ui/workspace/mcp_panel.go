@@ -56,7 +56,7 @@ func (p *mcpPanel) syncDetectedPaths() {
 		work: func() (*domain.DetectedPathSyncResult, error) {
 			return p.vm.api.SyncDetectedMcpPaths()
 		},
-		onError: func(message string) {
+		onError: func(message string, _ error) {
 			p.vm.notifier.Error("mcp-sync-detected-error", message)
 		},
 	})
@@ -150,7 +150,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					if vm.running.GetUntracked() {
 						return
 					}
-					p.pathDialog.openDelete(problemCopy.ID, problemCopy.Message, true)
+					p.pathDialog.openDelete(problemCopy.ID, problemCopy.ID)
 				}
 			}
 			rows = append(rows, configProblemRow(problemCopy, "", onDelete, func() bool { return vm.running.Get() }))
@@ -161,6 +161,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 		for index, snapshot := range config.McpPaths {
 			path := snapshot
 			idx := index
+			pathID := path.ID
 			editLabel := "编辑 MCP 路径：" + path.Name
 			edit := func() {
 				if vm.running.GetUntracked() {
@@ -169,7 +170,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 				p.pathDialog.openEdit(path)
 			}
 			titleButton := core.View{
-				TestID: "mcp-path-card-edit-" + path.Name, Role: core.RoleButton, Label: editLabel,
+				TestID: "mcp-path-card-edit-" + pathID, Role: core.RoleButton, Label: editLabel,
 				Disabled: func() bool { return vm.running.Get() },
 				OnPress:  func(core.PressEvent) { edit() },
 				Style:    core.Style{Padding: core.Symmetric(1, 3), CornerRadius: ui.RadiusControl, MinWidth: core.Pt(0)},
@@ -183,12 +184,24 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 					Content: path.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: ui.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).Merge(core.Style{Color: core.ColorText}),
 				}},
 			}
+			titleNode := shared.Tooltip{
+				Text: path.Name, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Trigger: titleButton,
+			}
+			nameChildren := []core.Node{titleNode}
+			if path.Agent != "" {
+				// 工具图标紧跟路径名之后（不占右上角浮层），名称截断时图标仍可见。
+				icon := shared.AgentIcon(path.Agent, 16)
+				nameChildren = append(nameChildren, core.View{
+					TestID:   "mcp-path-agent-icon-" + pathID,
+					Style:    core.Style{FlexShrink: core.NoShrink},
+					Children: []core.Node{icon},
+				})
+			}
 			nameCell := core.View{
-				TestID: "mcp-path-name-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
-				Children: []core.Node{shared.Tooltip{
-					Text: path.Name, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					Trigger: titleButton,
-				}},
+				TestID:   "mcp-path-name-" + itoa(idx),
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+				Children: nameChildren,
 			}
 			configCell := core.View{
 				TestID: "mcp-path-config-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
@@ -211,7 +224,7 @@ func (p *mcpPanel) pathsSection(cx *core.Scope, vm *workspaceVM) core.Node {
 			mcpCell := core.View{
 				TestID: "mcp-path-mcp-" + itoa(idx), Style: core.Style{MinWidth: core.Pt(0)},
 			}
-			if groups := mcpPathGroups(inspectionByPath, path.Name, idx); len(groups) > 0 {
+			if groups := mcpPathGroups(inspectionByPath, pathID, idx); len(groups) > 0 {
 				mcpCell.Children = []core.Node{core.View{
 					Style:    core.Style{Direction: core.Column, Gap: 4, MinWidth: core.Pt(0)},
 					Children: groups,

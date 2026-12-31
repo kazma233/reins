@@ -11,10 +11,12 @@ func TestMCP21DshProfilePathPresetsAndRows(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.McpPaths = []domain.McpPathView{
 		{
+			ID:   "DeepSeek Harness · desktop",
 			Name: "DeepSeek Harness · desktop", ConfigPath: "/home/.dsh/profiles/desktop/cordis.patch.yml",
 			MCPFormatDescription: "DSH 格式", MCPFormatExamples: []domain.McpFormatExample{}, PrefixRequired: false,
 		},
 		{
+			ID:   "DeepSeek Harness · web",
 			Name: "DeepSeek Harness · web", ConfigPath: "/home/.dsh/profiles/web/cordis.patch.yml",
 			MCPFormatDescription: "DSH 格式", MCPFormatExamples: []domain.McpFormatExample{}, PrefixRequired: false,
 		},
@@ -22,9 +24,9 @@ func TestMCP21DshProfilePathPresetsAndRows(t *testing.T) {
 	api := newFakeAPI(state)
 	api.onGetMcpPathPresets = func() ([]domain.McpPathPreset, error) {
 		return []domain.McpPathPreset{
-			{Name: "Codex", ConfigPath: "/home/.codex/config.toml", ConfigPrefix: "mcp_servers", ConfigType: "common"},
-			{Name: "DeepSeek Harness · desktop", ConfigPath: "/home/.dsh/profiles/desktop/cordis.patch.yml", ConfigPrefix: "", ConfigType: "dsh"},
-			{Name: "DeepSeek Harness · web", ConfigPath: "/home/.dsh/profiles/web/cordis.patch.yml", ConfigPrefix: "", ConfigType: "dsh"},
+			{AgentKey: "codex", Name: "Codex", ConfigPath: "/home/.codex/config.toml", ConfigPrefix: "mcp_servers", ConfigType: "common"},
+			{AgentKey: "dsh", Name: "DeepSeek Harness · desktop", ConfigPath: "/home/.dsh/profiles/desktop/cordis.patch.yml", ConfigPrefix: "", ConfigType: "dsh"},
+			{AgentKey: "dsh", Name: "DeepSeek Harness · web", ConfigPath: "/home/.dsh/profiles/web/cordis.patch.yml", ConfigPrefix: "", ConfigType: "dsh"},
 		}, nil
 	}
 	api.onGetMcpFormatInfos = func() ([]domain.McpFormatInfo, error) {
@@ -44,6 +46,7 @@ func TestMCP21DshProfilePathPresetsAndRows(t *testing.T) {
 	}
 	app.Press("id:mcp-path-create-open")
 	waitExists(t, app, "id:mcp-path-dialog")
+	app.Press("id:mcp-path-tool-dsh")
 	waitExists(t, app, "id:mcp-path-preset-DeepSeek Harness · desktop")
 	waitExists(t, app, "id:mcp-path-preset-DeepSeek Harness · web")
 
@@ -63,8 +66,8 @@ func TestMCP21DshProfilePathPresetsAndRows(t *testing.T) {
 	app.Press("id:mcp-path-submit")
 	waitGone(t, app, "id:mcp-path-dialog")
 	args := api.args("CreateMcpPath")
-	if len(args) != 4 || args[0] != "DeepSeek Harness · web" || args[1] != "/home/.dsh/profiles/web/cordis.patch.yml" ||
-		args[2] != "dsh" || args[3] != "" {
+	if len(args) != 5 || args[0] != "DeepSeek Harness · web" || args[1] != "/home/.dsh/profiles/web/cordis.patch.yml" ||
+		args[2] != "dsh" || args[3] != "" || args[4] != "" {
 		t.Fatalf("CreateMcpPath args = %#v", args)
 	}
 }

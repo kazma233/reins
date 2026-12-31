@@ -51,7 +51,7 @@ func defaultCheckedCells(servers []domain.McpConfigView, paths []domain.McpPathV
 	for _, server := range servers {
 		states := cellStates[server.Name]
 		for _, path := range paths {
-			state, ok := states[path.Name]
+			state, ok := states[path.ID]
 			if !ok || state.State != domain.PathStatePresent {
 				continue
 			}
@@ -64,7 +64,7 @@ func defaultCheckedCells(servers []domain.McpConfigView, paths []domain.McpPathV
 				row = map[string]bool{}
 				checked[server.Name] = row
 			}
-			row[path.Name] = true
+			row[path.ID] = true
 		}
 	}
 	return checked
@@ -197,7 +197,7 @@ func newMcpMatrix(doc *domain.WorkspaceConfigDocument, inspection *domain.Worksp
 
 func (m mcpMatrix) path(pathID string) *domain.McpPathView {
 	for i := range m.Paths {
-		if m.Paths[i].Name == pathID {
+		if m.Paths[i].ID == pathID {
 			return &m.Paths[i]
 		}
 	}
@@ -237,8 +237,8 @@ func (m mcpMatrix) selectable(serverName, pathID string) bool {
 func (m mcpMatrix) selectablePathIDs(serverName string) []string {
 	out := make([]string, 0, len(m.Paths))
 	for _, path := range m.Paths {
-		if m.selectable(serverName, path.Name) {
-			out = append(out, path.Name)
+		if m.selectable(serverName, path.ID) {
+			out = append(out, path.ID)
 		}
 	}
 	return out
@@ -258,8 +258,8 @@ func (m mcpMatrix) allSelectableCells() []domain.McpSyncCell {
 	out := make([]domain.McpSyncCell, 0)
 	for _, server := range m.Servers {
 		for _, path := range m.Paths {
-			if m.selectable(server.Name, path.Name) {
-				out = append(out, domain.McpSyncCell{ServerName: server.Name, PathID: path.Name})
+			if m.selectable(server.Name, path.ID) {
+				out = append(out, domain.McpSyncCell{ServerName: server.Name, PathID: path.ID})
 			}
 		}
 	}
@@ -303,14 +303,14 @@ func (m mcpMatrix) pruneChecked(checked mcpCheckedCells) mcpCheckedCells {
 	next := mcpCheckedCells{}
 	for _, server := range m.Servers {
 		for _, path := range m.Paths {
-			if !m.selectable(server.Name, path.Name) {
+			if !m.selectable(server.Name, path.ID) {
 				continue
 			}
-			if isCellChecked(checked, server.Name, path.Name) {
+			if isCellChecked(checked, server.Name, path.ID) {
 				if next[server.Name] == nil {
 					next[server.Name] = map[string]bool{}
 				}
-				next[server.Name][path.Name] = true
+				next[server.Name][path.ID] = true
 			}
 		}
 	}

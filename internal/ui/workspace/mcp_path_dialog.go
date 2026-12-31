@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	stderrors "errors"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
@@ -20,20 +22,21 @@ type mcpPathDialog struct {
 	loading      *core.Signal[bool]
 	originalName *core.Signal[string]
 	name         *core.Signal[string]
+	agent        *core.Signal[string]
 	configPath   *core.Signal[string]
 	configType   *core.Signal[string]
 	configPrefix *core.Signal[string]
 	errors       *core.Signal[fieldErrors]
-	err          *core.Signal[string]
 
-	presetsLoading *core.Signal[bool]
-	presets        *core.Signal[[]domain.McpPathPreset]
-	presetsErr     *core.Signal[string]
-	presetsGuard   shared.Guard
+	presetsLoading  *core.Signal[bool]
+	presets         *core.Signal[[]domain.McpPathPreset]
+	presetsGuard    shared.Guard
+	selectedTool    *core.Signal[string]
+	selectedProfile *core.Signal[string]
+	profileOpen     *core.Signal[bool]
 
 	formatLoading *core.Signal[bool]
 	formatInfos   *core.Signal[[]domain.McpFormatInfo]
-	formatErr     *core.Signal[string]
 	formatGuard   shared.Guard
 
 	formatDescription *core.Signal[string]
@@ -42,44 +45,43 @@ type mcpPathDialog struct {
 
 	composer *projectComposer
 
-	deleteOpen          *core.Signal[bool]
-	deletePathID        *core.Signal[string]
-	deleteHasBlocked    *core.Signal[bool]
-	deleteBlockedReason *core.Signal[string]
-	deleteServerNames   *core.Signal[[]string]
-	deleteGuard         shared.Guard
+	deleteOpen     *core.Signal[bool]
+	deletePathID   *core.Signal[string]
+	deleteOpenPath *core.Signal[string]
 }
 
 func newMcpPathDialog(cx *core.Scope, vm *workspaceVM) *mcpPathDialog {
-	return &mcpPathDialog{
-		cx:                  cx,
-		vm:                  vm,
-		api:                 vm.api,
-		open:                core.NewSignal(cx, false),
-		loading:             core.NewSignal(cx, false),
-		originalName:        core.NewSignal(cx, ""),
-		name:                core.NewSignal(cx, ""),
-		configPath:          core.NewSignal(cx, ""),
-		configType:          core.NewSignal(cx, ""),
-		configPrefix:        core.NewSignal(cx, ""),
-		errors:              newAnySignal[fieldErrors](cx, fieldErrors{}),
-		err:                 core.NewSignal(cx, ""),
-		presetsLoading:      core.NewSignal(cx, false),
-		presets:             newAnySignal[[]domain.McpPathPreset](cx, nil),
-		presetsErr:          core.NewSignal(cx, ""),
-		formatLoading:       core.NewSignal(cx, false),
-		formatInfos:         newAnySignal[[]domain.McpFormatInfo](cx, nil),
-		formatErr:           core.NewSignal(cx, ""),
-		formatDescription:   core.NewSignal(cx, ""),
-		formatExamples:      newAnySignal[[]domain.McpFormatExample](cx, nil),
-		prefixRequired:      core.NewSignal(cx, false),
-		composer:            newProjectComposer(cx, vm.api, "mcp"),
-		deleteOpen:          core.NewSignal(cx, false),
-		deletePathID:        core.NewSignal(cx, ""),
-		deleteHasBlocked:    core.NewSignal(cx, false),
-		deleteBlockedReason: core.NewSignal(cx, ""),
-		deleteServerNames:   newAnySignal[[]string](cx, nil),
+	d := &mcpPathDialog{
+		cx:                cx,
+		vm:                vm,
+		api:               vm.api,
+		open:              core.NewSignal(cx, false),
+		loading:           core.NewSignal(cx, false),
+		originalName:      core.NewSignal(cx, ""),
+		name:              core.NewSignal(cx, ""),
+		agent:             core.NewSignal(cx, ""),
+		configPath:        core.NewSignal(cx, ""),
+		configType:        core.NewSignal(cx, ""),
+		configPrefix:      core.NewSignal(cx, ""),
+		errors:            newAnySignal[fieldErrors](cx, fieldErrors{}),
+		presetsLoading:    core.NewSignal(cx, false),
+		presets:           newAnySignal[[]domain.McpPathPreset](cx, nil),
+		selectedTool:      core.NewSignal(cx, ""),
+		selectedProfile:   core.NewSignal(cx, ""),
+		profileOpen:       core.NewSignal(cx, false),
+		formatLoading:     core.NewSignal(cx, false),
+		formatInfos:       newAnySignal[[]domain.McpFormatInfo](cx, nil),
+		formatDescription: core.NewSignal(cx, ""),
+		formatExamples:    newAnySignal[[]domain.McpFormatExample](cx, nil),
+		prefixRequired:    core.NewSignal(cx, false),
+		composer:          newProjectComposer(cx, vm.api, "mcp", vm.notifier),
+		deleteOpen:        core.NewSignal(cx, false),
+		deletePathID:      core.NewSignal(cx, ""),
+		deleteOpenPath:    core.NewSignal(cx, ""),
 	}
+	d.composer.onLoaded = d.onProjectLoaded
+	d.composer.onCleared = d.onProjectCleared
+	return d
 }
 
 func (d *mcpPathDialog) busy() bool {
@@ -92,17 +94,18 @@ func (d *mcpPathDialog) resetForm() {
 	d.loading.Set(false)
 	d.originalName.Set("")
 	d.name.Set("")
+	d.agent.Set("")
 	d.configPath.Set("")
 	d.configType.Set("")
 	d.configPrefix.Set("")
 	d.errors.Set(fieldErrors{})
-	d.err.Set("")
 	d.presetsLoading.Set(false)
 	d.presets.Set(nil)
-	d.presetsErr.Set("")
+	d.selectedTool.Set("")
+	d.selectedProfile.Set("")
+	d.profileOpen.Set(false)
 	d.formatLoading.Set(false)
 	d.formatInfos.Set(nil)
-	d.formatErr.Set("")
 	d.formatDescription.Set("")
 	d.formatExamples.Set(nil)
 	d.prefixRequired.Set(false)
@@ -124,8 +127,9 @@ func (d *mcpPathDialog) openEdit(path domain.McpPathView) {
 		return
 	}
 	d.resetForm()
-	d.originalName.Set(path.Name)
+	d.originalName.Set(path.ID)
 	d.name.Set(path.Name)
+	d.agent.Set(path.Agent)
 	d.configPath.Set(path.ConfigPath)
 	d.configPrefix.Set(path.ConfigPrefix)
 	d.formatDescription.Set(path.MCPFormatDescription)
@@ -145,7 +149,6 @@ func (d *mcpPathDialog) close() {
 func (d *mcpPathDialog) loadPresets() {
 	seq := d.presetsGuard.Next()
 	d.presetsLoading.Set(true)
-	d.presetsErr.Set("")
 	api := d.api
 	scopedAction(d.cx, func() ([]domain.McpPathPreset, error) {
 		return api.GetMcpPathPresets()
@@ -156,18 +159,17 @@ func (d *mcpPathDialog) loadPresets() {
 		d.presetsLoading.Set(false)
 		if err != nil {
 			d.presets.Set(nil)
-			d.presetsErr.Set(shared.ExtractErrorMessage(err, "读取预设失败。"))
+			d.vm.notifier.Error("mcp-path-presets-error", shared.ExtractErrorMessage(err, "读取预设失败。"))
 			return
 		}
+		d.vm.notifier.Dismiss("mcp-path-presets-error")
 		d.presets.Set(presets)
-		d.presetsErr.Set("")
 	})
 }
 
 func (d *mcpPathDialog) loadFormatInfos() {
 	seq := d.formatGuard.Next()
 	d.formatLoading.Set(true)
-	d.formatErr.Set("")
 	api := d.api
 	scopedAction(d.cx, func() ([]domain.McpFormatInfo, error) {
 		return api.GetMcpFormatInfos()
@@ -178,11 +180,11 @@ func (d *mcpPathDialog) loadFormatInfos() {
 		d.formatLoading.Set(false)
 		if err != nil {
 			d.formatInfos.Set(nil)
-			d.formatErr.Set(shared.ExtractErrorMessage(err, "读取配置格式失败。"))
+			d.vm.notifier.Error("mcp-path-formats-error", shared.ExtractErrorMessage(err, "读取配置格式失败。"))
 			return
 		}
+		d.vm.notifier.Dismiss("mcp-path-formats-error")
 		d.formatInfos.Set(infos)
-		d.formatErr.Set("")
 	})
 }
 
@@ -215,38 +217,175 @@ func (d *mcpPathDialog) setConfigPrefix(value string) {
 	d.clearError("configPrefix")
 }
 
-func (d *mcpPathDialog) applyPreset(name string) {
-	for _, preset := range d.presets.GetUntracked() {
-		if preset.Name == name {
-			d.name.Set(preset.Name)
-			d.configPath.Set(preset.ConfigPath)
-			d.configType.Set(preset.ConfigType)
-			d.configPrefix.Set(preset.ConfigPrefix)
-			d.errors.Set(fieldErrors{})
-			d.formatDescription.Set("")
-			d.formatExamples.Set(nil)
-			return
+// mcpPresetsFor：某工具的全局 MCP 预设列表（profile 维度工具为多个 profile）。
+func mcpPresetsFor(presets []domain.McpPathPreset, agentKey string) []domain.McpPathPreset {
+	out := make([]domain.McpPathPreset, 0)
+	for _, preset := range presets {
+		if preset.AgentKey == agentKey {
+			out = append(out, preset)
 		}
 	}
+	return out
+}
+
+// mcpFirstPresetFor：某工具的首个全局 MCP 预设。
+func mcpFirstPresetFor(presets []domain.McpPathPreset, agentKey string) *domain.McpPathPreset {
+	for i := range presets {
+		if presets[i].AgentKey == agentKey {
+			item := presets[i]
+			return &item
+		}
+	}
+	return nil
+}
+
+func toolHasProfiles(spec *agents.AgentSpec) bool {
+	return spec != nil && spec.Global.Profiles != nil
+}
+
+func mcpToolSupportsProject(agentKey string) bool {
+	spec := agents.SpecByKey(agentKey)
+	return spec != nil && spec.Project != nil && strings.TrimSpace(spec.Project.McpConfigPath) != ""
+}
+
+func (d *mcpPathDialog) applyGlobalPreset(agentKey string, preset domain.McpPathPreset) {
+	d.selectedTool.Set(agentKey)
+	if toolHasProfiles(agents.SpecByKey(agentKey)) {
+		d.selectedProfile.Set(preset.Name)
+	} else {
+		d.selectedProfile.Set("")
+	}
+	// 全局工具预设只做回填，不绑定工具（agent 为空），字段仍可编辑。
+	d.agent.Set("")
+	d.name.Set(preset.Name)
+	d.configPath.Set(preset.ConfigPath)
+	d.configType.Set(preset.ConfigType)
+	d.configPrefix.Set(preset.ConfigPrefix)
+	d.errors.Set(fieldErrors{})
+	d.formatDescription.Set("")
+	d.formatExamples.Set(nil)
+	d.profileOpen.Set(false)
 }
 
 func (d *mcpPathDialog) applyProjectPreset(preset domain.ProjectPathPreset) {
 	if preset.McpConfigPath == "" {
 		return
 	}
-	existing := []string{}
-	if doc := d.vm.state.GetUntracked().Document; doc != nil && doc.Config != nil {
-		for _, path := range doc.Config.McpPaths {
-			existing = append(existing, path.Name)
-		}
-	}
-	d.name.Set(uniquePathName(preset.SuggestedName, existing))
+	// 选定工具后该 MCP 路径绑定工具：名称固定为项目目录名。
+	d.selectedTool.Set(preset.AgentKey)
+	d.selectedProfile.Set("")
+	d.agent.Set(preset.AgentKey)
+	d.name.Set(preset.FolderName)
 	d.configPath.Set(preset.McpConfigPath)
 	d.configType.Set(preset.McpConfigType)
 	d.configPrefix.Set(preset.McpConfigPrefix)
 	d.errors.Set(fieldErrors{})
 	d.formatDescription.Set("")
 	d.formatExamples.Set(nil)
+	d.profileOpen.Set(false)
+}
+
+// selectTool：项目目录为空时回填全局预设（profile 维度工具通过浮动面板
+// 选择 profile）；已选项目目录时按项目级路径回填并绑定工具，不支持项目级
+// 的工具置灰。
+func (d *mcpPathDialog) selectTool(agentKey string) {
+	if d.busy() {
+		return
+	}
+	if d.composer.active() {
+		if !mcpToolSupportsProject(agentKey) {
+			return
+		}
+		d.selectedTool.Set(agentKey)
+		d.selectedProfile.Set("")
+		d.composer.applyAgent(agentKey, d.applyProjectPreset)
+		return
+	}
+	if toolHasProfiles(agents.SpecByKey(agentKey)) {
+		return
+	}
+	preset := mcpFirstPresetFor(d.presets.GetUntracked(), agentKey)
+	if preset == nil {
+		return
+	}
+	d.applyGlobalPreset(agentKey, *preset)
+}
+
+func (d *mcpPathDialog) selectProfile(agentKey, name string) {
+	for _, preset := range mcpPresetsFor(d.presets.GetUntracked(), agentKey) {
+		if preset.Name == name {
+			d.applyGlobalPreset(agentKey, preset)
+			return
+		}
+	}
+}
+
+func (d *mcpPathDialog) onProjectLoaded(root string, presets []domain.ProjectPathPreset) {
+	d.profileOpen.Set(false)
+	key := d.selectedTool.GetUntracked()
+	if key == "" {
+		return
+	}
+	if !mcpToolSupportsProject(key) {
+		return
+	}
+	for _, preset := range presets {
+		if preset.AgentKey == key && preset.McpConfigPath != "" {
+			d.applyProjectPreset(preset)
+			return
+		}
+	}
+	d.vm.notifier.Error("mcp-path-project-error", "该工具没有可用的项目内路径。")
+}
+
+func (d *mcpPathDialog) onProjectCleared() {
+	profile := d.selectedProfile.GetUntracked()
+	d.agent.Set("")
+	key := d.selectedTool.GetUntracked()
+	if key == "" {
+		return
+	}
+	if toolHasProfiles(agents.SpecByKey(key)) {
+		profiles := mcpPresetsFor(d.presets.GetUntracked(), key)
+		if len(profiles) == 0 {
+			d.selectedTool.Set("")
+			d.selectedProfile.Set("")
+			return
+		}
+		chosen := profiles[0]
+		for _, preset := range profiles {
+			if preset.Name == profile {
+				chosen = preset
+				break
+			}
+		}
+		d.applyGlobalPreset(key, chosen)
+		return
+	}
+	if preset := mcpFirstPresetFor(d.presets.GetUntracked(), key); preset != nil {
+		d.applyGlobalPreset(key, *preset)
+	} else {
+		d.selectedTool.Set("")
+		d.selectedProfile.Set("")
+	}
+}
+
+// projectBlockedReason：当前选中的全局工具不支持项目级 MCP 时，项目目录选择
+// 被禁用（与工具选择双向互斥）。
+func (d *mcpPathDialog) projectBlockedReason() string {
+	if d.composer.active() {
+		return ""
+	}
+	key := d.selectedTool.Get()
+	if key == "" {
+		return ""
+	}
+	if !mcpToolSupportsProject(key) {
+		if spec := agents.SpecByKey(key); spec != nil {
+			return spec.Label + " 不支持项目级 MCP 路径。"
+		}
+	}
+	return ""
 }
 
 func (d *mcpPathDialog) selectConfigType(configType string) {
@@ -297,7 +436,7 @@ func (d *mcpPathDialog) pickConfigFile() {
 	}, func(selection *domain.WorkspaceSelection, err error) {
 		d.loading.Set(false)
 		if err != nil {
-			d.err.Set(shared.ExtractErrorMessage(err, "选择 MCP 配置文件失败。"))
+			d.vm.notifier.Error("mcp-path-pick-config-error", shared.ExtractErrorMessage(err, "选择 MCP 配置文件失败。"))
 			return
 		}
 		if selection == nil || strings.TrimSpace(selection.WorkspaceDir) == "" {
@@ -333,6 +472,7 @@ func (d *mcpPathDialog) submit() {
 	}
 	original := d.originalName.GetUntracked()
 	name := d.name.GetUntracked()
+	agent := d.agent.GetUntracked()
 	configPath := d.configPath.GetUntracked()
 	configType := d.configType.GetUntracked()
 	configPrefix := d.configPrefix.GetUntracked()
@@ -340,12 +480,13 @@ func (d *mcpPathDialog) submit() {
 	if original != "" {
 		originalPtr = &original
 	}
-	errors := buildMcpPathErrors(originalPtr, name, configPath, configType, configPrefix, d.prefixRequiredForSubmit())
+	errors := buildMcpPathErrors(originalPtr, name, configPath, configType, configPrefix, d.prefixRequiredForSubmit(), agent)
 	d.errors.Set(errors)
 	if len(errors) > 0 {
 		return
 	}
 	trimmedName := strings.TrimSpace(name)
+	trimmedAgent := strings.TrimSpace(agent)
 	trimmedConfigPath := strings.TrimSpace(configPath)
 	trimmedConfigType := strings.TrimSpace(configType)
 	trimmedPrefix := strings.TrimSpace(configPrefix)
@@ -356,7 +497,6 @@ func (d *mcpPathDialog) submit() {
 	}
 	api := d.api
 	d.loading.Set(true)
-	d.err.Set("")
 	runAction(d.vm, d.cx, actionOptions[bool]{
 		pageLock: true, reload: true, errorFallback: fallback,
 		work: func() (bool, error) {
@@ -364,12 +504,16 @@ func (d *mcpPathDialog) submit() {
 				_, err := api.UpdateMcpPath(original, trimmedName, trimmedConfigPath, trimmedPrefix)
 				return true, err
 			}
-			_, err := api.CreateMcpPath(trimmedName, trimmedConfigPath, trimmedConfigType, trimmedPrefix)
+			_, err := api.CreateMcpPath(trimmedName, trimmedConfigPath, trimmedConfigType, trimmedPrefix, trimmedAgent)
 			return true, err
 		},
-		onError: func(message string) {
+		onError: func(message string, err error) {
 			d.loading.Set(false)
-			d.err.Set(message)
+			if stderrors.Is(err, domain.ErrPathAlreadyExists) {
+				d.vm.notifier.Warning("mcp-path-save-error", message)
+				return
+			}
+			d.vm.notifier.Error("mcp-path-save-error", message)
 		},
 		onSuccess: func(bool) {
 			d.loading.Set(false)
@@ -379,46 +523,21 @@ func (d *mcpPathDialog) submit() {
 	})
 }
 
-func (d *mcpPathDialog) openDelete(pathID, blockedReason string, blocked bool) {
-	d.deleteGuard.Invalidate()
+// openDelete 打开删除 MCP 路径确认：只删登记，不主动删除任何工具配置文件里
+// 的 MCP 条目。
+func (d *mcpPathDialog) openDelete(pathID, name string) {
 	d.deletePathID.Set(pathID)
-	d.deleteHasBlocked.Set(blocked)
-	d.deleteBlockedReason.Set(blockedReason)
-	d.deleteServerNames.Set(nil)
+	d.deleteOpenPath.Set(name)
 	d.deleteOpen.Set(true)
-	if blocked {
-		return
-	}
-	seq := d.deleteGuard.Next()
-	api := d.api
-	scopedAction(d.cx, func() (*domain.McpPathCleanupPreview, error) {
-		return api.PreviewMcpPathCleanup(pathID)
-	}, func(preview *domain.McpPathCleanupPreview, err error) {
-		if !d.deleteGuard.Is(seq) {
-			return
-		}
-		if err != nil {
-			d.vm.notifier.Error("mcp-path-delete-error", shared.ExtractErrorMessage(err, "读取清理预演失败。"))
-			return
-		}
-		names := []string{}
-		if preview != nil && preview.ServerNames != nil {
-			names = preview.ServerNames
-		}
-		d.deleteServerNames.Set(names)
-	})
 }
 
 func (d *mcpPathDialog) closeDelete() {
 	if d.vm.running.GetUntracked() {
 		return
 	}
-	d.deleteGuard.Invalidate()
 	d.deleteOpen.Set(false)
 	d.deletePathID.Set("")
-	d.deleteHasBlocked.Set(false)
-	d.deleteBlockedReason.Set("")
-	d.deleteServerNames.Set(nil)
+	d.deleteOpenPath.Set("")
 }
 
 func (d *mcpPathDialog) deleteFromEdit() {
@@ -429,9 +548,10 @@ func (d *mcpPathDialog) deleteFromEdit() {
 	if original == "" {
 		return
 	}
+	name := d.name.GetUntracked()
 	d.resetForm()
 	d.open.Set(false)
-	d.openDelete(original, "", false)
+	d.openDelete(original, name)
 }
 
 func (d *mcpPathDialog) confirmDelete() {
@@ -443,35 +563,37 @@ func (d *mcpPathDialog) confirmDelete() {
 		d.closeDelete()
 		return
 	}
-	cleanup := !d.deleteHasBlocked.GetUntracked()
 	api := d.api
 	runAction(d.vm, d.cx, actionOptions[bool]{
 		pageLock: true, reload: true, errorFallback: "删除 MCP 路径失败。",
 		work: func() (bool, error) {
-			_, err := api.DeleteMcpPath(pathID, cleanup)
+			_, err := api.DeleteMcpPath(pathID)
 			return true, err
 		},
-		onError: func(message string) { d.vm.notifier.Error("mcp-path-delete-error", message) },
+		onError: func(message string, _ error) { d.vm.notifier.Error("mcp-path-delete-error", message) },
 		onSuccess: func(bool) {
-			d.deleteGuard.Invalidate()
 			d.deleteOpen.Set(false)
 			d.deletePathID.Set("")
-			d.deleteHasBlocked.Set(false)
-			d.deleteBlockedReason.Set("")
-			d.deleteServerNames.Set(nil)
+			d.deleteOpenPath.Set("")
 		},
 	})
 }
 
-func (d *mcpPathDialog) deleteDescription() string {
-	if d.deleteHasBlocked.Get() {
-		return "这条路径解析不了，无法确定该清理哪个配置文件（" + d.deleteBlockedReason.Get() + "）删除只移除登记，不会改动任何配置文件。"
+// mcpFormatInfoPanel 渲染格式说明 + 示例预览（创建态底部预览与编辑态格式信息共用）。
+func mcpFormatInfoPanel(cx *core.Scope, testID, title, description string, examples []domain.McpFormatExample) core.Node {
+	if description == "" && len(examples) == 0 {
+		return core.Group(nil)
 	}
-	names := d.deleteServerNames.Get()
-	if len(names) > 0 {
-		return "将一并移除写入该路径的条目：" + strings.Join(names, "、")
+	children := []core.Node{
+		core.Text{Content: title, Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
 	}
-	return "该路径里没有 Reins 写入的条目，删除只移除登记。"
+	if description != "" {
+		children = append(children, shared.Body(description))
+	}
+	if len(examples) > 0 {
+		children = append(children, mcpFormatExamplesView(cx, examples))
+	}
+	return shared.Inset(shared.InsetProps{TestID: testID, Gap: 8, Children: children})
 }
 
 // mcpFormatExamplesView puts each sample in its own code well so the example
@@ -515,28 +637,8 @@ func (d *mcpPathDialog) node() core.Node {
 	activeInfos := func() []domain.McpFormatInfo {
 		return d.formatInfos.Get()
 	}
-	presetsSection := core.Dynamic(func(cx *core.Scope) core.Node {
-		if d.presetsLoading.Get() {
-			return loadingNote("mcp-path-presets-loading", "正在读取预设...")
-		}
-		if d.presetsErr.Get() != "" {
-			return shared.LoadErrorBox(func() string { return d.presetsErr.Get() }, d.presetsLoading.Get, "重试", d.loadPresets, "mcp-path-presets-error")
-		}
-		presets := d.presets.Get()
-		buttons := make([]core.Node, 0, len(presets))
-		for _, preset := range presets {
-			item := preset
-			buttons = append(buttons, shared.Tooltip{Text: item.ConfigPath, Trigger: ui.Button{
-				Text: item.Name, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-				TestID:  "mcp-path-preset-" + item.Name,
-				OnPress: func() { d.applyPreset(item.Name) },
-			}})
-		}
-		return shared.Stack(
-			core.Text{Content: "工具预设", Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
-			shared.Toolbar(buttons...),
-		)
-	})
+	bound := func() bool { return d.agent.Get() != "" }
+	locked := func() bool { return bound() && d.originalName.Get() != "" }
 	formatSection := core.Dynamic(func(cx *core.Scope) core.Node {
 		labelRow := core.HStack(core.Style{Gap: 6},
 			core.Text{Content: "配置格式 *", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
@@ -546,103 +648,119 @@ func (d *mcpPathDialog) node() core.Node {
 		if d.formatLoading.Get() {
 			return shared.Stack(labelRow, loadingNote("mcp-path-formats-loading", "正在读取配置格式..."))
 		}
-		if d.formatErr.Get() != "" {
-			return shared.Stack(labelRow, shared.LoadErrorBox(func() string { return d.formatErr.Get() }, d.formatLoading.Get, "重试", d.loadFormatInfos, "mcp-path-formats-error"))
-		}
 		infos := activeInfos()
-		selected := d.configType.Get()
+		if len(infos) == 0 {
+			return shared.Stack(labelRow, typeError)
+		}
 		buttons := make([]core.Node, 0, len(infos))
-		var active *domain.McpFormatInfo
 		for i := range infos {
 			info := infos[i]
 			configType := info.ConfigType
-			if selected == configType {
-				copy := info
-				active = &copy
-			}
 			buttons = append(buttons, shared.Tooltip{Text: info.Description, Trigger: choiceChip(
 				"mcp-path-format-"+configType,
 				configType,
 				func() bool { return d.configType.Get() == configType },
-				d.busy,
+				func() bool { return d.busy() || bound() },
 				func() { d.selectConfigType(configType) },
 			)})
-		}
-		panelChildren := []core.Node{choiceGroup("配置格式", buttons...)}
-		if active != nil {
-			if active.Description != "" || len(active.FormatExamples) > 0 {
-				panelChildren = append(panelChildren, shared.Divider())
-			}
-			if active.Description != "" {
-				panelChildren = append(panelChildren, shared.Body(active.Description))
-			}
-			if len(active.FormatExamples) > 0 {
-				panelChildren = append(panelChildren, mcpFormatExamplesView(cx, active.FormatExamples))
-			}
 		}
 		return shared.Stack(
 			labelRow,
 			typeError,
-			shared.Inset(shared.InsetProps{
-				TestID: "mcp-path-format-panel", Gap: 8,
-				Children: panelChildren,
-			}),
+			core.View{
+				TestID:   "mcp-path-format-panel",
+				Style:    core.Style{Gap: 8, MinWidth: core.Pt(0)},
+				Children: []core.Node{choiceGroup("配置格式", buttons...)},
+			},
 		)
 	})
+	// 格式预览（说明 + 示例）放到弹窗最底部；配置格式选项本身仍在路径详情中。
+	formatPreview := core.Dynamic(func(cx *core.Scope) core.Node {
+		if d.formatLoading.Get() {
+			return core.Group(nil)
+		}
+		selected := d.configType.Get()
+		for _, info := range activeInfos() {
+			if info.ConfigType != selected {
+				continue
+			}
+			return mcpFormatInfoPanel(cx, "mcp-path-format-preview", "格式预览", info.Description, info.FormatExamples)
+		}
+		return core.Group(nil)
+	})
+	editFormatInfo := core.Dynamic(func(cx *core.Scope) core.Node {
+		desc := d.formatDescription.Get()
+		if desc == "" {
+			return core.Group(nil)
+		}
+		return mcpFormatInfoPanel(cx, "mcp-path-format-info", "MCP 配置格式", desc, d.formatExamples.Get())
+	})
+	roDisabled := func() bool { return true }
 	detailFields := []core.Node{
-		shared.Field(shared.FieldProps{
-			Label: "名称 *", Tip: "这条 MCP 路径的显示名。", TestID: "mcp-path-name",
-			Value: d.name.Get, OnChange: d.setName, Error: errorOf("name"), Disabled: d.busy,
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if bound() {
+				return shared.Field(shared.FieldProps{
+					Label: "名称", Tip: "绑定工具后，路径名称固定为项目目录名。", TestID: "mcp-path-name",
+					Value: d.name.Get, Readonly: true, Disabled: roDisabled, Error: errorOf("name"),
+				})
+			}
+			return shared.Field(shared.FieldProps{
+				Label: "名称 *", Tip: "这条 MCP 路径的显示名。", TestID: "mcp-path-name",
+				Value: d.name.Get, OnChange: d.setName, Error: errorOf("name"), Disabled: d.busy,
+			})
 		}),
-		shared.Field(shared.FieldProps{
-			Label: "MCP 配置文件 *", Tip: "MCP 条目写进这个配置文件。", TestID: "mcp-path-config",
-			Value: d.configPath.Get, OnChange: d.setConfigPath, Error: errorOf("configPath"), Disabled: d.busy,
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if bound() {
+				return shared.Field(shared.FieldProps{
+					Label: "MCP 配置文件", Tip: "MCP 条目写进这个配置文件。", TestID: "mcp-path-config",
+					Value: d.configPath.Get, Readonly: true, Disabled: roDisabled, Error: errorOf("configPath"),
+				})
+			}
+			return shared.Field(shared.FieldProps{
+				Label: "MCP 配置文件 *", Tip: "MCP 条目写进这个配置文件。", TestID: "mcp-path-config",
+				Value: d.configPath.Get, OnChange: d.setConfigPath, Error: errorOf("configPath"), Disabled: d.busy,
+			})
 		}),
-		shared.ToolbarRow(
-			ui.Button{Text: "选择配置", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mcp-path-pick-config", Disabled: d.busy, OnPress: d.pickConfigFile},
-			shared.Spacer(),
-		),
-		shared.Field(shared.FieldProps{
-			Label:  "configPrefix",
-			Tip:    "写入配置文件的节点路径。部分格式（按文件结构定位条目）没有前缀概念，留空即可；预设回填的值是该工具的固定约定。",
-			TestID: "mcp-path-prefix", Value: d.configPrefix.Get, OnChange: d.setConfigPrefix,
-			Error: errorOf("configPrefix"), Disabled: d.busy,
+		core.Show{When: func() bool { return !bound() }, Then: func(*core.Scope) core.Node {
+			return shared.ToolbarRow(
+				ui.Button{Text: "选择配置", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mcp-path-pick-config", Disabled: d.busy, OnPress: d.pickConfigFile},
+				shared.Spacer(),
+			)
+		}},
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if bound() {
+				return shared.Field(shared.FieldProps{
+					Label: "configPrefix", Tip: "绑定工具的路径整条不可修改。", TestID: "mcp-path-prefix",
+					Value: d.configPrefix.Get, Readonly: true, Disabled: roDisabled, Error: errorOf("configPrefix"),
+				})
+			}
+			return shared.Field(shared.FieldProps{
+				Label:  "configPrefix",
+				Tip:    "写入配置文件的节点路径。部分格式（按文件结构定位条目）没有前缀概念，留空即可；预设回填的值是该工具的固定约定。",
+				TestID: "mcp-path-prefix", Value: d.configPrefix.Get, OnChange: d.setConfigPrefix,
+				Error: errorOf("configPrefix"), Disabled: d.busy,
+			})
 		}),
 		core.Show{When: func() bool { return d.originalName.Get() == "" }, Then: func(*core.Scope) core.Node {
 			return formatSection
 		}},
-		core.Show{When: func() bool { return d.originalName.Get() != "" }, Then: func(*core.Scope) core.Node {
-			return core.Dynamic(func(cx *core.Scope) core.Node {
-				desc := d.formatDescription.Get()
-				if desc == "" {
-					return core.Group(nil)
-				}
-				children := []core.Node{
-					core.Text{Content: "MCP 配置格式", Style: ui.TypeLabel.Merge(core.Style{Color: core.ColorText})},
-					shared.Body(desc),
-				}
-				if examples := d.formatExamples.Get(); len(examples) > 0 {
-					children = append(children, mcpFormatExamplesView(cx, examples))
-				}
-				return shared.Inset(shared.InsetProps{
-					TestID: "mcp-path-format-info", Gap: 8, Children: children,
-				})
-			})
-		}},
 	}
 	body := []core.Node{
-		shared.FieldErrorFunc(func() string { return d.err.Get() }, "mcp-path-dialog-error"),
-		core.Show{When: func() bool { return d.originalName.Get() == "" }, Then: func(*core.Scope) core.Node {
-			return shared.StackGap(10,
-				quickFillHeader(),
-				presetsSection,
-				projectComposerView(d.composer, d.applyProjectPreset, "mcp-path"),
-				shared.Divider(),
-			)
-		}},
 		shared.FormGroup(shared.FormGroupProps{
 			Title: "路径详情", TestID: "mcp-path-detail-group", Children: detailFields,
 		}),
+		core.Show{When: func() bool { return d.originalName.Get() == "" }, Then: func(*core.Scope) core.Node {
+			return shared.FormGroup(shared.FormGroupProps{
+				Title: "快捷填充", TestID: "mcp-path-tool-group",
+				Children: []core.Node{mcpPathToolSection(d)},
+			})
+		}},
+		core.Show{When: func() bool { return d.originalName.Get() == "" }, Then: func(*core.Scope) core.Node {
+			return formatPreview
+		}},
+		core.Show{When: func() bool { return d.originalName.Get() != "" }, Then: func(*core.Scope) core.Node {
+			return editFormatInfo
+		}},
 	}
 	formDialog := shared.Dialog(shared.DialogProps{
 		Open: func() bool { return d.open.Get() },
@@ -657,6 +775,9 @@ func (d *mcpPathDialog) node() core.Node {
 		Busy:        d.busy,
 		Eyebrow:     "MCP 路径",
 		TitleFunc: func() string {
+			if locked() {
+				return "查看 MCP 路径"
+			}
 			if d.originalName.Get() != "" {
 				return "修改 MCP 路径"
 			}
@@ -668,16 +789,24 @@ func (d *mcpPathDialog) node() core.Node {
 				return ui.Button{Text: "删除 MCP 路径", Variant: ui.ButtonDanger, TestID: "mcp-path-delete", Disabled: d.busy, OnPress: d.deleteFromEdit}
 			}},
 			shared.Spacer(),
-			ui.Button{
-				TextFunc: func() string {
-					if d.originalName.Get() != "" {
-						return "保存"
-					}
-					return "添加"
-				},
-				Variant: ui.ButtonPrimary, TestID: "mcp-path-submit",
-				Busy: func() bool { return d.loading.Get() }, Disabled: d.busy, OnPress: d.submit,
-			},
+			ui.Button{TextFunc: func() string {
+				if locked() {
+					return "关闭"
+				}
+				return "取消"
+			}, Variant: ui.ButtonSecondary, TestID: "mcp-path-cancel", Disabled: d.busy, OnPress: d.close},
+			core.Show{When: func() bool { return !locked() }, Then: func(*core.Scope) core.Node {
+				return ui.Button{
+					TextFunc: func() string {
+						if d.originalName.Get() != "" {
+							return "保存"
+						}
+						return "添加"
+					},
+					Variant: ui.ButtonPrimary, TestID: "mcp-path-submit",
+					Busy: func() bool { return d.loading.Get() }, Disabled: d.busy, OnPress: d.submit,
+				}
+			}},
 		},
 	})
 	deleteDialog := shared.Dialog(shared.DialogProps{
@@ -687,16 +816,136 @@ func (d *mcpPathDialog) node() core.Node {
 				d.closeDelete()
 			}
 		},
-		TestID:          "mcp-path-delete-dialog",
-		Width:           shared.DialogWidthNarrow,
-		Role:            core.RoleAlertDialog,
-		Eyebrow:         "MCP 路径",
-		TitleFunc:       func() string { return "删除 MCP 路径: " + d.deletePathID.Get() },
-		DescriptionFunc: d.deleteDescription,
-		Busy:            func() bool { return d.vm.running.Get() },
+		TestID:      "mcp-path-delete-dialog",
+		Width:       shared.DialogWidthNarrow,
+		Role:        core.RoleAlertDialog,
+		Eyebrow:     "MCP 路径",
+		TitleFunc:   func() string { return "删除 MCP 路径: " + d.deleteOpenPath.Get() },
+		Description: "删除只移除这条 MCP 路径登记，不会删除任何工具配置文件里的 MCP 条目：已写入的配置原样保留。",
+		Busy:        func() bool { return d.vm.running.Get() },
 		Footer: confirmFooter(func() bool { return d.vm.running.Get() }, true, func() string {
 			return "确认删除"
 		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})
 	return core.Group{formDialog, deleteDialog}
+}
+
+// mcpPathToolSection：下方所有工具可选 + 项目目录控制器。项目目录为空时
+// 点击工具回填全局预设；已选项目目录时按项目级路径回填并绑定工具。profile
+// 维度工具按 profile 展开选择，无 profile 或项目级下置灰并 hover 提示原因。
+func mcpPathToolSection(d *mcpPathDialog) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if d.presetsLoading.Get() {
+			return shared.StackGap(10,
+				loadingNote("mcp-path-presets-loading", "正在读取预设..."),
+				projectComposerView(d.composer, d.onProjectCleared, "mcp-path", d.projectBlockedReason),
+			)
+		}
+		projectMode := d.composer.active()
+		presets := d.presets.Get()
+		buttons := make([]core.Node, 0, len(agents.AgentSpecs))
+		for i := range agents.AgentSpecs {
+			spec := &agents.AgentSpecs[i]
+			key := spec.Key
+			if toolHasProfiles(spec) {
+				profiles := mcpPresetsFor(presets, key)
+				disabledReason := ""
+				if projectMode {
+					disabledReason = spec.Label + " 不支持项目级 MCP 路径。"
+				} else if len(profiles) == 0 {
+					disabledReason = "未发现 " + spec.Label + " 的 profile，无法添加该工具的 MCP 路径。"
+				}
+				if disabledReason != "" {
+					buttons = append(buttons, toolChoiceChip(
+						"mcp-path", key, spec.Label,
+						func() bool { return d.selectedTool.Get() == key },
+						func() bool { return true },
+						disabledReason,
+						func() {},
+					))
+					continue
+				}
+				shortLabel := func(full string) string {
+					if strings.HasPrefix(full, spec.Label+" · ") {
+						return strings.TrimSpace(strings.TrimPrefix(full, spec.Label+" · "))
+					}
+					return full
+				}
+				profileButtons := make([]core.Node, 0, len(profiles))
+				for _, profile := range profiles {
+					item := profile
+					profileButtons = append(profileButtons, choiceChip(
+						"mcp-path-preset-"+item.Name,
+						shortLabel(item.Name),
+						func() bool { return d.selectedTool.Get() == key && d.selectedProfile.Get() == item.Name },
+						func() bool { return d.busy() },
+						func() { d.selectProfile(key, item.Name) },
+					))
+				}
+				buttons = append(buttons, base.Popover{
+					Open: d.profileOpen.Get,
+					OnOpenChange: func(open bool, _ base.Reason) {
+						d.profileOpen.Set(open)
+					},
+					Disabled:  func() bool { return d.busy() },
+					Placement: core.PlaceBottom,
+					Align:     core.AlignStart,
+					Offset:    4,
+					Margin:    8,
+					LabelFunc: func() string {
+						label := spec.Label + " profile"
+						if d.selectedTool.Get() == key {
+							if profile := d.selectedProfile.Get(); profile != "" {
+								return label + "：" + shortLabel(profile)
+							}
+						}
+						return label
+					},
+					TestID:  "mcp-path-tool-" + key,
+					Trigger: choiceChipFace(spec.Label, func() bool { return d.selectedTool.Get() == key }),
+					StyleFunc: func() core.Style {
+						style := core.Style{FocusVisible: ui.FocusRing(2)}
+						if d.busy() {
+							return style.Merge(*ui.Dimmed())
+						}
+						return style
+					},
+					PopupStyle: core.Style{
+						Padding: core.All(12), Gap: 8, MinWidth: core.Pt(200), MaxWidth: core.Pt(360),
+					},
+					PopupStyleFunc: func() core.Style {
+						return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: core.ColorText})
+					},
+					Children: []core.Node{shared.Toolbar(profileButtons...)},
+				})
+				continue
+			}
+			disabledReason := ""
+			tip := ""
+			preset := mcpFirstPresetFor(presets, key)
+			if projectMode {
+				if !mcpToolSupportsProject(key) {
+					disabledReason = spec.Label + " 不支持项目级 MCP 路径。"
+				}
+			} else if preset == nil {
+				disabledReason = "没有可用的全局 MCP 路径。"
+			} else {
+				tip = preset.ConfigPath
+			}
+			if tip == "" {
+				tip = disabledReason
+			}
+			buttons = append(buttons, toolChoiceChip(
+				"mcp-path", key, spec.Label,
+				func() bool { return d.selectedTool.Get() == key },
+				func() bool { return disabledReason != "" || d.busy() },
+				tip,
+				func() { d.selectTool(key) },
+			))
+		}
+		return shared.StackGap(10,
+			shared.Toolbar(buttons...),
+			projectComposerView(d.composer, d.onProjectCleared, "mcp-path", d.projectBlockedReason),
+		)
+	})
 }

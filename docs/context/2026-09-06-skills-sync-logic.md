@@ -76,7 +76,7 @@ git cache 位于 `<系统 config 目录>/reins/git/<owner>/<repo>/`，同一 rep
 - 全局上次拉取时间保存在 `<系统 config 目录>/reins/git/reins-last-fetch`（内容 `skills`，mtime 即时间），随 `GetWorkspaceState` 返回为 `skillSourcesLastFetchedAt`。
 - 进入 Skills 顶层页（不是 MCP 顶层页）首次加载成功后检查一次：无 git 来源跳过；从未拉取、满 12 小时或时钟回退时后台调用 `SyncSkillSources(force=false)`。
 - 全局拉取按配置顺序逐个浅克隆每个 git 来源：`git clone --depth 1 [--branch <ref>]` 到临时目录，成功后写来源标记 `<cache>/.git/reins-last-fetch`（内容 ref，mtime 为来源拉取时间），再以备份目录换位替换旧缓存；失败清理临时目录并保留旧缓存。部分或全部来源失败仍刷新全局标记；结果返回 `{refreshed, fetchedAt, failed}`。
-- 来源子页页头有全局「全部拉取」（force=true）与全局上次拉取时间；git 来源行有只更新该来源的「强制更新」（不写全局标记）；拉取经 `WorkspaceService.skillSyncMu` 串行，无取消能力。
+- 来源子页页头有全局「全部拉取」（force=true）与全局上次拉取时间；git 来源行有只更新该来源的「更新」（不写全局标记，只占该仓库缓存锁，不锁定其他来源）；全局拉取经 `WorkspaceService.skillSyncMu` 串行，无取消能力。
 - 路径侧「管理技能」(`GetSyncSkillOptions`)、来源侧「管理关联」双预演与执行、来源编辑预览（`DiscoverGitSkills(refresh=false)`）一律只读本地缓存，不检查新鲜度、不 fetch/clone、不提供取消/强制刷新。
 - 新增加 git 来源时拉取一次：导入弹窗扫描调用 `DiscoverGitSkills(refresh=true)` 浅克隆并写缓存；批量导入 `ImportBatchGitSkills` 对每个来源浅克隆。两条入口的**执行**只扫描本地目录（git 来源读现有缓存），不 fetch / clone；来源的本地内容不可读时执行报错，不回退成「来源里没有技能」——否则计划会把已装链接全判成净移除。
 

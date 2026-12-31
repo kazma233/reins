@@ -33,16 +33,15 @@ type fakeWorkspaceAPI struct {
 	onImportDiscoveredSkills func(id string, description *string, name, path []string) (*domain.SkillDiscoveryResultView, error)
 	onImportBatchGitSkills   func(input domain.BatchGitSkillImportInput) (*domain.BatchGitSkillImportResult, error)
 
-	onCreateSkillPath func(name, dir string) (*domain.WorkspacePathMutationResult, error)
+	onCreateSkillPath func(name, dir, agent string) (*domain.WorkspacePathMutationResult, error)
 	onUpdateSkillPath func(current, name, dir string) (*domain.WorkspacePathMutationResult, error)
 	onDeleteSkillPath func(name string) (*domain.WorkspacePathMutationResult, error)
 	onGetPathContent  func(pathName string) (*domain.SkillPathContent, error)
 	onRemovePathEntry func(pathName, entryName string, kind domain.SkillPathEntryKind) (*domain.SkillSyncItem, error)
 
-	onCreateMcpPath      func(name, configPath, configType, prefix string) (*domain.WorkspacePathMutationResult, error)
+	onCreateMcpPath      func(name, configPath, configType, prefix, agent string) (*domain.WorkspacePathMutationResult, error)
 	onUpdateMcpPath      func(current, name, configPath, prefix string) (*domain.WorkspacePathMutationResult, error)
-	onDeleteMcpPath      func(name string, cleanup bool) (*domain.WorkspacePathMutationResult, error)
-	onPreviewMcpCleanup  func(name string) (*domain.McpPathCleanupPreview, error)
+	onDeleteMcpPath      func(name string) (*domain.WorkspacePathMutationResult, error)
 	onCreateWorkspaceMCP func(payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error)
 	onUpdateWorkspaceMCP func(original string, payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error)
 	onDeleteWorkspaceMCP func(name string) (*domain.WorkspaceMcpMutationResult, error)
@@ -224,10 +223,10 @@ func (f *fakeWorkspaceAPI) ImportBatchGitSkills(input domain.BatchGitSkillImport
 	}
 	return &domain.BatchGitSkillImportResult{}, nil
 }
-func (f *fakeWorkspaceAPI) CreateSkillPath(name, dir string) (*domain.WorkspacePathMutationResult, error) {
-	f.record("CreateSkillPath", name, dir)
+func (f *fakeWorkspaceAPI) CreateSkillPath(name, dir, agent string) (*domain.WorkspacePathMutationResult, error) {
+	f.record("CreateSkillPath", name, dir, agent)
 	if f.onCreateSkillPath != nil {
-		return f.onCreateSkillPath(name, dir)
+		return f.onCreateSkillPath(name, dir, agent)
 	}
 	return &domain.WorkspacePathMutationResult{PathID: name}, nil
 }
@@ -259,10 +258,10 @@ func (f *fakeWorkspaceAPI) RemoveSkillPathEntry(pathName, entryName string, kind
 	}
 	return &domain.SkillSyncItem{SkillName: entryName, PathID: pathName}, nil
 }
-func (f *fakeWorkspaceAPI) CreateMcpPath(name, configPath, configType, prefix string) (*domain.WorkspacePathMutationResult, error) {
-	f.record("CreateMcpPath", name, configPath, configType, prefix)
+func (f *fakeWorkspaceAPI) CreateMcpPath(name, configPath, configType, prefix, agent string) (*domain.WorkspacePathMutationResult, error) {
+	f.record("CreateMcpPath", name, configPath, configType, prefix, agent)
 	if f.onCreateMcpPath != nil {
-		return f.onCreateMcpPath(name, configPath, configType, prefix)
+		return f.onCreateMcpPath(name, configPath, configType, prefix, agent)
 	}
 	return &domain.WorkspacePathMutationResult{PathID: name}, nil
 }
@@ -273,19 +272,12 @@ func (f *fakeWorkspaceAPI) UpdateMcpPath(currentName, name, configPath, prefix s
 	}
 	return &domain.WorkspacePathMutationResult{PathID: name}, nil
 }
-func (f *fakeWorkspaceAPI) DeleteMcpPath(name string, cleanup bool) (*domain.WorkspacePathMutationResult, error) {
-	f.record("DeleteMcpPath", name, cleanup)
+func (f *fakeWorkspaceAPI) DeleteMcpPath(name string) (*domain.WorkspacePathMutationResult, error) {
+	f.record("DeleteMcpPath", name)
 	if f.onDeleteMcpPath != nil {
-		return f.onDeleteMcpPath(name, cleanup)
+		return f.onDeleteMcpPath(name)
 	}
 	return &domain.WorkspacePathMutationResult{PathID: name}, nil
-}
-func (f *fakeWorkspaceAPI) PreviewMcpPathCleanup(name string) (*domain.McpPathCleanupPreview, error) {
-	f.record("PreviewMcpPathCleanup", name)
-	if f.onPreviewMcpCleanup != nil {
-		return f.onPreviewMcpCleanup(name)
-	}
-	return &domain.McpPathCleanupPreview{ServerNames: []string{}}, nil
 }
 func (f *fakeWorkspaceAPI) CreateWorkspaceMCP(payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error) {
 	f.record("CreateWorkspaceMCP", payload)

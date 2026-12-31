@@ -226,7 +226,7 @@ func (d *mcpServerDialog) save(payload mcpPayload, original *string, rename bool
 			_, err := api.UpdateWorkspaceMCP(originalName, payloadCopy)
 			return true, err
 		},
-		onError: func(message string) {
+		onError: func(message string, _ error) {
 			if rename {
 				d.renaming.Set(false)
 				d.loading.Set(false)
@@ -317,7 +317,7 @@ func (d *mcpServerDialog) confirmDelete() {
 			_, err := api.DeleteWorkspaceMCP(names[0])
 			return true, err
 		},
-		onError:   func(message string) { d.vm.notifier.Error("mcp-delete-error", message) },
+		onError:   func(message string, _ error) { d.vm.notifier.Error("mcp-delete-error", message) },
 		onSuccess: func(bool) { d.deleteState.close() },
 	})
 }

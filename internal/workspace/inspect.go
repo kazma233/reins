@@ -48,9 +48,13 @@ func inspectAppStateDocument(rawContent string, configPath string, env *support.
 	warnings := make([]string, 0)
 	for i := range links {
 		if links[i].link.IsAlias() {
+			label := links[i].name
+			if links[i].path != nil && links[i].path.Name != "" {
+				label = links[i].path.Name
+			}
 			warnings = append(warnings, fmt.Sprintf(
 				"%s 的目录是软链接，内容由链接另一端负责，不参与技能分发。",
-				links[i].name))
+				label))
 		}
 	}
 
@@ -63,7 +67,8 @@ func inspectAppStateDocument(rawContent string, configPath string, env *support.
 		}
 		state, detail := inspectSkillPathDir(path.Dir, link)
 		inspection := SkillPathInspection{
-			Name:           name,
+			ID:             name,
+			Name:           path.Name,
 			DirExists:      pathExistsFollow(path.Dir),
 			DirState:       state,
 			DirStateDetail: detail,
@@ -222,7 +227,7 @@ func readExistingMCPEntriesCached(
 	configPath string,
 ) (map[string]any, error) {
 	key := mcpEntryCacheKey{
-		pathID:     path.Name,
+		pathID:     path.ID,
 		configPath: configPath,
 		prefix:     path.MCPConfigPrefix,
 		configType: path.MCPConfigType,

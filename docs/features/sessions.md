@@ -35,7 +35,7 @@
 
 ### 3.1 页头、来源探测与加载
 
-- 页头 `AppPageHeader`：标题「历史会话」，meta「读取各 AI 编码工具本地目录中的会话记录」；右侧控件组：来源选择（AppSelect label「会话来源」，aria-label「选择会话来源」）、搜索框（type search，aria-label「筛选会话」，placeholder「按标题或 Session ID 模糊搜索」）、倒序切换图标按钮（aria-label/title 随状态：当前默认/反向切换提示）、刷新按钮（`aria-label="刷新会话来源"`，文案「刷新」；加载时 BusyLabel「刷新中」并禁用，使用 `shared.BusyButtonMinWidth` 保留宽度，min-width 88）。
+- 页头 `AppPageHeader`：标题「历史会话」，meta「读取各 AI 编码工具本地目录中的会话记录」；右侧控件组：来源选择（AppSelect label「会话来源」，aria-label「选择会话来源」；选项与选中值在文字前显示对应工具图标，「全部」不加图标）、搜索框（type search，aria-label「筛选会话」，placeholder「按标题或 Session ID 模糊搜索」）、倒序切换图标按钮（aria-label/title 随状态：当前默认/反向切换提示）、刷新按钮（`aria-label="刷新会话来源"`，文案「刷新」；加载时 BusyLabel「刷新中」并禁用，使用 `shared.BusyButtonMinWidth` 保留宽度，min-width 88）。
 - 首次进入 `retryDetectSources`：loadingSources true、清 sourceError；调用 `DetectSources` → 成功写 sources；失败 sourceError=`extractErrorMessage(err,"加载来源失败。")`；finally 收 loadingSources false；无论探测成功/失败随后 `bootstrapToken++` 强制触发列表 watcher 首屏加载（即使初始 selectedSource 等于默认 all，setter 同值 no-op 不会触发 watcher）。
 - 探测中（loadingSources）不渲染列表（避免空态/加载并存），正文居中加载态：`role=status`；aria-label「正在检测会话来源」；进度条 + 「正在扫描历史会话」（reduced-motion 静态轨道/文案），不显示耗时数字；探测错误条 `AppLoadError` 在正文上方常驻，retrying=loadingSources，重试 `retryDetectSources`。
 - 来源选项：首项 `all` label `全部 · {availableCount}`（仅 available 来源 sessionCount 之和）；其余按后端顺序 label `{formatSourceAppName} · {count}`，不可用 `disabled`；切换来源禁用条件 refreshing || loadingSources || loadingSessions || loadingMoreSessions；**没有**“来源列表变化后自动回落” watcher（只有刷新返回 result.selectedSource 才切来源）；同值切换 no-op 保留列表/选中/overview；不同值清空 sessions/selectedKey/overview 后触发列表 replace；同源筛选/排序变化不清选中详情（`selectedSummary` 两级回退保留 overview）。
@@ -56,7 +56,7 @@
 - 列表展示：
   - loading 时不显示列表顶部状态条/耗时提示；加载态由页头刷新按钮 Busy（「刷新中」，保留宽度）与禁用、选择/搜索禁用以及无数据时骨架卡表达；有旧数据保留旧行（不清空），不闪空态。
   - 骨架 `loading && !sessions.length`：6 条骨架行（title 线 + meta 线，行间 hairline，无卡片表面）；空态 `!loading && !sessions.length`：有 query.trim()「没有匹配的会话。」否则「该来源下暂无会话。」；列表容器累计 busy 语义（旧 aria-busy loading||loadingMore）。
-  - 列表行（button，key 身份，无卡片表面、行间 hairline、Gap 0、行内边距 10/14）：标题最多显示 4 行省略；行本身不挂 Tooltip（不随每项弹出标题提示）；meta 行顺序：更新时间（formatTimestamp，null/0→「未知」）；合并视图显示来源产品名；模型角标（无模型不占位；单 model 名，多 `primary.model +N`，title 全部模型 `provider/model` 用、连接，角标不带 provider）；`archived` chip「已归档」+ tooltip 工具归档语义（warning）；`compressed` chip「已压缩」+ tooltip 压缩存储需解压（中性）；tokenUsage 存在显示 `⛁ 缩写总量 (命中率)`（等宽数字靠右可换行）；时间/用量不拆字。选中行 active 态（tint 背景 + Accent 底部 hairline）。
+  - 列表行（button，key 身份，无卡片表面、行间 hairline、Gap 0、行内边距 10/14）：标题最多显示 4 行省略；行本身不挂 Tooltip（不随每项弹出标题提示）；meta 行顺序：更新时间（formatTimestamp，null/0→「未知」）；合并视图显示来源产品名（文字前带对应工具图标）；模型角标（无模型不占位；单 model 名，多 `primary.model +N`，title 全部模型 `provider/model` 用、连接，角标不带 provider）；`archived` chip「已归档」+ tooltip 工具归档语义（warning）；`compressed` chip「已压缩」+ tooltip 压缩存储需解压（中性）；tokenUsage 存在显示 `⛁ 缩写总量 (命中率)`（等宽数字靠右可换行）；时间/用量不拆字。选中行 active 态（tint 背景 + Accent 底部 hairline）。
   - 页脚按优先级：loadingMore → `已加载 N / total` +「正在加载更多...」；loadMoreError → role=alert 错误 +「重试」按钮（手动重试）；hasMore → `已加载 N / total` +「向下滚动以加载更多」；否则 totalCount>0 → `共加载 N 条会话`（右对齐）；无数据/无总数不渲染。
   - 滚动回顶：watch resultKey（replace/身份变化 version 变化时）在 nextTick 将列表容器 scrollTop 置 0；append 不触发。
 - 列表页头显示/刷新/搜索防抖等旧 CSS 细节可重设计，但状态/文案语义、行为时序、选中/滚动保持、错误分区必须保留。
@@ -69,7 +69,7 @@
 - 状态：`!overview && loading` → 详情骨架 3 块（概览块含 summary 网格占位、时间线块、消息块）；`!overview && !loading` →「请选择一个会话以查看其转录内容和元数据。」；有 overview 且 loading → 仍渲染完整详情（旧 aria-busy + 底部「正在加载会话详情...」覆盖层，不显示耗时数字）；view 有 detailError → 工作区整块 AppLoadError 带重试。
 - 概览字段：
   - 页头统一 `PageHeaderWithBack`：返回按钮 `sessions-back` + 会话标题 `session-detail-title`（RoleHeader 一级，单行截断 + tooltip 完整标题；未加载时占位「会话详情」）+ 会话 ID `session-detail-session-id`（等宽单行 + tooltip）；概览卡为普通 `shared.Card`（`sessions-overview-card`），无 header 色带，body 直接排字段网格/工作目录/模型/Token、`Divider` 与转录文件路径，不再在 body 内包一层带圆角填底的 Inset/卡片，避免卡片套卡片；
-  - 来源（产品名）；分支（空/未知→「未知」）；创建/更新时间（formatTimestamp 未知）；工作目录（未知）；模型列表仅非空才显示，`provider/model` 或 model 以 `、` 连接；
+  - 来源（产品名，文字前带对应工具图标）；分支（空/未知→「未知」）；创建/更新时间（formatTimestamp 未知）；工作目录（未知）；模型列表仅非空才显示，`provider/model` 或 model 以 `、` 连接；
   - Token 消耗仅在 tokenUsage 存在时显示：命中率 + 输入/输出/缓存读/缓存写（缩写 + 精确 zh-CN 千分位）；
   - 转录文件路径（等宽单行尾省略，悬停/聚焦 Tooltip 展示完整路径）；
   - 非 root 的 `agents` 作为顶部 agent tab（Pi 单 agent 时为空隐藏）；`sourcePaths/messageCount/eventCount` 当前不渲染但 wire 字段保留；`messageCount/eventCount` 可 null。

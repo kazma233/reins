@@ -7,7 +7,7 @@
 
 **Given** `DetectSources` 返回固定来源（含可用/不可用、sessionCount），列表首屏可延迟返回；入口记录调用。  
 **When** 从模式栏点击历史会话进入。  
-**Then** 首次显示来源探测加载态：`role=status`/「正在检测会话来源」「正在扫描历史会话」，不显示已用时；探测期间不渲染列表也不显示空态；探测成功后显示来源下拉（首项 `全部 · 可用来源计数和`，其余产品或名+计数，不可用来源禁用）；`bootstrapToken` 保证即使初始来源是 `all` 也发起列表首屏请求；成功渲染列表并隐藏加载态；再次切回历史会话不重复探测/首屏（状态保留，见 SHELL-03）。  
+**Then** 首次显示来源探测加载态：`role=status`/「正在检测会话来源」「正在扫描历史会话」，不显示已用时；探测期间不渲染列表也不显示空态；探测成功后显示来源下拉（首项 `全部 · 可用来源计数和`，不带工具图标；其余产品名+计数，文字前显示对应工具图标（禁用项同样显示），不可用来源禁用）；`bootstrapToken` 保证即使初始来源是 `all` 也发起列表首屏请求；成功渲染列表并隐藏加载态；再次切回历史会话不重复探测/首屏（状态保留，见 SHELL-03）。  
 **When** `DetectSources` 失败。  
 **Then** loadingSources 结束、显示来源错误 AppLoadError（错误文本优先，fallback「加载来源失败。」）带重试；仍继续尝试列表加载；显示列表区域与来源错误条并存；点击重试重新探测（retrying 态禁用）。
 
@@ -58,7 +58,7 @@
 
 **Given** 列表含多种会话摘要：有/无 models、单/多模型（含 provider）、updatedAt null/0/日期、archived/compressed、tokenUsage 存在/缺失（含 cache 命中率 null/99.6%/100%）、合并视图/单来源视图。  
 **When** 渲染会话列表行（无卡片表面、行间 hairline、Gap 0，选中行为 tint 背景 + Accent 底线）。  
-**Then** 标题最多 4 行省略，行本身不挂 tooltip（悬停不弹标题提示）；meta 顺序：时间（未知/格式化）、合并视图来源产品名、模型角标（无模型不占位；单模型名不带 provider；多模型 `primary +N`，tooltip 全部 `provider/model` 用「、」连接）、已归档 chip+说明 tooltip、已压缩 chip+说明 tooltip、tokenUsage `⛁ 1.4k (91.6%)` 等（无 cache→0%、prompt 0→—）；时间/用量不拆字；卡片选中态随点击切换；页脚四态优先级：loadingMore > loadMoreError > hasMore「向下滚动以加载更多」> 完成「共加载 N 条会话」> 不渲染。
+**Then** 标题最多 4 行省略，行本身不挂 tooltip（悬停不弹标题提示）；meta 顺序：时间（未知/格式化）、合并视图来源产品名（文字前带工具图标）、模型角标（无模型不占位；单模型名不带 provider；多模型 `primary +N`，tooltip 全部 `provider/model` 用「、」连接）、已归档 chip+说明 tooltip、已压缩 chip+说明 tooltip、tokenUsage `⛁ 1.4k (91.6%)` 等（无 cache→0%、prompt 0→—）；时间/用量不拆字；卡片选中态随点击切换；页脚四态优先级：loadingMore > loadMoreError > hasMore「向下滚动以加载更多」> 完成「共加载 N 条会话」> 不渲染。
 
 ## SESS-07 详情加载、占位、错误与重试
 
@@ -75,7 +75,7 @@
 
 **Given** overview 字段齐全/部分为空（gitBranch/cwd/时间/models/token/agents）。  
 **When** 渲染详情概览。  
-**Then** 标题在统一页头（`PageHeaderWithBack`）中显示完整 tooltip（单行截断）；session ID 等宽单行在页头 meta 中可 tooltip；概览卡 `sessions-overview-card` 为普通 Card（无重复标题/ID header 色带），body 直接放字段网格/工作目录/模型/Token + `Divider` + 转录文件路径，body 内没有第二层带圆角与填底的卡片/Inset（无卡片套卡片）；来源产品名；分支/工作目录空显示「未知」；时间 null/0 显示「未知」否则本地格式化；模型仅非空数组显示、`provider/model` 或 model 用「、」连接；tokenUsage 存在才显示命中率 + 输入/输出/缓存读/缓存写缩写与精确 zh-CN 千分位；transcriptPath 等宽单行尾省略且 Tooltip 展示完整路径；`sourcePaths`/`messageCount`/`eventCount` 不渲染但返回数据不报错；非 root agents 显示顶部 agent tabs（Pi 单 agent 时无 tab 组）。
+**Then** 标题在统一页头（`PageHeaderWithBack`）中显示完整 tooltip（单行截断）；session ID 等宽单行在页头 meta 中可 tooltip；概览卡 `sessions-overview-card` 为普通 Card（无重复标题/ID header 色带），body 直接放字段网格/工作目录/模型/Token + `Divider` + 转录文件路径，body 内没有第二层带圆角与填底的卡片/Inset（无卡片套卡片）；来源产品名（文字前带工具图标）；分支/工作目录空显示「未知」；时间 null/0 显示「未知」否则本地格式化；模型仅非空数组显示、`provider/model` 或 model 用「、」连接；tokenUsage 存在才显示命中率 + 输入/输出/缓存读/缓存写缩写与精确 zh-CN 千分位；transcriptPath 等宽单行尾省略且 Tooltip 展示完整路径；`sourcePaths`/`messageCount`/`eventCount` 不渲染但返回数据不报错；非 root agents 显示顶部 agent tabs（Pi 单 agent 时无 tab 组）。
 
 ## SESS-09 时间线 Tab、过滤防抖、计数标签与空态
 

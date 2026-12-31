@@ -57,12 +57,13 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	state := emptyState()
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "git", ID: "s1", Repo: "https://github.com/acme/skills.git", Ref: new("main"), Label: "https://github.com/acme/skills.git · main", Description: new("官方技能库"), IncludeNamePatterns: []string{"agent-*"}, IncludePathPatterns: []string{"python/*"}, AssociatedPathCount: new(1)},
+		{Type: "local", ID: "l1", RootPath: "/tmp/local-skills", Label: "/tmp/local-skills", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/Users/example/.codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/Users/example/.codex/skills"}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
 		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{"-y", "server"}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
-	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	state.Document.Config.McpPaths = []domain.McpPathView{{ID: "claude", Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 	waitExists(t, app, "id:skills-paths-table-header")
@@ -72,6 +73,9 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	}
 	if app.Exists("id:skills-source-search") || app.Exists("id:skills-add-source") || app.Exists("id:skills-export-json") {
 		t.Fatal("source actions belong to the sources subpage")
+	}
+	if app.Exists("id:skills-sync-sources") || app.Exists("id:skills-sources-last-fetched") {
+		t.Fatal("global fetch controls belong to the git sources classification")
 	}
 	for _, id := range []string{
 		"skills-page", "skills-panel", "skills-refresh",
@@ -109,20 +113,34 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 	})
 
 	// Home -> sources subpage uses the unified page header and back control.
+	// 默认 Git 分类在前，本地来源在第二个 Tab。
 	openSkillSources(t, app)
+	waitExists(t, app, "id:skills-sources-table-header")
 	for _, id := range []string{
 		"skills-sources-page", "skills-sources-back", "skills-sources-actions", "skills-sources-panel-body",
-		"skills-source-search", "skills-add-source", "skills-export-json", "skills-refresh",
-		"skills-sources-column", "skills-sources-header", "skills-sources-scroll",
-		"skills-sources-table", "skills-sources-table-header", "source-card-0",
+		"skills-source-search", "skills-add-source", "skills-refresh", "skills-source-tabs",
+		"skills-source-tab-local", "skills-source-tab-git",
+		"skills-sources-column", "skills-sources-header", "skills-git-sources-header",
+		"skills-git-sources-actions", "skills-sync-sources", "skills-sources-last-fetched", "skills-export-json",
+		"skills-sources-scroll", "skills-sources-table", "skills-sources-table-header", "source-card-0",
 	} {
 		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
+	}
+	if got := app.Find("id:skills-export-json >> text:导出"); got == nil {
+		t.Fatal("导出按钮文案应为「导出」")
+	}
+	// 表头顺序：时间 / 全部拉取 / 导出 从左到右。
+	lastFetchedFrame := app.Find("id:skills-sources-last-fetched").WindowFrame()
+	syncFrame := app.Find("id:skills-sync-sources").WindowFrame()
+	exportFrame := app.Find("id:skills-export-json").WindowFrame()
+	if !(lastFetchedFrame.Origin.X < syncFrame.Origin.X && syncFrame.Origin.X < exportFrame.Origin.X) {
+		t.Fatalf("Git 表头顺序应为 时间/全部拉取/导出：%+v %+v %+v", lastFetchedFrame, syncFrame, exportFrame)
 	}
 	if got := app.Find("id:skills-sources-back").Props.Label; got != "返回 Skills" {
 		t.Fatalf("skills sources back label = %q", got)
 	}
 	sourcesHeader := app.Find("id:skills-sources-header").WindowFrame()
-	for _, id := range []string{"skills-source-search", "skills-add-source", "skills-export-json", "skills-refresh"} {
+	for _, id := range []string{"skills-source-search", "skills-add-source", "skills-refresh", "skills-source-tabs"} {
 		frame := app.Find("id:" + id).WindowFrame()
 		if frame.Origin.Y < sourcesHeader.Origin.Y-0.5 || frame.Origin.Y+frame.Size.Height > sourcesHeader.Origin.Y+sourcesHeader.Size.Height+0.5 {
 			t.Fatalf("%s must sit above the sources table, not in the page header: action=%+v header=%+v", id, frame, sourcesHeader)
@@ -139,11 +157,33 @@ func TestWorkspaceToplevelPagesTablesFitWindow(t *testing.T) {
 		{"skills-sources-table-header >> text:分支 / 上次拉取", "source-sync-0"},
 		{"skills-sources-table-header >> text:匹配规则", "source-rules-0"},
 	})
+	gitSourceTitle := app.Find("id:source-card-0 >> text:官方技能库")
+	gitSourceRepo := app.Find("id:source-cell-0 >> text:https://github.com/acme/skills.git")
+	if gitSourceTitle == nil || gitSourceRepo == nil {
+		t.Fatal("Git 来源标题与副标题缺失")
+	}
+	if diff := math.Abs(float64(gitSourceTitle.WindowFrame().Origin.X - gitSourceRepo.WindowFrame().Origin.X)); diff > 0.5 {
+		t.Fatalf("来源列标题与下方链接应左对齐：title=%+v repo=%+v", gitSourceTitle.WindowFrame(), gitSourceRepo.WindowFrame())
+	}
 	// 匹配规则纯文字展示：名称与路径匹配在同一行文本内，允许换行。
 	ruleText := app.Find("id:source-rules-0 >> text:名称：agent-*　路径：python/*")
 	if ruleText == nil {
 		t.Fatal("source rule text missing")
 	}
+	// 切到本地分类：独立表格，不出现拉取与导出控件。
+	app.Press("id:skills-source-tab-local")
+	waitExists(t, app, "id:skills-local-sources-table-header")
+	if app.Exists("id:skills-sync-sources") || app.Exists("id:skills-sources-last-fetched") || app.Exists("id:skills-export-json") {
+		t.Fatal("local tab must not show git fetch/export controls")
+	}
+	for _, id := range []string{"skills-local-sources-scroll", "skills-local-sources-table", "skills-local-sources-table-header", "source-card-0"} {
+		assertWithinWindow(t, id, app.Find("id:"+id).WindowFrame())
+	}
+	assertNoCardSurface(t, app, "source-card-0")
+	assertHeaderColumnsAlign(t, app, [][2]string{
+		{"skills-local-sources-table-header >> text:来源", "source-cell-0"},
+		{"skills-local-sources-table-header >> text:匹配规则", "source-rules-0"},
+	})
 	if api.count("GetWorkspaceState") != 1 {
 		t.Fatalf("subpage navigation must not refetch: calls=%d", api.count("GetWorkspaceState"))
 	}
@@ -238,21 +278,21 @@ func TestWorkspaceTableRowsStackAndKeepActionsInside(t *testing.T) {
 		{Type: "local", ID: "s2", RootPath: "/sources/two", Label: "来源二", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
 	state.Document.Config.SkillPaths = []domain.SkillPathView{
-		{Name: "codex", Dir: "/codex/skills"},
-		{Name: "claude", Dir: "/claude/skills"},
+		{ID: "codex", Name: "codex", Dir: "/codex/skills"},
+		{ID: "claude", Name: "claude", Dir: "/claude/skills"},
 	}
 	state.Document.Config.Mcps = []domain.McpConfigView{
 		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 		{Name: "beta", Transport: domain.TransportHTTP, URL: new("https://beta.example.com/mcp"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	state.Document.Config.McpPaths = []domain.McpPathView{
-		{Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
-		{Name: "pi", ConfigPath: "/tmp/pi.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+		{ID: "claude", Name: "claude", ConfigPath: "/tmp/claude.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
+		{ID: "pi", Name: "pi", ConfigPath: "/tmp/pi.json", ConfigPrefix: "mcpServers", PrefixRequired: true},
 	}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 	waitExists(t, app, "id:skill-path-card-1")
-	openSkillSources(t, app)
+	openLocalSourcesTab(t, app)
 	waitExists(t, app, "id:source-card-1")
 
 	for _, pair := range [][2]string{{"source-card-0", "source-card-1"}} {
@@ -304,11 +344,11 @@ func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: longDir, Label: longDir, Description: new(longDescription), AssociatedPathCount: new(1)},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "longpath", Dir: longDir}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "longpath", Name: "longpath", Dir: longDir}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
 		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
-	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "very-long-mcp-path-name-for-layout-testing", ConfigPath: longConfig, ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	state.Document.Config.McpPaths = []domain.McpPathView{{ID: "very-long-mcp-path-name-for-layout-testing", Name: "very-long-mcp-path-name-for-layout-testing", ConfigPath: longConfig, ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 	waitExists(t, app, "id:skill-path-card-0")
@@ -325,7 +365,7 @@ func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 	if frame := dirText.WindowFrame(); frame.Origin.X < row.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > row.Origin.X+row.Size.Width+0.5 {
 		t.Fatalf("long path overflows its row: text=%+v row=%+v", frame, row)
 	}
-	openSkillSources(t, app)
+	openLocalSourcesTab(t, app)
 	waitExists(t, app, "id:source-card-0")
 	sourceRow := app.Find("id:source-card-0").WindowFrame()
 	sourceTitle := app.Find("id:source-card-0 >> text:" + longDescription)
@@ -338,6 +378,9 @@ func TestWorkspaceTablesLongContentStaysInsideRows(t *testing.T) {
 	sourceLabel := app.Find("id:source-cell-0 >> text:/" + regexp.QuoteMeta(longDir) + "/")
 	if sourceLabel == nil || sourceLabel.MaxLines != 1 {
 		t.Fatalf("source label subtitle must be single-line: %+v", sourceLabel)
+	}
+	if diff := math.Abs(float64(sourceTitle.WindowFrame().Origin.X - sourceLabel.WindowFrame().Origin.X)); diff > 0.5 {
+		t.Fatalf("来源列标题与下方链接应左对齐：title=%+v label=%+v", sourceTitle.WindowFrame(), sourceLabel.WindowFrame())
 	}
 
 	switchTo("mcp")
@@ -378,7 +421,7 @@ func TestMCPSyncMatrixHeadersClampLongNames(t *testing.T) {
 		Args: []string{}, Env: map[string]string{}, Headers: map[string]string{},
 	}}
 	state.Document.Config.McpPaths = []domain.McpPathView{{
-		Name: longPath, ConfigPath: "/tmp/" + longPath + ".json", ConfigPrefix: "mcpServers", PrefixRequired: true,
+		ID: longPath, Name: longPath, ConfigPath: "/tmp/" + longPath + ".json", ConfigPrefix: "mcpServers", PrefixRequired: true,
 	}}
 	api := newFakeAPI(state)
 	app := startMcpView(t, api)
@@ -413,14 +456,14 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
 		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
 	for i := 1; i <= 8; i++ {
 		name := "p" + itoa(i)
 		state.Document.Config.McpPaths = append(state.Document.Config.McpPaths, domain.McpPathView{
-			Name: name, ConfigPath: "/tmp/" + name + ".json", ConfigPrefix: "mcpServers", PrefixRequired: true,
+			ID: name, Name: name, ConfigPath: "/tmp/" + name + ".json", ConfigPrefix: "mcpServers", PrefixRequired: true,
 		})
 	}
 	api := newFakeAPI(state)
@@ -437,7 +480,7 @@ func TestWorkspaceDialogsFitWindowAndMatrixScrolls(t *testing.T) {
 	waitGone(t, app, "id:skill-manage-dialog")
 
 	// Import dialog with its tallest form (batch JSON) keeps footer visible.
-	openSkillSources(t, app)
+	openLocalSourcesTab(t, app)
 	app.Press("id:skills-add-source")
 	waitExists(t, app, "id:skill-import-dialog")
 	app.Press("id:skill-import-kind-batch")
@@ -488,17 +531,17 @@ func TestWorkspaceListTitlesAvoidNestedHoverHighlight(t *testing.T) {
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
 		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}
-	state.Document.Config.McpPaths = []domain.McpPathView{{Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
+	state.Document.Config.McpPaths = []domain.McpPathView{{ID: "p1", Name: "p1", ConfigPath: "/tmp/p1.json", ConfigPrefix: "mcpServers", PrefixRequired: true}}
 	api := newFakeAPI(state)
 	app, switchTo := startWorkspaceModes(t, api, "skills")
 
 	waitExists(t, app, "id:skill-path-card-0")
 	assertRowHoverOnly(t, app, "skill-path-card-0", "skill-path-card-edit-0")
-	openSkillSources(t, app)
+	openLocalSourcesTab(t, app)
 	waitExists(t, app, "id:source-card-0")
 	assertRowHoverOnly(t, app, "source-card-0", "source-card-edit-0")
 
@@ -536,7 +579,7 @@ func TestWorkspaceTableRowsHoverAndPressRegions(t *testing.T) {
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/sources/one", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)
 	app := startSkillsView(t, api)
 	waitExists(t, app, "id:skill-path-card-0")
@@ -554,7 +597,7 @@ func TestWorkspaceTableRowsHoverAndPressRegions(t *testing.T) {
 	app.Press("id:skill-manage-close")
 	waitGone(t, app, "id:skill-manage-dialog")
 
-	openSkillSources(t, app)
+	openLocalSourcesTab(t, app)
 	waitExists(t, app, "id:source-card-0")
 	source := app.Find("id:source-card-0")
 	baseBackground := source.Style.Background

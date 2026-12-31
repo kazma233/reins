@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"reins/internal/agents"
 	"reins/internal/ui/shared"
 )
 
@@ -96,10 +97,16 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 				},
 				Children: []core.Node{
 					legendDot(func() core.Color { return sourceCoreColor(r.Color) }),
-					core.Text{
-						Content:       r.Label,
-						MaxLines:      1,
-						EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							shared.SourceAppIcon(agents.SourceApp(r.SourceApp), 14),
+							core.Text{
+								Content:       r.Label,
+								MaxLines:      1,
+								EllipsizeMode: core.EllipsizeTail, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
+							},
+						},
 					},
 					strongValue(core.Text{
 						Content: shared.FormatTokenCount(r.Total), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorText}),
@@ -324,6 +331,7 @@ func trendChart(cx *core.Scope, input chartInput) core.Node {
 							r := row
 							children = append(children, shared.RowGap(6,
 								legendDot(func() core.Color { return sourceCoreColor(r.Color) }),
+								shared.SourceAppIcon(agents.SourceApp(r.SourceApp), 12),
 								fillCaption(core.Text{
 									Content:       r.Label,
 									MaxLines:      1,

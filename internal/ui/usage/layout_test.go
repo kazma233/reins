@@ -100,13 +100,17 @@ func TestUSAGE11AgentLegendIsCompactAndWrapsAsUnits(t *testing.T) {
 				t.Fatalf("legend item for %s missing", source)
 			}
 			if len(item.Children) != 3 {
-				t.Fatalf("legend item %s should keep dot, name and value together: children=%d", source, len(item.Children))
+				t.Fatalf("legend item %s should keep dot, icon+name and value together: children=%d", source, len(item.Children))
+			}
+			nameNode := item.Children[1]
+			if len(nameNode.Children) != 2 || nameNode.Children[0].Kind != nsgotest.KindCanvas {
+				t.Fatalf("legend item %s should lead its name with the agent icon: %+v", source, nameNode)
 			}
 			frame := item.WindowFrame()
 			if frame.Origin.X < legend.Origin.X-0.5 || frame.Origin.X+frame.Size.Width > legend.Origin.X+legend.Size.Width+0.5 {
 				t.Fatalf("legend item %s overflows legend: item=%+v legend=%+v", source, frame, legend)
 			}
-			nameFrame := item.Children[1].WindowFrame()
+			nameFrame := nameNode.WindowFrame()
 			valueFrame := item.Children[2].WindowFrame()
 			if centerDiff(nameFrame, valueFrame) > 0.5 {
 				t.Fatalf("legend item %s name/value must share a line: name=%+v value=%+v", source, nameFrame, valueFrame)

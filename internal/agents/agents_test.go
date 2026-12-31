@@ -341,3 +341,23 @@ func TestEmptyEnvRedirectFallsBackToHome(t *testing.T) {
 		t.Fatalf("skills 恒落 HOME：got %q ok=%v", got, ok)
 	}
 }
+
+// 每个被管理工具都必须有对应图标资产，且资产可被解析为有效 SVG。
+func TestAgentIconsCoverAllSpecs(t *testing.T) {
+	for i := range AgentSpecs {
+		spec := &AgentSpecs[i]
+		data, ok := AgentIconSVG(spec.Key)
+		if !ok || len(data) == 0 {
+			t.Fatalf("工具 %s 缺少图标资产", spec.Key)
+		}
+		if !strings.Contains(string(data), "<svg") {
+			t.Fatalf("工具 %s 图标不是 SVG：%q", spec.Key, string(data))
+		}
+	}
+	if _, ok := AgentIconSVG("nope"); ok {
+		t.Fatal("未知工具不应返回图标")
+	}
+	if SpecByKey("claude") == nil || SpecByKey("nope") != nil {
+		t.Fatal("SpecByKey 查找不符合预期")
+	}
+}

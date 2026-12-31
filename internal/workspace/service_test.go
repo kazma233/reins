@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWorkspaceServiceShell(t *testing.T) {
@@ -66,5 +67,77 @@ func TestWorkspaceServiceShell(t *testing.T) {
 	}
 	if result.Refreshed || result.FetchedAt != nil || len(result.Failed) != 0 {
 		t.Fatalf("无 git 来源应跳过：%+v", result)
+	}
+}
+
+// 本地来源的更新/删除不参与 git 浅克隆互斥锁：全局拉取长时间持锁时仍能
+// 正常保存本地来源，不被 git 拉取阻塞。
+func TestWorkspaceServiceLocalSourceMutationsSkipGitSyncLock(t *testing.T) {
+	store, _ := newTestStore(t, "workspace-local-source-no-git-lock")
+	writeFileT(t, store.ConfigPath(), `skill_sources:
+  - id: local-src
+    type: local
+    root_path: /tmp/local-skills
+`)
+	svc := NewWorkspaceService(store, &SkillDiscoveryState{}, nil)
+	svc.skillSyncMu.Lock()
+	defer svc.skillSyncMu.Unlock()
+
+	updateDone := make(chan error, 1)
+	go func() {
+		_, err := svc.UpdateSkillSource(SkillSourceMutationInput{
+			SourceID:            "local-src",
+			Description:         new("新描述"),
+			IncludeNamePatterns: []string{},
+			IncludePathPatterns: []string{},
+		})
+		updateDone <- err
+	}()
+	select {
+	case err := <-updateDone:
+		if err != nil {
+			t.Fatalf("更新本地来源失败：%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("本地来源更新不应等待 git 拉取锁")
+	}
+
+	deleteDone := make(chan error, 1)
+	go func() {
+		_, err := svc.DeleteSkillSource("local-src")
+		deleteDone <- err
+	}()
+	select {
+	case err := <-deleteDone:
+		if err != nil {
+			t.Fatalf("删除本地来源失败：%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("本地来源删除不应等待 git 拉取锁")
+	}
+}
+
+// 单来源强制更新不占用全局 skillSyncMu：全局锁被占用时仍可执行（只等待
+// 目标仓库缓存锁），因此不会阻塞其他 git 来源的操作。
+func TestWorkspaceServiceRefreshGitSourceDoesNotHoldGlobalSyncLock(t *testing.T) {
+	store, _ := newTestStore(t, "workspace-refresh-no-global-lock")
+	writeFileT(t, store.ConfigPath(), `skill_sources:
+  - id: git-src
+    type: git
+    repo: file:///nonexistent/reins-test/acme/missing-repo
+`)
+	svc := NewWorkspaceService(store, &SkillDiscoveryState{}, nil)
+	svc.skillSyncMu.Lock()
+	defer svc.skillSyncMu.Unlock()
+
+	done := make(chan error, 1)
+	go func() { done <- svc.RefreshGitSkillSource("git-src") }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("不存在的远端应返回克隆错误")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("单来源强制更新不应等待全局 skillSyncMu")
 	}
 }

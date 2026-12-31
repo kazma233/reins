@@ -122,6 +122,11 @@ func TestPROV14ToolConfigDrawerSearchFilterFocusAndHelp(t *testing.T) {
 	app.Find("id:tool-card-opencode")
 	app.Find("id:tool-card-pi")
 	app.Find("id:tool-card-zcode")
+	for _, key := range []string{"codex", "claude", "opencode", "pi", "zcode"} {
+		if !app.Exists("id:tool-card-"+key+" >> id:tool-agent-icon-"+key) || !hasIconDescendant(app.Find("id:tool-agent-icon-"+key)) {
+			t.Fatalf("tool card %s missing agent icon before tool name", key)
+		}
+	}
 	for _, id := range []string{"tool-card-codex", "tool-card-claude", "tool-card-opencode"} {
 		row := app.Find("id:" + id)
 		if row.Style.BorderWidth != 0 || row.Style.CornerRadius != 0 ||

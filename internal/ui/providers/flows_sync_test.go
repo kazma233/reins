@@ -100,14 +100,28 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureNotification(t *testing.T) {
 	app.WaitFor("id:provider-sync-dialog", time.Second)
 	app.Find("text:同步 Alpha 的模型目录")
 	app.Find("id:provider-sync-dialog >> text:同步到工具")
-	if !app.Exists("id:provider-sync-dialog >> text:参与同步：Codex、OpenCode。勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型保持当前值，默认思考等级按下方模型设置写入。") {
-		t.Fatal("sync hint missing")
+	for _, key := range []string{"codex", "opencode"} {
+		if !app.Exists("id:provider-sync-target-"+key) || !hasIconDescendant(app.Find("id:provider-sync-target-agent-icon-"+key)) {
+			t.Fatalf("sync target %s chip missing agent icon", key)
+		}
+	}
+	if !app.Exists("id:provider-sync-target-codex >> text:Codex") || !app.Exists("id:provider-sync-target-opencode >> text:OpenCode") {
+		t.Fatal("sync target chips missing tool names")
+	}
+	if app.Exists("id:provider-sync-target-claude") {
+		t.Fatal("skipped tool must not appear as a sync target chip")
+	}
+	if !app.Exists("id:provider-sync-hint >> text:勾选的模型会写入并保留在各工具的本提供商条目里，未勾选的会被移除；各工具的默认模型保持当前值，默认思考等级按下方模型设置写入。每个模型的默认思考等级会写入 Codex、OpenCode；默认取模型支持的最高档。") {
+		t.Fatal("combined sync hint missing")
+	}
+	if app.Exists("id:provider-sync-model-reasoning") {
+		t.Fatal("sync reasoning hint must be merged into provider-sync-hint below the model list")
+	}
+	if app.Exists("id:provider-sync-dialog >> text:变更预览会自动生成；确认前请先核对与当前选择一致的 diff。") {
+		t.Fatal("preview hint must be removed")
 	}
 	if !app.Exists("id:provider-sync-dialog >> text:未同步：Claude Code（Claude Code 不支持协议 OpenAI Responses）。") {
 		t.Fatal("skip line missing")
-	}
-	if !app.Exists("id:provider-sync-dialog >> text:" + domain.CodexRestartHint) {
-		t.Fatal("codex restart hint missing")
 	}
 	app.Find("text:已选 2 / 3")
 	// 预览按目标顺序请求：Codex -> OpenCode；input 使用 providerSyncInput。
@@ -122,6 +136,12 @@ func TestPROV11SyncModelsDialogPreviewPartialFailureNotification(t *testing.T) {
 		t.Fatalf("opencode preview input = %+v", second)
 	}
 	app.WaitFor("id:provider-sync-diff", time.Second)
+	if !app.Exists("id:provider-sync-diff >> id:diff-preview-app-codex >> id:diff-apply-note-codex >> text:" + domain.CodexRestartHint) {
+		t.Fatal("codex restart hint should render after the preview agent name")
+	}
+	if app.Exists("id:provider-sync-diff >> id:diff-preview-app-opencode >> id:diff-apply-note-opencode") {
+		t.Fatal("apply notes must only attach to the matching agent group")
+	}
 	app.WaitFor("id:provider-sync-warnings", time.Second)
 	if !app.Exists("id:provider-sync-warnings >> text:Codex：默认思考等级 xhigh 不在模型 model-a 的菜单内（可选：low、high、max），已降为 high。") {
 		t.Fatal("sync warnings must be rendered in the in-app notification")
@@ -330,8 +350,13 @@ func TestPROV12BatchApplyModeAndTargetRemains(t *testing.T) {
 	if !app.Exists(`id:provider-sync-dialog >> text:"应用到工具"`) {
 		t.Fatal("apply eyebrow missing")
 	}
-	if !app.Exists("id:provider-sync-dialog >> text:参与应用：Codex、Pi。勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型保持当前值，默认思考等级按下方模型设置写入。") {
-		t.Fatal("apply hint missing")
+	for _, key := range []string{"codex", "pi"} {
+		if !app.Exists("id:provider-sync-target-"+key) || !hasIconDescendant(app.Find("id:provider-sync-target-agent-icon-"+key)) {
+			t.Fatalf("apply target %s chip missing agent icon", key)
+		}
+	}
+	if !app.Exists("id:provider-sync-hint >> text:勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型保持当前值，默认思考等级按下方模型设置写入。每个模型的默认思考等级会写入 Codex、Pi；默认取模型支持的最高档。") {
+		t.Fatal("combined apply hint missing")
 	}
 	app.Find("text:确认应用")
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-sync-confirm").Props.Disabled })

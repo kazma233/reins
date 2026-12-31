@@ -329,7 +329,7 @@ func applyFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath st
 func removeFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath string, serverName string) (McpPathMutationResult, error) {
 	noop := McpPathMutationResult{
 		ServerName:  serverName,
-		PathID:      path.Name,
+		PathID:      path.ID,
 		UpdatedPath: nil,
 		Action:      "noop",
 		Detail:      "目标配置里不存在该 MCP。",
@@ -398,7 +398,7 @@ func removeFileEntry(dialect mcpFileDialect, path *ResolvedMcpPath, configPath s
 	updatedPath := support.DisplayPath(configPath)
 	return McpPathMutationResult{
 		ServerName:  serverName,
-		PathID:      path.Name,
+		PathID:      path.ID,
 		UpdatedPath: &updatedPath,
 		Action:      "remove",
 		Detail:      fmt.Sprintf("已从 %s 移除 %s", path.Name, serverName),

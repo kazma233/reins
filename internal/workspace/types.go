@@ -214,18 +214,25 @@ type WorkspaceConfigView struct {
 	Mcps         []McpConfigView         `json:"mcps"`
 }
 
-// SkillPathView：技能路径条目视图。
+// SkillPathView：技能路径条目视图。ID 是配置存储键（同一显示名可因工具
+// 不同并存）；Name 是展示名；Agent 是项目内快捷拼接选定的工具规范键
+// （空串=未绑定）；工具绑定的条目名称由项目目录命名，整条不可编辑。
 type SkillPathView struct {
-	Name string `json:"name"`
-	Dir  string `json:"dir"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Dir   string `json:"dir"`
+	Agent string `json:"agent,omitempty"`
 }
 
 // McpPathView：MCP 路径条目视图。config_type 由创建时选定、更新时保留
-// 存量值，视图不携带（与旧 target 的编辑契约一致）。
+// 存量值，视图不携带（与旧 target 的编辑契约一致）。Agent 与 SkillPathView
+// 同义。
 type McpPathView struct {
+	ID                   string             `json:"id"`
 	Name                 string             `json:"name"`
 	ConfigPath           string             `json:"configPath"`
 	ConfigPrefix         string             `json:"configPrefix"`
+	Agent                string             `json:"agent,omitempty"`
 	MCPFormatDescription string             `json:"mcpFormatDescription"`
 	MCPFormatExamples    []McpFormatExample `json:"mcpFormatExamples"`
 	// PrefixRequired：存量条目对应格式的 configPrefix 是否必填；编辑弹窗
@@ -242,16 +249,20 @@ type McpFormatExample struct {
 	Body  string `json:"body"`
 }
 
-// SkillPathPreset：技能路径创建弹窗的内置工具预设（目录为 env 解析后的
-// 绝对真实路径；Name 是预填条目名，用户可改）。
+// SkillPathPreset：技能路径创建弹窗的内置工具全局预设（目录为 env 解析后
+// 的绝对真实路径；Name 是预填条目名）。AgentKey 是工具规范键（AgentSpec.Key），
+// 用于与统一工具选择器的工具条目对应。
 type SkillPathPreset struct {
-	Name string `json:"name"`
-	Dir  string `json:"dir"`
+	AgentKey string `json:"agentKey"`
+	Name     string `json:"name"`
+	Dir      string `json:"dir"`
 }
 
-// McpPathPreset：MCP 路径创建弹窗的内置工具预设。ConfigType 随预设下发、
-// 创建时原样传回（预设的格式知识归清单，前端不再静态维护）。
+// McpPathPreset：MCP 路径创建弹窗的内置工具全局预设。AgentKey 是工具
+// 规范键；profile 维度工具按 profile 下发多条时共用同一 AgentKey。
+// ConfigType 随预设下发、创建时原样传回（预设的格式知识归清单，前端不再静态维护）。
 type McpPathPreset struct {
+	AgentKey          string `json:"agentKey"`
 	Name              string `json:"name"`
 	ConfigPath        string `json:"configPath"`
 	ConfigPrefix      string `json:"configPrefix"`
@@ -279,6 +290,7 @@ type ProjectPathPreset struct {
 	AgentKey        string `json:"agentKey"`
 	Label           string `json:"label"`
 	SuggestedName   string `json:"suggestedName"`
+	FolderName      string `json:"folderName"`
 	SkillDir        string `json:"skillDir"`
 	McpConfigPath   string `json:"mcpConfigPath"`
 	McpConfigPrefix string `json:"mcpConfigPrefix"`
@@ -366,6 +378,7 @@ type McpEntryPrefill struct {
 
 // SkillPathInspection：技能路径巡检（dirLink 为「写 null」的 Option）。
 type SkillPathInspection struct {
+	ID             string            `json:"id"`
 	Name           string            `json:"name"`
 	DirExists      bool              `json:"dirExists"`
 	DirState       SkillPathDirState `json:"dirState"`
@@ -484,12 +497,6 @@ type McpSyncResult struct {
 	Warnings []string      `json:"warnings"`
 }
 
-// McpPathCleanupPreview：删除 MCP 路径的清理预演：将被移除的 MCP 条目名
-// （名字与 Reins 已配置 server 相同的条目）。
-type McpPathCleanupPreview struct {
-	ServerNames []string `json:"serverNames"`
-}
-
 // DiscoveredSkill：发现的一个 skill。
 type DiscoveredSkill struct {
 	Name          string  `json:"name"`
@@ -596,6 +603,7 @@ type SyncSkillOptionsResult struct {
 // 是软链接（别名路径）时内容归链接另一端，计数为 0，前端据 dirLinkTarget
 // 识别只读态。
 type SkillPathOverview struct {
+	ID                  string  `json:"id"`
 	Name                string  `json:"name"`
 	Dir                 string  `json:"dir"`
 	DirExists           bool    `json:"dirExists"`
@@ -609,6 +617,7 @@ type SkillPathOverview struct {
 // SkillPathContent：技能路径管理弹窗的完整内容。links 是所有目录链接的
 // 归类，externalSkills 是直接子目录里的真实技能目录（非 Reins 写入）。
 type SkillPathContent struct {
+	ID             string                 `json:"id"`
 	Name           string                 `json:"name"`
 	Dir            string                 `json:"dir"`
 	DirExists      bool                   `json:"dirExists"`
@@ -745,26 +754,34 @@ type RawManagerConfig struct {
 	Mcps         []*RawMcpConfig                `yaml:"mcps" json:"mcps"`
 }
 
-// RawSkillPathConfig：技能路径条目。
+// RawSkillPathConfig：技能路径条目。Agent 可选（项目内快捷拼接选定的工具
+// 规范键）；省略时旧配置与手写条目保持未绑定。Name 可选，仅当未绑定条目的
+// 存储键因同名冲突带后缀时落盘展示名（普通条目展示名即存储键）。
 type RawSkillPathConfig struct {
-	Dir string `yaml:"dir" json:"dir"`
+	Name  string `yaml:"name,omitempty" json:"name,omitempty"`
+	Dir   string `yaml:"dir" json:"dir"`
+	Agent string `yaml:"agent,omitempty" json:"agent,omitempty"`
 }
 
 // RawMcpPathConfig：MCP 路径条目。三个 Option 都不带 skip 属性，落盘时
-// 未填写 null（与 serde 一致）。
+// 未填写 null（与 serde 一致）。Agent 与 Name 语义同 RawSkillPathConfig。
 type RawMcpPathConfig struct {
+	Name         string                `yaml:"name,omitempty" json:"name,omitempty"`
 	ConfigPath   *string               `yaml:"config_path" json:"configPath"`
 	ConfigPrefix *string               `yaml:"config_prefix" json:"configPrefix"`
 	ConfigType   *agents.McpConfigType `yaml:"config_type" json:"configType"`
+	Agent        string                `yaml:"agent,omitempty" json:"agent,omitempty"`
 }
 
 // UnmarshalYAML：raw 解析阶段即校验 config_type 取值（serde unknown
 // variant 语义：坏值在这里报错，而不是等到 writer 分发时静默错认）。
 func (c *RawMcpPathConfig) UnmarshalYAML(node *yaml.Node) error {
 	var raw struct {
+		Name         string  `yaml:"name"`
 		ConfigPath   *string `yaml:"config_path"`
 		ConfigPrefix *string `yaml:"config_prefix"`
 		ConfigType   *string `yaml:"config_type"`
+		Agent        string  `yaml:"agent"`
 	}
 	if err := node.Decode(&raw); err != nil {
 		return err
@@ -776,8 +793,10 @@ func (c *RawMcpPathConfig) UnmarshalYAML(node *yaml.Node) error {
 		}
 		c.ConfigType = &configType
 	}
+	c.Name = raw.Name
 	c.ConfigPath = raw.ConfigPath
 	c.ConfigPrefix = raw.ConfigPrefix
+	c.Agent = raw.Agent
 	return nil
 }
 
@@ -1041,8 +1060,9 @@ func (c *RawMcpConfig) UnmarshalYAML(node *yaml.Node) error {
 
 // RawSkillPathInput：技能路径增改入参（命令层散参组装）。
 type RawSkillPathInput struct {
-	Name string
-	Dir  string
+	Name  string
+	Dir   string
+	Agent string
 }
 
 // RawMcpPathInput：MCP 路径增改入参（命令层散参组装）。
@@ -1051,6 +1071,7 @@ type RawMcpPathInput struct {
 	ConfigPath   string
 	ConfigPrefix string
 	ConfigType   string
+	Agent        string
 }
 
 // ---------------------------------------------------------------------------
@@ -1066,19 +1087,23 @@ type ResolvedManagerConfig struct {
 	Mcps         []*ResolvedMcpConfig
 }
 
-// ResolvedSkillPath：解析完成的技能路径。
+// ResolvedSkillPath：解析完成的技能路径。Agent 未绑定为空串。
 type ResolvedSkillPath struct {
-	Name string
-	Dir  string
+	ID    string
+	Name  string
+	Dir   string
+	Agent string
 }
 
 // ResolvedMcpPath：解析完成的 MCP 路径。新模型下 ConfigPath 恒非 nil
-// （解析侧校验 config_path 必填）。
+// （解析侧校验 config_path 必填）。Agent 未绑定为空串。
 type ResolvedMcpPath struct {
+	ID              string
 	Name            string
 	ConfigPath      string
 	MCPConfigPrefix string
 	MCPConfigType   agents.McpConfigType
+	Agent           string
 	// SSEUnsupported：配置文件与声明了 SSE 不兼容的内置工具一致（解析时
 	// 判定一次）；视图据此下发，前端禁用 SSE server 的格子。
 	SSEUnsupported bool

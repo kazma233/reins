@@ -52,8 +52,8 @@ func TestDshMcpPathPresetsPerProfile(t *testing.T) {
 	wantNames := []string{"DeepSeek Harness · custom", "DeepSeek Harness · desktop", "DeepSeek Harness · web"}
 	for i, wantName := range wantNames {
 		preset := dshPresets[i]
-		if preset.Name != wantName {
-			t.Fatalf("preset[%d].Name = %q, want %q", i, preset.Name, wantName)
+		if preset.Name != wantName || preset.AgentKey != "dsh" {
+			t.Fatalf("preset[%d] = %+v, want name %q agent dsh", i, preset, wantName)
 		}
 		profile := []string{"custom", "desktop", "web"}[i]
 		wantPath := filepath.Join(home, ".dsh", "profiles", profile, "cordis.patch.yml")

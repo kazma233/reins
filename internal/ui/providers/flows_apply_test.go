@@ -108,8 +108,16 @@ func TestPROV09ApplyTargetDialogBlockersNestingAndBatchMode(t *testing.T) {
 	app.Find("text:应用 Alpha 到工具")
 	app.Find("text:选择一个工具进入模型选择。")
 
-	// 行顺序同 state.apps，状态/阻断/替换徽标/元数据。
+	// 行顺序同 state.apps，状态/阻断/替换徽标/元数据；每个目标行工具名前有 agent icon。
 	app.Find("id:apply-target-row-codex")
+	for _, key := range []string{"codex", "opencode", "pi"} {
+		if !app.Exists("id:apply-target-check-"+key+" >> id:apply-target-agent-icon-"+key) || !hasIconDescendant(app.Find("id:apply-target-agent-icon-"+key)) {
+			t.Fatalf("target row %s missing agent icon before tool name", key)
+		}
+	}
+	if !app.Exists("id:apply-target-check-codex >> text:Codex") {
+		t.Fatal("target row must keep tool name")
+	}
 	app.Find("id:apply-target-row-codex >> text:默认 model-b")
 	if !app.Exists("id:apply-target-row-codex >> text:协议支持：OpenAI Responses") {
 		t.Fatal("protocol support line missing")
@@ -250,7 +258,6 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 	app.WaitFor("id:provider-apply-dialog", time.Second)
 	app.Find("text:应用 Alpha 到 Codex")
 	app.Find("text:该工具只保留一个活动聚合提供商，本次应用会替换旧提供商的配置。")
-	app.Find("text:" + domain.CodexRestartHint)
 	app.Find("text:本次更新模型选择与各模型的默认思考等级，不改默认模型；需要切换默认模型请到「工具配置」。")
 	app.Find("text:已选 1 / 3")
 
@@ -260,6 +267,9 @@ func TestPROV10SingleApplySelectionPreviewApplyAndErrors(t *testing.T) {
 		t.Fatalf("initial apply input = %+v", in)
 	}
 	app.WaitFor("id:provider-apply-diff", time.Second)
+	if !app.Exists("id:provider-apply-diff >> id:diff-preview-app-codex >> id:diff-apply-note-codex >> text:" + domain.CodexRestartHint) {
+		t.Fatal("codex restart hint should render after the preview agent name")
+	}
 	app.Find("text:变更预览")
 	app.WaitFor("id:provider-apply-warnings", time.Second)
 	if !app.Exists("id:provider-apply-warnings >> text:模型 model-a 未填写最大输出。") ||
@@ -591,8 +601,10 @@ func TestPROV10PerModelReasoningSettingsAndUnsupportedIgnored(t *testing.T) {
 	app.Press("id:apply-target-check-dsh")
 	app.Press("id:provider-target-batch")
 	app.WaitFor("id:provider-sync-dialog", time.Second)
-	app.Find("id:provider-sync-model-reasoning")
-	app.Find("id:provider-sync-model-reasoning >> text:每个模型的默认思考等级只对 Codex 生效；DeepSeek Harness 不支持按模型设置默认思考等级，设置对它们无效。")
+	app.Find("id:provider-sync-hint >> text:勾选的模型会写入并保留在所选工具的本提供商条目里，未勾选的会被移除；所选工具的默认模型保持当前值，默认思考等级按下方模型设置写入。每个模型的默认思考等级只对 Codex 生效；DeepSeek Harness 不支持按模型设置默认思考等级，设置对它们无效。")
+	if app.Exists("id:provider-sync-model-reasoning") {
+		t.Fatal("sync reasoning hint must be merged into provider-sync-hint below the model list")
+	}
 	app.Find("id:provider-sync-model-list >> id:provider-sync-model-reasoning-model-a")
 	syncInitial := waitInput(t, previewInputs, func(v domain.ApplyProviderInput) bool {
 		return v.App == agents.ProviderCodex && slicesEqual(v.ModelIDs, []string{"model-a", "model-b", "model-c"})

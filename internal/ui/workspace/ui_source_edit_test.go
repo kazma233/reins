@@ -34,7 +34,7 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 		return &domain.SkillDiscoveryResultView{DiscoveryID: "d-local", Repo: path, Ref: nil, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, Skills: []domain.DiscoveredSkill{}, ExcludedSkills: []domain.DiscoveredSkill{}}, nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:source-card-edit-0")
 
 	// 清空 git ref 保存：显式回写空指针，后端据此清掉分支覆盖。
@@ -60,7 +60,8 @@ func TestSKILLS09SourceEditDuplicateDeleteAndRefClear(t *testing.T) {
 	waitGone(t, app, "id:source-delete-dialog")
 
 	// local 来源保存不再携带 ref。
-	app.Press("id:source-card-edit-1")
+	openLocalSourcesTab(t, app)
+	app.Press("id:source-card-edit-0")
 	waitExists(t, app, "id:source-edit-dialog")
 	app.Press("id:source-edit-submit")
 	waitGone(t, app, "id:source-edit-dialog")
@@ -96,7 +97,7 @@ func TestSKILLS16RemoveAllExcludesSkippedRows(t *testing.T) {
 		return &domain.SourceSyncResult{Removed: []domain.SkillSyncItem{}}, nil
 	}
 	app := startSkillsView(t, api)
-	openSkillSources(t, app)
+	openGitSourcesTab(t, app)
 	waitExists(t, app, "id:source-manage-0")
 	app.Press("id:source-manage-0")
 	waitExists(t, app, "id:source-associated-dialog")

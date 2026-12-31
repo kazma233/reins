@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"reins/internal/agents"
 	domain "reins/internal/providers"
 	shared "reins/internal/ui/shared"
 )
@@ -54,9 +55,26 @@ func (w *workspace) buildApplyTargetDialog(cx *core.Scope) core.Node {
 				actionLabel, statusLabel, statusTone = "调整", "配置有偏差", shared.ToneWarn
 			}
 			blockerText := strings.Join(t.Blockers, " ")
+			nameStyle := ui.TypeBody.Merge(core.Style{Color: core.ColorText, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
+			if len(t.Blockers) > 0 {
+				nameStyle = ui.TypeBody.Merge(core.Style{Color: ui.ColorFaint, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
+			}
+			nameChildren := make([]core.Node, 0, 2)
+			if spec := agents.SpecByProviderApp(app); spec != nil {
+				nameChildren = append(nameChildren, core.View{
+					TestID:   "apply-target-agent-icon-" + target.key(),
+					Style:    core.Style{FlexShrink: core.NoShrink},
+					Children: []core.Node{shared.AgentIcon(spec.Key, 16)},
+				})
+			}
+			nameChildren = append(nameChildren, core.Text{Content: appName, Style: nameStyle})
 			headChildren := []core.Node{
 				ui.Checkbox{
-					Text: appName, Label: "选择 " + target.label(),
+					Children: []core.Node{core.View{
+						Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+						Children: nameChildren,
+					}},
+					Label: "选择 " + target.label(),
 					Checked: func() bool {
 						return slices.Contains(w.targetSelected.Get(), target)
 					},
@@ -204,10 +222,8 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 		if text := unwrittenModelFieldsText(*appState); text != nil {
 			hints = append(hints, shared.Muted(*text))
 		}
-		for _, note := range appState.ApplyNotes {
-			hints = append(hints, shared.Muted(note))
-		}
 	}
+	applyNotes := providerApplyNotesByTarget(state, []providerTarget{target})
 	blockers := core.Dynamic(func(cx *core.Scope) core.Node {
 		list := w.applyCurrentBlockers()
 		if len(list) == 0 {
@@ -250,7 +266,7 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 			nodes = append(nodes, shared.Muted(text))
 		}
 		if preview != nil {
-			nodes = append(nodes, diffPreview{Previews: []domain.ProviderApplyPreview{*preview}, TestID: "provider-apply-diff"})
+			nodes = append(nodes, diffPreview{Previews: []domain.ProviderApplyPreview{*preview}, TestID: "provider-apply-diff", ApplyNotes: applyNotes})
 		}
 		return shared.SectionCard(shared.SectionCardProps{
 			Title:    "变更预览",
@@ -312,6 +328,21 @@ func (w *workspace) buildApplyDialog(cx *core.Scope) core.Node {
 	})
 }
 
+// providerApplyNotesByTarget：按目标 key 汇总 appState.applyNotes，供变更预览
+// 在各 agent 分组名后贴身展示（不放在弹窗顶部）。
+func providerApplyNotesByTarget(state *domain.ProvidersState, targets []providerTarget) map[string][]string {
+	notes := map[string][]string{}
+	if state == nil {
+		return notes
+	}
+	for _, target := range targets {
+		if appState := findAppState(state, target.App, target.Profile); appState != nil && len(appState.ApplyNotes) > 0 {
+			notes[target.key()] = append([]string(nil), appState.ApplyNotes...)
+		}
+	}
+	return notes
+}
+
 func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 	state := w.state.GetUntracked()
 	provider := providerById(state, w.syncProviderID.GetUntracked())
@@ -351,34 +382,44 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 		confirmLabel = "确认应用"
 		busyLabel = "应用中…"
 	}
-	targetsText := make([]string, 0, len(targets))
+	targetChips := make([]core.Node, 0, len(targets))
 	for _, target := range targets {
-		targetsText = append(targetsText, target.label())
+		targetCopy := target
+		key := targetCopy.key()
+		chipChildren := make([]core.Node, 0, 2)
+		if spec := agents.SpecByProviderApp(targetCopy.App); spec != nil {
+			chipChildren = append(chipChildren, core.View{
+				TestID:   "provider-sync-target-agent-icon-" + key,
+				Style:    core.Style{FlexShrink: core.NoShrink},
+				Children: []core.Node{shared.AgentIcon(spec.Key, 16)},
+			})
+		}
+		chipChildren = append(chipChildren, core.Text{
+			Content: targetCopy.label(), Style: ui.TypeBody.Merge(core.Style{FontWeight: ui.Medium, Color: core.ColorText, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+		})
+		targetChips = append(targetChips, core.View{
+			TestID: "provider-sync-target-" + key,
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+				Padding: core.Symmetric(4, 10), CornerRadius: ui.RadiusCard, BorderWidth: 1,
+				Background: core.ColorSurface, BorderColor: ui.ColorLine,
+				FlexShrink: core.NoShrink,
+			},
+			Children: chipChildren,
+		})
 	}
 	targetStates := appStatesForTargets(state, targets)
-	perModelSupported, _ := perModelReasoningAppLabels(targetStates)
 	scope := "各工具"
 	if isApply {
 		scope = "所选工具"
 	}
-	tail := scope + "的默认模型与思考等级保持当前值。"
-	if len(perModelSupported) > 0 {
-		tail = scope + "的默认模型保持当前值，默认思考等级按下方模型设置写入。"
-	}
-	hintText := "参与" + modeLabel + "：" + strings.Join(targetsText, "、") + "。勾选的模型会写入并保留在" + scope + "的本提供商条目里，未勾选的会被移除；" + tail
-	hints := []core.Node{shared.Muted(hintText)}
+	hints := make([]core.Node, 0, 1)
 	if len(skipLines) > 0 {
 		skipText := "未" + modeLabel + "：" + strings.Join(skipLines, "；") + "。"
 		hints = append(hints, shared.Muted(skipText))
 	}
-	for _, target := range targets {
-		if appState := findAppState(state, target.App, target.Profile); appState != nil {
-			for _, note := range appState.ApplyNotes {
-				hints = append(hints, shared.Muted(note))
-			}
-		}
-	}
-	hints = append(hints, shared.Muted("变更预览会自动生成；确认前请先核对与当前选择一致的 diff。"))
+	syncHint := syncDialogHint(scope, targetStates)
+	applyNotes := providerApplyNotesByTarget(state, targets)
 	emptySelectionBlocker := core.Show{
 		When: func() bool { return len(w.syncSelected.Get()) == 0 },
 		Then: func(*core.Scope) core.Node {
@@ -416,7 +457,7 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 		if len(previews) > 0 {
 			list := make([]domain.ProviderApplyPreview, len(previews))
 			copy(list, previews)
-			nodes = append(nodes, diffPreview{Previews: list, TestID: "provider-sync-diff"})
+			nodes = append(nodes, diffPreview{Previews: list, TestID: "provider-sync-diff", ApplyNotes: applyNotes})
 		}
 		return shared.SectionCard(shared.SectionCardProps{
 			Title:    "变更预览",
@@ -437,6 +478,29 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 			TestID:   "provider-sync-confirm",
 		},
 	}
+	bodyNodes := []core.Node{
+		core.View{
+			TestID:   "provider-sync-targets",
+			Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+			Children: targetChips,
+		},
+	}
+	if len(hints) > 0 {
+		bodyNodes = append(bodyNodes, shared.StackGap(4, hints...))
+	}
+	bodyNodes = append(bodyNodes,
+		emptySelectionBlocker,
+		modelSelectionList{
+			Items:     items,
+			Selected:  func() []string { return w.syncSelected.Get() },
+			OnChange:  w.setSyncSelection,
+			Loading:   func() bool { return w.runningAction.Get() },
+			EmptyText: "该提供商还没有模型。",
+			TestID:    "provider-sync-model-list",
+		},
+		syncHint,
+		previewArea,
+	)
 	return shared.Dialog(shared.DialogProps{
 		Open: func() bool { return w.syncOpen.Get() },
 		OnOpenChange: func(open bool) {
@@ -444,25 +508,12 @@ func (w *workspace) buildSyncDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		TestID:  "provider-sync-dialog",
-		Title:   title,
-		Eyebrow: eyebrow,
-		Busy:    loading,
-		Width:   shared.DialogWidthWide,
-		Body: []core.Node{
-			shared.StackGap(4, hints...),
-			emptySelectionBlocker,
-			modelSelectionList{
-				Items:     items,
-				Selected:  func() []string { return w.syncSelected.Get() },
-				OnChange:  w.setSyncSelection,
-				Loading:   func() bool { return w.runningAction.Get() },
-				EmptyText: "该提供商还没有模型。",
-				TestID:    "provider-sync-model-list",
-			},
-			perModelReasoningHint("provider-sync-model-reasoning", targetStates),
-			previewArea,
-		},
+		TestID:      "provider-sync-dialog",
+		Title:       title,
+		Eyebrow:     eyebrow,
+		Busy:        loading,
+		Width:       shared.DialogWidthWide,
+		Body:        bodyNodes,
 		Footer:      footer,
 		CloseTestID: "provider-sync-close",
 	})
@@ -493,17 +544,39 @@ func modelReasoningSelectionItem(
 	return item
 }
 
-func perModelReasoningHint(testID string, targetStates []domain.ProviderAppState) core.Node {
+func perModelReasoningHintText(targetStates []domain.ProviderAppState) string {
 	supported, unsupported := perModelReasoningAppLabels(targetStates)
 	if len(supported) == 0 {
-		return core.Group(nil)
+		return ""
 	}
-	hint := "每个模型的默认思考等级会写入 " + strings.Join(supported, "、") + "；默认取模型支持的最高档。"
 	if len(unsupported) > 0 {
-		hint = "每个模型的默认思考等级只对 " + strings.Join(supported, "、") + " 生效；" +
+		return "每个模型的默认思考等级只对 " + strings.Join(supported, "、") + " 生效；" +
 			strings.Join(unsupported, "、") + " 不支持按模型设置默认思考等级，设置对它们无效。"
 	}
+	return "每个模型的默认思考等级会写入 " + strings.Join(supported, "、") + "；默认取模型支持的最高档。"
+}
+
+func perModelReasoningHint(testID string, targetStates []domain.ProviderAppState) core.Node {
+	hint := perModelReasoningHintText(targetStates)
+	if hint == "" {
+		return core.Group(nil)
+	}
 	return core.View{TestID: testID, Children: []core.Node{shared.Muted(hint)}}
+}
+
+// syncDialogHint：同步/批量应用弹窗说明统一放在模型列表下方的一处，
+// 前半段讲写入/保留语义，后半段接逐模型默认思考等级提示。
+func syncDialogHint(scope string, targetStates []domain.ProviderAppState) core.Node {
+	supported, _ := perModelReasoningAppLabels(targetStates)
+	tail := scope + "的默认模型与思考等级保持当前值。"
+	if len(supported) > 0 {
+		tail = scope + "的默认模型保持当前值，默认思考等级按下方模型设置写入。"
+	}
+	hint := "勾选的模型会写入并保留在" + scope + "的本提供商条目里，未勾选的会被移除；" + tail
+	if reasoning := perModelReasoningHintText(targetStates); reasoning != "" {
+		hint += reasoning
+	}
+	return core.View{TestID: "provider-sync-hint", Children: []core.Node{shared.Muted(hint)}}
 }
 
 func targetModeLabel(additive bool) string {

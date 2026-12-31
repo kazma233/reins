@@ -8,9 +8,9 @@ import (
 	domain "reins/internal/workspace"
 )
 
-const invalidProjectRootMessage = "项目根目录需为绝对路径或以 ~/ 开头。"
-
 type fieldErrors map[string]string
+
+const invalidProjectRootMessage = "项目根目录需为绝对路径或以 ~/ 开头。"
 
 func configProblemsOf(doc *domain.WorkspaceConfigDocument) []domain.ConfigProblem {
 	if doc == nil {
@@ -49,9 +49,10 @@ func joinCommaList(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-func buildSkillPathErrors(name, dir string) fieldErrors {
+func buildSkillPathErrors(name, dir, agent string) fieldErrors {
 	errors := fieldErrors{}
-	if strings.TrimSpace(name) == "" {
+	// 绑定工具的路径名称由目录名决定（只读），不做手填必填校验。
+	if strings.TrimSpace(agent) == "" && strings.TrimSpace(name) == "" {
 		errors["name"] = "请填写条目名。"
 	}
 	if strings.TrimSpace(dir) == "" {
@@ -60,9 +61,10 @@ func buildSkillPathErrors(name, dir string) fieldErrors {
 	return errors
 }
 
-func buildMcpPathErrors(originalName *string, name, configPath, configType, configPrefix string, prefixRequired bool) fieldErrors {
+func buildMcpPathErrors(originalName *string, name, configPath, configType, configPrefix string, prefixRequired bool, agent string) fieldErrors {
 	errors := fieldErrors{}
-	if strings.TrimSpace(name) == "" {
+	// 绑定工具的路径名称由目录名决定（只读），不做手填必填校验。
+	if strings.TrimSpace(agent) == "" && strings.TrimSpace(name) == "" {
 		errors["name"] = "请填写条目名。"
 	}
 	if strings.TrimSpace(configPath) == "" {
@@ -77,26 +79,6 @@ func buildMcpPathErrors(originalName *string, name, configPath, configType, conf
 	return errors
 }
 
-func uniquePathName(base string, existing []string) string {
-	name := strings.TrimSpace(base)
-	if name == "" {
-		return ""
-	}
-	used := map[string]bool{}
-	for _, item := range existing {
-		used[strings.TrimSpace(item)] = true
-	}
-	if !used[name] {
-		return name
-	}
-	for index := 2; ; index++ {
-		candidate := name + " (" + itoa(index) + ")"
-		if !used[candidate] {
-			return candidate
-		}
-	}
-}
-
 func itoa(value int) string {
 	if value == 0 {
 		return "0"
@@ -109,19 +91,6 @@ func itoa(value int) string {
 		value /= 10
 	}
 	return string(buf[i:])
-}
-
-func formatMcpTransport(transport domain.McpTransport) string {
-	switch transport {
-	case domain.TransportStdio:
-		return "本地命令（stdio）"
-	case domain.TransportHTTP:
-		return "HTTP"
-	case domain.TransportSSE:
-		return "SSE"
-	default:
-		return string(transport)
-	}
 }
 
 func isValidProjectRoot(value string) bool {
@@ -140,6 +109,19 @@ func isValidProjectRoot(value string) bool {
 
 func isASCIIAlpha(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func formatMcpTransport(transport domain.McpTransport) string {
+	switch transport {
+	case domain.TransportStdio:
+		return "本地命令（stdio）"
+	case domain.TransportHTTP:
+		return "HTTP"
+	case domain.TransportSSE:
+		return "SSE"
+	default:
+		return string(transport)
+	}
 }
 
 type batchExportEntry struct {
@@ -234,7 +216,7 @@ func buildSkillDirLinkMap(inspection *domain.WorkspaceInspection) map[string]ski
 				linkedPathID = *path.DirLink.LinkedPathID
 			}
 		}
-		result[path.Name] = skillDirLinkView{
+		result[path.ID] = skillDirLinkView{
 			Place:        place,
 			LinkedPathID: linkedPathID,
 			Exists:       path.DirExists,

@@ -14,8 +14,7 @@ import (
 )
 
 // GetProjectPathPresetsInner：给定项目根目录，按清单顺序下发所有带项目布局
-// 的工具的预填值。建议条目名按项目分组（“项目名 · 工具名”），重名收敛交给
-// 前端按现有条目名加序号。
+// 的工具的预填值。FolderName 是绑定工具后固定的条目名（项目根目录文件夹名）。
 func GetProjectPathPresetsInner(projectDir string) ([]ProjectPathPreset, error) {
 	root, err := resolveProjectRoot(projectDir)
 	if err != nil {
@@ -46,6 +45,7 @@ func GetProjectPathPresetsInner(projectDir string) ([]ProjectPathPreset, error) 
 			AgentKey:        spec.Key,
 			Label:           spec.Label,
 			SuggestedName:   fmt.Sprintf("%s · %s", projectName, spec.Label),
+			FolderName:      projectName,
 			SkillDir:        skillDir,
 			McpConfigPath:   mcpConfigPath,
 			McpConfigPrefix: spec.Mcp.Prefix,

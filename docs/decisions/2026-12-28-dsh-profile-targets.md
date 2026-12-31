@@ -3,6 +3,7 @@
 - 日期：2026-12-28
 - 状态：生效中
 - 来源：用户需求（DSH 除 desktop 外的 profile，如 web，也需要独立应用与反显）
+- 修订：2026-12-31 起 profile tag 去掉小鲸鱼图标、仅保留 profile 名，见 [应用目标弹窗工具图标与 DSH profile tag 简化](2026-12-31-provider-target-agent-icons.md)。
 - 前置：[2026-12-13 适配器条目身份单处](2026-12-13-adapter-entry-identity-single-site.md)、[2026-12-27 反馈原则](2026-12-27-feedback-principles.md)
 
 ## 背景

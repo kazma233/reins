@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -78,6 +79,7 @@ func buildSkillLinkSources(store *WorkspaceConfigStore, config *ResolvedManagerC
 // skillPathScanOption：路径扫描的中间形态（链接归类 + 别名归属）。只服务
 // 路径摘要/内容与安装面测试，不是 wire 契约。
 type skillPathScanOption struct {
+	ID            string
 	Name          string
 	Dir           string
 	LinkedPathID  *string
@@ -120,7 +122,8 @@ func scanSkillPathOptions(config *ResolvedManagerConfig, sources []skillLinkSour
 			linkedPathID = &owner
 		}
 		options = append(options, skillPathScanOption{
-			Name:          entry.name,
+			ID:            entry.name,
+			Name:          entry.path.Name,
 			Dir:           support.DisplayPath(entry.path.Dir),
 			LinkedPathID:  linkedPathID,
 			DirLinkTarget: dirLinkTarget,
@@ -251,6 +254,14 @@ func BuildSyncSkillOptions(store *WorkspaceConfigStore, sourceID string) (*SyncS
 	return &SyncSkillOptionsResult{Skills: options}, nil
 }
 
+// pathName：给提示用展示名；条目存在时用其展示名（可能带工具命名），缺失时用键。
+func pathName(path *ResolvedSkillPath, id string) string {
+	if path != nil && path.Name != "" {
+		return path.Name
+	}
+	return id
+}
+
 // participatingPaths：resolveIDs/managedSkillPaths 结果里真正参与分发的
 // 路径。skip 的处置文案（「已跳过」系列，与报错路径同一说法）随行返回，
 // 调用方决定记 warning 还是丢弃（预演/卸载静默）；filter 非空时按所选条目
@@ -267,9 +278,9 @@ func participatingPaths(resolved []managedPath, pathIDs *map[string]bool) ([]*ma
 			switch *path.skip {
 			// 与报错路径同一说法，只在前面加「已跳过」这个处置结果。
 			case SkipMissing:
-				notes = append(notes, fmt.Sprintf("%s，已跳过。", pathUnavailable(path.id)))
+				notes = append(notes, fmt.Sprintf("%s，已跳过。", pathUnavailable(pathName(path.path, path.id))))
 			case SkipLinkedDir:
-				notes = append(notes, fmt.Sprintf("%s 的目录是软链接，内容由链接另一端负责，已跳过。", path.id))
+				notes = append(notes, fmt.Sprintf("%s 的目录是软链接，内容由链接另一端负责，已跳过。", pathName(path.path, path.id)))
 			}
 			continue
 		}
@@ -968,11 +979,17 @@ func deleteSkillSourceEntries(
 			if err != nil {
 				return err
 			}
-			if err := removeExistingPath(cache); err != nil {
-				return err
+			cacheMu := gitCacheLock(cache)
+			cacheMu.Lock()
+			removeErr := removeExistingPath(cache)
+			if removeErr == nil {
+				parent := filepath.Dir(cache)
+				removeEmptyParentDirs(store.GitCacheRoot(), &parent)
 			}
-			parent := filepath.Dir(cache)
-			removeEmptyParentDirs(store.GitCacheRoot(), &parent)
+			cacheMu.Unlock()
+			if removeErr != nil {
+				return removeErr
+			}
 		}
 	}
 
@@ -1087,12 +1104,24 @@ func discoverySourceToRawDefinition(
 
 // shallowCloneGitRepo：按 ref 浅克隆（--depth 1）到临时目录，写来源标记后以
 // 备份换位替换旧缓存（cache→备份、临时→cache、删备份）；克隆或标记写入失败
+// gitCacheLocks：按仓库缓存目录串行化浅克隆替换与缓存删除；不同来源的
+// 仓库互不阻塞，单来源强制更新不占全局 skillSyncMu。
+var gitCacheLocks sync.Map // map[string]*sync.Mutex
+
+func gitCacheLock(cacheDir string) *sync.Mutex {
+	lock, _ := gitCacheLocks.LoadOrStore(filepath.Clean(cacheDir), &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
 // 清理临时目录并保留旧缓存，替换失败尽力换回备份，保证使用路径始终有可用内容。
 func shallowCloneGitRepo(store *WorkspaceConfigStore, repo string, reference *string) (string, error) {
 	cacheDir, err := store.GitCacheDirForRepo(repo)
 	if err != nil {
 		return "", err
 	}
+	cacheMu := gitCacheLock(cacheDir)
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
 	parentDir := filepath.Dir(cacheDir)
 	if err := os.MkdirAll(parentDir, 0o777); err != nil {
 		return "", err
@@ -1141,7 +1170,7 @@ func shallowCloneGitRepo(store *WorkspaceConfigStore, repo string, reference *st
 }
 
 // RefreshGitSkillSourceInner：单个来源强制更新（浅克隆替换），不改变全局
-// 拉取时间。
+// 拉取时间。只占用该仓库缓存锁，不影响其他来源的操作。
 func RefreshGitSkillSourceInner(store *WorkspaceConfigStore, sourceID string) error {
 	config, err := store.Parse()
 	if err != nil {

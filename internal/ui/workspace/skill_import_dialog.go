@@ -173,9 +173,10 @@ func (d *skillImportDialog) pickLocalDirectory() {
 	}, func(selection *domain.WorkspaceSelection, err error) {
 		if err != nil {
 			d.scopedBusy.Set(false)
-			d.preview.err.Set(shared.ExtractErrorMessage(err, "选择本地目录失败。"))
+			d.vm.notifier.Error("skill-import-pick-local-error", shared.ExtractErrorMessage(err, "选择本地目录失败。"))
 			return
 		}
+		d.vm.notifier.Dismiss("skill-import-pick-local-error")
 		if selection == nil || strings.TrimSpace(selection.WorkspaceDir) == "" {
 			d.scopedBusy.Set(false)
 			return
@@ -186,7 +187,7 @@ func (d *skillImportDialog) pickLocalDirectory() {
 			d.preview.discovery.Set(nil)
 		}
 		source := skillDiscoverSource{Kind: "local", RootPath: selection.WorkspaceDir}
-		d.preview.discover(source, "选择本地目录失败。", func() {
+		d.preview.discover(source, "发现本地 skills 失败。", func() {
 			d.scopedBusy.Set(false)
 		})
 	})
@@ -207,13 +208,13 @@ func (d *skillImportDialog) pickBatchFile() {
 		}
 		d.scopedBusy.Set(false)
 		if err != nil {
-			d.preview.err.Set(shared.ExtractErrorMessage(err, "选择批量导入文件失败。"))
+			d.vm.notifier.Error("skill-import-pick-batch-error", shared.ExtractErrorMessage(err, "选择批量导入文件失败。"))
 			return
 		}
 		if file == nil {
 			return
 		}
-		d.preview.err.Set("")
+		d.vm.notifier.Dismiss("skill-import-pick-batch-error")
 		d.batchFilePath.Set(file.Path)
 		d.batchJsonText.Set(file.Content)
 	})
@@ -242,7 +243,7 @@ func (d *skillImportDialog) submit() {
 			work: func() (*domain.BatchGitSkillImportResult, error) {
 				return api.ImportBatchGitSkills(domain.BatchGitSkillImportInput{JSONContent: content})
 			},
-			onError: func(message string) {
+			onError: func(message string, _ error) {
 				d.loading.Set(false)
 				d.vm.notifier.Error("skill-import-error", message)
 			},
@@ -287,7 +288,7 @@ func (d *skillImportDialog) submit() {
 			_, err := api.ImportDiscoveredSkills(discoveryID, description, namePatterns, pathPatterns)
 			return true, err
 		},
-		onError: func(message string) {
+		onError: func(message string, _ error) {
 			d.loading.Set(false)
 			d.vm.notifier.Error("skill-import-error", message)
 		},

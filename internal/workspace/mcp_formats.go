@@ -861,7 +861,7 @@ func removeDshPatchEntry(path *ResolvedMcpPath, configPath string, serverName st
 	if !found {
 		return McpPathMutationResult{
 			ServerName:  serverName,
-			PathID:      path.Name,
+			PathID:      path.ID,
 			UpdatedPath: nil,
 			Action:      "noop",
 			Detail:      "目标配置里不存在该 MCP。",
@@ -885,7 +885,7 @@ func removeDshPatchEntry(path *ResolvedMcpPath, configPath string, serverName st
 	updatedPath := support.DisplayPath(configPath)
 	return McpPathMutationResult{
 		ServerName:  serverName,
-		PathID:      path.Name,
+		PathID:      path.ID,
 		UpdatedPath: &updatedPath,
 		Action:      "remove",
 		Detail:      fmt.Sprintf("已从 %s 移除 %s", path.Name, serverName),

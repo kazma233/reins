@@ -164,3 +164,48 @@ func TestUI12InAppNotifierSameIDReplacementSuccessEscAndDismiss(t *testing.T) {
 	app.Advance(2 * time.Second)
 	app.WaitForGone("id:notice-dismiss", time.Second)
 }
+
+// 长内容通知：卡片最大宽 520pt，正文高度受限，超出在卡片内滚动。
+func TestUI12InAppNotifierLongDescriptionWraps(t *testing.T) {
+	app, notifier := startNotifierFixture(t)
+	lines := ""
+	for i := 0; i < 30; i++ {
+		if i > 0 {
+			lines += "\n"
+		}
+		lines += "失败项 " + string(rune('A'+i%26)) + "：目标配置读取失败，权限不足。"
+	}
+	notifier.Error("notice-long", lines)
+	app.Settle()
+	view := app.Find("id:notice-long")
+	if view == nil {
+		t.Fatal("long notification missing")
+	}
+	if view.Props.Label == "" {
+		t.Fatal("long notification must expose its label for assistive technology")
+	}
+	if !app.Exists("id:notice-long-close") {
+		t.Fatal("long notification must keep its close button reachable")
+	}
+	frame := view.WindowFrame()
+	if frame.Size.Width <= 360 || frame.Size.Width > 520.5 {
+		t.Fatalf("notification width = %v, want wider than 360 and at most 520", frame.Size.Width)
+	}
+	if frame.Size.Height > 280 {
+		t.Fatalf("notification height = %v, want capped", frame.Size.Height)
+	}
+	scroll := app.Find("id:notice-long-body")
+	if scroll.Kind != nsgotest.KindScroll {
+		t.Fatalf("long notification body kind = %v, want scroll", scroll.Kind)
+	}
+	if scroll.Frame.Size.Height > 220.5 {
+		t.Fatalf("notification body height = %v, want <= 220", scroll.Frame.Size.Height)
+	}
+	if scroll.Content.Height <= scroll.Frame.Size.Height {
+		t.Fatalf("long notification content height = %v, viewport = %v, want overflow", scroll.Content.Height, scroll.Frame.Size.Height)
+	}
+	app.Scroll("id:notice-long-body", 100)
+	if app.Find("id:notice-long-body").Offset.Y <= 0 {
+		t.Fatal("long notification body must scroll")
+	}
+}

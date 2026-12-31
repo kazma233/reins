@@ -31,7 +31,8 @@ func localGitRemoteNamed(t *testing.T, root, name string) string {
 	t.Helper()
 	remote := filepath.Join(root, "acme", name)
 	writeTestSkill(t, remote, "alpha", "---\nname: alpha\ndescription: 本地远端\n---\n")
-	gitIn(t, remote, "init", "-q")
+	// 测试显式使用 main，避免依赖本机 init.defaultBranch。
+	gitIn(t, remote, "init", "-q", "-b", "main")
 	gitIn(t, remote, "config", "user.email", "reins@test.local")
 	gitIn(t, remote, "config", "user.name", "reins test")
 	gitIn(t, remote, "add", ".")

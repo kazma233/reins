@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"reins/internal/agents"
 	"reins/internal/session"
 	"reins/internal/ui/shared"
 )
@@ -233,7 +234,7 @@ func (p *usagePage) renderToolbar() core.Node {
 	selectStyle := core.Style{Width: core.Pt(220)}
 	sourceSelect := ui.Select[string]{
 		OptionsFunc: func() []ui.Option[string] {
-			return toUIOptions(p.sourceOptions.Get())
+			return sourceUIOptions(p.sourceOptions.Get())
 		},
 		Value:    func() string { return p.source.Get() },
 		OnChange: p.setSource,
@@ -293,6 +294,19 @@ func toUIOptions(options []filterOption) []ui.Option[string] {
 	out := make([]ui.Option[string], 0, len(options))
 	for _, option := range options {
 		out = append(out, ui.Option[string]{Value: option.Value, Label: option.Label})
+	}
+	return out
+}
+
+// sourceUIOptions 来源下拉选项：除「全部」外，在文字前显示对应工具图标。
+func sourceUIOptions(options []filterOption) []ui.Option[string] {
+	out := make([]ui.Option[string], 0, len(options))
+	for _, option := range options {
+		item := ui.Option[string]{Value: option.Value, Label: option.Label}
+		if option.Value != AllSources {
+			item.Leading = shared.SourceAppIcon(agents.SourceApp(option.Value), 14)
+		}
+		out = append(out, item)
 	}
 	return out
 }

@@ -280,26 +280,27 @@ func (d *mcpSyncDialog) node() core.Node {
 			}
 		}
 		cellNode := func(server domain.McpConfigView, path domain.McpPathView) core.Node {
-			stateEntry := mat.cellState(server.Name, path.Name)
+			pathID := path.ID
+			stateEntry := mat.cellState(server.Name, pathID)
 			state := ""
 			if stateEntry != nil {
 				state = string(stateEntry.State)
 			}
-			selectable := mat.selectable(server.Name, path.Name)
+			selectable := mat.selectable(server.Name, pathID)
 			children := []core.Node{}
 			if selectable {
 				checkbox := ui.Checkbox{
-					Checked:  func() bool { return isCellChecked(d.checked.Get(), server.Name, path.Name) },
+					Checked:  func() bool { return isCellChecked(d.checked.Get(), server.Name, pathID) },
 					Disabled: d.busy,
-					OnChange: func(bool) { d.toggleCell(server.Name, path.Name) },
+					OnChange: func(bool) { d.toggleCell(server.Name, pathID) },
 					Label:    "切换 " + server.Name + " → " + path.Name,
-					TestID:   "mcp-sync-check-" + server.Name + "-" + path.Name,
+					TestID:   "mcp-sync-check-" + server.Name + "-" + pathID,
 				}
 				if stateEntry != nil && stateEntry.Detail != "" {
 					children = append(children, shared.Tooltip{
 						Text: stateEntry.Detail, Trigger: checkbox,
-						TestID:       "mcp-sync-cell-detail-" + server.Name + "-" + path.Name,
-						BubbleTestID: "mcp-sync-cell-detail-bubble-" + server.Name + "-" + path.Name,
+						TestID:       "mcp-sync-cell-detail-" + server.Name + "-" + pathID,
+						BubbleTestID: "mcp-sync-cell-detail-bubble-" + server.Name + "-" + pathID,
 					})
 				} else {
 					children = append(children, checkbox)
@@ -307,11 +308,11 @@ func (d *mcpSyncDialog) node() core.Node {
 			} else {
 				reason := cellDisabledReason(server.Transport, path.SSEUnsupported, stateEntry)
 				children = append(children, shared.Tooltip{Text: reason, Trigger: core.View{
-					TestID: "mcp-sync-blocked-" + server.Name + "-" + path.Name, Label: reason,
+					TestID: "mcp-sync-blocked-" + server.Name + "-" + pathID, Label: reason,
 					Children: []core.Node{paddedStack(0, 0, 6, core.Text{Content: "—", Style: ui.TypeBody.Merge(core.Style{Color: ui.ColorFaint})})},
 				}})
 			}
-			return core.View{TestID: "mcp-sync-cell-" + server.Name + "-" + path.Name, StyleFunc: cellStyle(state), Children: children}
+			return core.View{TestID: "mcp-sync-cell-" + server.Name + "-" + pathID, StyleFunc: cellStyle(state), Children: children}
 		}
 		cornerCheck := ui.Checkbox{
 			Checked:       func() bool { return mat.isGroupChecked(mat.allSelectableCells(), d.checked.Get()) },
@@ -339,8 +340,9 @@ func (d *mcpSyncDialog) node() core.Node {
 		}
 		for _, path := range mat.Paths {
 			pathCopy := path
+			pathID := pathCopy.ID
 			headerCells = append(headerCells, shared.Tooltip{Text: pathCopy.Name + "\n" + mcpPathTooltip(pathCopy), Trigger: core.View{
-				TestID: "mcp-sync-col-header-" + pathCopy.Name,
+				TestID: "mcp-sync-col-header-" + pathID,
 				Style:  pathHeaderStyle, StyleFunc: headerStyleFunc,
 				Children: []core.Node{
 					core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
@@ -348,8 +350,8 @@ func (d *mcpSyncDialog) node() core.Node {
 							Checked: func() bool {
 								cellsForCol := make([]domain.McpSyncCell, 0)
 								for _, server := range mat.Servers {
-									if mat.selectable(server.Name, pathCopy.Name) {
-										cellsForCol = append(cellsForCol, domain.McpSyncCell{ServerName: server.Name, PathID: pathCopy.Name})
+									if mat.selectable(server.Name, pathID) {
+										cellsForCol = append(cellsForCol, domain.McpSyncCell{ServerName: server.Name, PathID: pathID})
 									}
 								}
 								return mat.isGroupChecked(cellsForCol, d.checked.Get())
@@ -357,8 +359,8 @@ func (d *mcpSyncDialog) node() core.Node {
 							Indeterminate: func() bool {
 								cellsForCol := make([]domain.McpSyncCell, 0)
 								for _, server := range mat.Servers {
-									if mat.selectable(server.Name, pathCopy.Name) {
-										cellsForCol = append(cellsForCol, domain.McpSyncCell{ServerName: server.Name, PathID: pathCopy.Name})
+									if mat.selectable(server.Name, pathID) {
+										cellsForCol = append(cellsForCol, domain.McpSyncCell{ServerName: server.Name, PathID: pathID})
 									}
 								}
 								return mat.isGroupIndeterminate(cellsForCol, d.checked.Get())
@@ -367,14 +369,14 @@ func (d *mcpSyncDialog) node() core.Node {
 							OnChange: func(bool) {
 								cellsForCol := make([]domain.McpSyncCell, 0)
 								for _, server := range mat.Servers {
-									if mat.selectable(server.Name, pathCopy.Name) {
-										cellsForCol = append(cellsForCol, domain.McpSyncCell{ServerName: server.Name, PathID: pathCopy.Name})
+									if mat.selectable(server.Name, pathID) {
+										cellsForCol = append(cellsForCol, domain.McpSyncCell{ServerName: server.Name, PathID: pathID})
 									}
 								}
 								d.toggleCells(cellsForCol)
 							},
 							Label:  "切换路径 " + pathCopy.Name,
-							TestID: "mcp-sync-col-toggle-" + pathCopy.Name,
+							TestID: "mcp-sync-col-toggle-" + pathID,
 						},
 					}},
 					core.Text{
@@ -393,8 +395,8 @@ func (d *mcpSyncDialog) node() core.Node {
 			serverCopy := server
 			rowCellsForServer := make([]domain.McpSyncCell, 0, len(mat.Paths))
 			for _, path := range mat.Paths {
-				if mat.selectable(serverCopy.Name, path.Name) {
-					rowCellsForServer = append(rowCellsForServer, domain.McpSyncCell{ServerName: serverCopy.Name, PathID: path.Name})
+				if mat.selectable(serverCopy.Name, path.ID) {
+					rowCellsForServer = append(rowCellsForServer, domain.McpSyncCell{ServerName: serverCopy.Name, PathID: path.ID})
 				}
 			}
 			rowChildren := []core.Node{
@@ -410,8 +412,8 @@ func (d *mcpSyncDialog) node() core.Node {
 								OnChange: func(bool) {
 									cellsForRow := make([]domain.McpSyncCell, 0)
 									for _, path := range mat.Paths {
-										if mat.selectable(serverCopy.Name, path.Name) {
-											cellsForRow = append(cellsForRow, domain.McpSyncCell{ServerName: serverCopy.Name, PathID: path.Name})
+										if mat.selectable(serverCopy.Name, path.ID) {
+											cellsForRow = append(cellsForRow, domain.McpSyncCell{ServerName: serverCopy.Name, PathID: path.ID})
 										}
 									}
 									d.toggleCells(cellsForRow)

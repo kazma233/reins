@@ -21,7 +21,7 @@ func TestSkillManageSectionStatusAndEntryRowsStayCompact(t *testing.T) {
 		{Type: "local", ID: "ok", RootPath: longPath, Label: longPath, IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}, AssociatedPathCount: new(1)},
 		{Type: "local", ID: "broken", RootPath: "/sources/missing", Label: "/sources/missing", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)
 	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
 		return &domain.SkillPathContent{
@@ -134,7 +134,7 @@ func TestSkillManageSearchMergesHintRowAndAutoLoadsSources(t *testing.T) {
 		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 		{Type: "local", ID: "s2", RootPath: "/sources/s2", Label: "来源二", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)
 	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
 		return &domain.SkillPathContent{Name: pathName, Dir: "/codex/skills", Links: []domain.SkillLinkAssociation{}}, nil
@@ -196,7 +196,7 @@ func TestSkillManageSearchFiltersAllEntries(t *testing.T) {
 	state.Document.Config.SkillSources = []domain.SkillSourceConfigView{
 		{Type: "local", ID: "s1", RootPath: "/sources/s1", Label: "来源一", IncludeNamePatterns: []string{}, IncludePathPatterns: []string{}},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)
 	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
 		return &domain.SkillPathContent{
@@ -275,7 +275,7 @@ func TestSkillManageSourceRowsUniformHeightAndAlignedColumns(t *testing.T) {
 			IncludeNamePatterns: []string{}, IncludePathPatterns: []string{},
 		},
 	}
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "codex", Dir: "/codex/skills"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "codex", Name: "codex", Dir: "/codex/skills"}}
 	api := newFakeAPI(state)
 	api.onGetPathContent = func(pathName string) (*domain.SkillPathContent, error) {
 		return &domain.SkillPathContent{Name: pathName, Dir: "/codex/skills", Links: []domain.SkillLinkAssociation{}}, nil

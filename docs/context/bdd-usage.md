@@ -26,7 +26,7 @@
 
 **Given** 统计含 codex/claude/pi/dsh 等来源，耗时窗口内各有不同消耗与 modelDays/modelTodayHours（某来源无模型切片）；模型名跨来源重复（gpt-5.3 在 codex 与 claude）。  
 **When** 查看 Agent/模型下拉。  
-**Then** 来源选项首项「全部」；其余仅窗口内有消耗的来源，按窗口内来源总量降序、label `产品名 · 四舍五入百分比`；占比分母是全部来源窗口总量；窗口内无消耗来源不出现；dsh 若无消耗/窗口外不出现；模型下拉打开显示搜索框，输入关键字按 label 过滤选项，无匹配显示「没有匹配的模型。」，选中仍走模型选项值。  
+**Then** 来源选项首项「全部」（无图标）；其余仅窗口内有消耗的来源，按窗口内来源总量降序、label `产品名 · 四舍五入百分比` 且在文字前显示对应工具图标（含选中值）；占比分母是全部来源窗口总量；窗口内无消耗来源不出现；dsh 若无消耗/窗口外不出现；模型下拉打开显示搜索框，输入关键字按 label 过滤选项，无匹配显示「没有匹配的模型。」，选中仍走模型选项值。  
 **When** 选择一个来源 `codex`。  
 **Then** 模型筛选被重置回 `all`；模型选项只基于 codex 的来源裁剪生成；来源占比仍用全来源窗口总量口径；若之前选中了模型，此时清除模型后图表切回来源总量口径。  
 **When** 在来源 `all` 下选择一个模型 `gpt-5.3`（跨来源）。  
@@ -45,7 +45,7 @@
 
 **Given** 固定 axis（day 多日/单日；hour 24 桶）、series（含多来源、全 0 来源、单点 0/非 0）。  
 **When** 渲染图表（fixture 视图或直接 Canvas 绘图断言）。  
-**Then** 图表固定高度 260、宽度测量/最小 320；y 量程 niceCeil(max)（0→1、7→10、1.4e6→2e6、600k→1e6）；水平网格 5 条按 0/25/50/75/100% 与格式 label；轴标签正确；day 折线顶点首尾贴左右边界（单日轴居中）；hour 顶点桶中点且两端补平段铺满 0..24（末桶 23 不被读成截止 23:00）；单点轴只有值>0 的来源圆点；全 0 来源不画线/不出现在图例；x 轴 day 按等距步长抽稀、label `MM-DD`；hour 刻度 0..24，步长取 24 因子 `[1,2,3,4,6,8,12,24]` 且 0/24 必在；图例过滤 total>0、按 total 降序（不用来源下拉顺序），紧凑排列且放不下时按「圆点+名称+消耗」整体换行；颜色与来源固定映射一致；axis/series 变化时清除 hover 状态。  
+**Then** 图表固定高度 260、宽度测量/最小 320；y 量程 niceCeil(max)（0→1、7→10、1.4e6→2e6、600k→1e6）；水平网格 5 条按 0/25/50/75/100% 与格式 label；轴标签正确；day 折线顶点首尾贴左右边界（单日轴居中）；hour 顶点桶中点且两端补平段铺满 0..24（末桶 23 不被读成截止 23:00）；单点轴只有值>0 的来源圆点；全 0 来源不画线/不出现在图例；x 轴 day 按等距步长抽稀、label `MM-DD`；hour 刻度 0..24，步长取 24 因子 `[1,2,3,4,6,8,12,24]` 且 0/24 必在；图例过滤 total>0、按 total 降序（不用来源下拉顺序），紧凑排列且放不下时按「圆点+图标+名称+消耗」整体换行；颜色与来源固定映射一致；axis/series 变化时清除 hover 状态。  
 **When** 主题切换浅/深色。  
 **Then** Canvas/文字/网格/图例/tooltip 颜色随主题重绘（用 `cx.Dark()`/`ResolveColor`/语义色；不写死浅色 hex 仅留在主题/来源色定义并保证两主题可读）。
 
@@ -53,7 +53,7 @@
 
 **Given** axis≥2 的多来源系列与对应绘图区；固定鼠标坐标/fake pointer 事件。  
 **When** 鼠标移动到 day 图某 x（如 ratio 0.5）。  
-**Then** 按最近点 `round(ratio*last)` 取 hoverIndex，钳制 [0,last]；绘制虚线 cursor 在 hoverX；hover 圆点每个 value>0 行一个（y 对应值）；tooltip 标题为日期 `YYYY-MM-DD`；行只含 value>0，按 value 降序，色点+label+formatTokenCount；非空显示合计；当 hover 处全 0 显示「无消耗」且无合计；tooltip 水平居中 hoverX 并在容器边缘 clamp（左右边缘整体移入，不超出容器），宽度实测/兜底 148，不折行、不拦截鼠标（pointer-events none）。  
+**Then** 按最近点 `round(ratio*last)` 取 hoverIndex，钳制 [0,last]；绘制虚线 cursor 在 hoverX；hover 圆点每个 value>0 行一个（y 对应值）；tooltip 标题为日期 `YYYY-MM-DD`；行只含 value>0，按 value 降序，色点+工具图标+label+formatTokenCount；非空显示合计；当 hover 处全 0 显示「无消耗」且无合计；tooltip 水平居中 hoverX 并在容器边缘 clamp（左右边缘整体移入，不超出容器），宽度实测/兜底 148，不折行、不拦截鼠标（pointer-events none）。  
 **When** 鼠标移到 hour 图某 x。  
 **Then** hoverIndex 按区间归属 `floor(clamp(ratio)*len)`（不是 nearest），最右 ratio=1 取 last；tooltip 标题 `HH:00–(HH+1):00`（en dash，23→23:00–24:00）。  
 **When** 鼠标离开绘图区。  

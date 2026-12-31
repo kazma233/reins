@@ -30,7 +30,7 @@
   - **模块级/跨进入保留的筛选偏好**：`windowDays`（默认 1/今日）、`selectedSource`（默认 `"all"`）、`selectedModel`（默认 `"all"`）；离开会话统计再回来保留上次筛选偏好（页面数据每次进入重拉；统计内容状态实例级）。
   - 实例级：`stats`、`loading`、`error`；首次 `onMounted(loadUsageStats)`；`loadUsageStats`：loading=true、error=null、成功 `stats=GetUsageStats()`、失败 `error=extractErrorMessage(err,"用量数据加载失败")`（注意旧 fallback 无尾句号）、finally loading=false；**失败不清空旧 stats**（已有数据显示中保留并顶部显示错误条）。
   - `setWindowDays(days)` 直接设置；`setSelectedSource(source)` 即使同值也写入来源并**总把 selectedModel 重置为 `"all"`**（也是 `clearFilters()` 的唯一入口）；`setSelectedModel(model)` 直接设置。
-- 工具栏（页头下方独立一行，左对齐）：Agent 下拉（label「Agent」/aria-label「选择 Agent 工具」；选项标题：all→「全部」，否则 product name；原生 title 长模型/来源可读）；模型下拉（label「模型」/aria-label「选择模型」；选项 title：all→「全部模型」否则模型名；支持搜索过滤，搜索框 placeholder「搜索模型」、无匹配「没有匹配的模型。」）；时间窗口分段按钮组（role=group aria-label「时间窗口」；每个按钮选中态 `is-active` 当 `option.days===windowDays`；点击 setWindowDays）；刷新按钮（`aria-busy=loading`、disabled=loading、文案 `loading ? "刷新中" : "刷新"`、固定 min-width 防位移）。
+- 工具栏（页头下方独立一行，左对齐）：Agent 下拉（label「Agent」/aria-label「选择 Agent 工具」；选项标题：all→「全部」（无图标），否则 product name 且在文字前显示对应工具图标（含选中值）；原生 title 长模型/来源可读）；模型下拉（label「模型」/aria-label「选择模型」；选项 title：all→「全部模型」否则模型名；支持搜索过滤，搜索框 placeholder「搜索模型」、无匹配「没有匹配的模型。」）；时间窗口分段按钮组（role=group aria-label「时间窗口」；每个按钮选中态 `is-active` 当 `option.days===windowDays`；点击 setWindowDays）；刷新按钮（`aria-busy=loading`、disabled=loading、文案 `loading ? "刷新中" : "刷新"`、固定 min-width 防位移）。
 - 错误条：`error` 非空显示在内容顶部（红色文案 +「重试」按钮，点击 loadUsageStats 重新加载并显示 loading）；常驻直到下一次加载开始/成功（`loadUsageStats` 启动清 error）。
 - 首次加载态（`loading && !stats`）：文案 `正在扫描各 agent 的会话用量,首次扫描大体积转录需要一点时间…` + 进度条（reduced-motion 静态），不显示耗时数字；有 stats 时刷新不显示此块，只禁用刷新按钮显示「刷新中」。
 - 无 stats 且非首次加载（无数据/失败后无数据）→ 空态「暂无用量数据」；数据存在时渲染指标行 + 图表卡。
@@ -104,7 +104,7 @@
 
 ### 7.1 绘制几何/规则
 
-- 图例（绘图区上方，常驻）：`legend` 由 series 计算 total（values 求和），过滤 total>0，按 total 降序；每项 color 圆点 + label + `formatTokenCount(total)`；图例项紧凑排列在一行，放不下自动换行，每个 agent 的圆点/名称/消耗绑定为不可拆分的整体（一起换行或保持同一行，不撑满整行宽度）；图例是颜色常驻对照（tooltip 一次只读一个时间点不能替代）；图例基于筛选后 chartSeries，来源下拉基于全来源总量，两者筛选时集合/顺序可能不同（不要统一成同一口径）。
+- 图例（绘图区上方，常驻）：`legend` 由 series 计算 total（values 求和），过滤 total>0，按 total 降序；每项 color 圆点 + 工具图标 + label + `formatTokenCount(total)`；图例项紧凑排列在一行，放不下自动换行，每个 agent 的圆点/名称/消耗绑定为不可拆分的整体（一起换行或保持同一行，不撑满整行宽度）；图例是颜色常驻对照（tooltip 一次只读一个时间点不能替代）；图例基于筛选后 chartSeries，来源下拉基于全来源总量，两者筛选时集合/顺序可能不同（不要统一成同一口径）。
 - 画布固定高度 260，宽度随容器（最小 320；旧 `useElementSize` 测容器），viewBox 与渲染像素 1:1；padding `{top:16,right:16,bottom:30,left:60}`；innerHeight=214；innerWidth=viewWidth-76；y 轴量程 `niceCeil(max(0,各序列值max))`。
 - 网格/刻度：y 比例 `[0,0.25,0.5,0.75,1]`，label `formatTokenCount(maxY*ratio)`，水平线从 left 到 right，y 轴标签 x=left-8、文本右对齐/垂直居中；x 轴标签 y=高度-8 居中对齐。
 - 折线：
@@ -131,7 +131,7 @@
 - Tooltip（仅 hoverIndex != null 渲染）：
   - 位于绘图区上方（绝对定位视图/浮层），水平居中于 hoverX 并夹取在容器内（`clampCenteredOffset`：`half=width/2; min=half+margin; max=max(min, containerWidth-half-margin); clamp(center,min,max)`；margin 默认 0；气泡比容器宽时落在容器中点）；宽度实测兜底 148；`pointer-events:none`，不折行；role=status/aria-live=polite 语义；
   - 标题：hour 模式 `${bucket}:00–${Number(bucket)+1}:00`（en dash，如 `23:00–24:00`）；day 模式 bucket 原样 `YYYY-MM-DD`；
-  - 行：`series` 映射取值（缺省 0）只保留 `value>0`，按 value 降序；每行色点+label+`formatTokenCount(value)`；行空 → 显示「无消耗」（不显示合计）；非空追加合计行「合计」+ `formatTokenCount(hoverTotal)`。
+  - 行：`series` 映射取值（缺省 0）只保留 `value>0`，按 value 降序；每行色点+工具图标+label+`formatTokenCount(value)`；行空 → 显示「无消耗」（不显示合计）；非空追加合计行「合计」+ `formatTokenCount(hoverTotal)`。
 - 图表数据为空/筛选无数据由父容器决定是否挂载图表（见 §8），图表自身假设 axis 非空/series 非空时才渲染；全 0 数据不渲染 UI。
 - Canvas 重写注意：主题切换（浅/深色）重绘；图例/tooltip 可用 NSGo 视图（tooltip 需定位）；字体与数字等宽可读；绘制测试用 `View.Drawing`/`nsgotest.Render` 与交互断言；不要用 JS/Canvas 内写死浅色 hex（用 `cx.ResolveColor`/主题令牌；来源固定色需两主题可读）。
 

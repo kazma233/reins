@@ -95,11 +95,13 @@ func configToView(store *WorkspaceConfigStore, config *ResolvedManagerConfig) *W
 		SkillSources: make([]SkillSourceConfigView, 0, len(config.SkillSources)),
 		Mcps:         make([]McpConfigView, 0, len(config.Mcps)),
 	}
-	for _, name := range sortedKeys(config.SkillPaths) {
-		path := config.SkillPaths[name]
+	for _, id := range sortedKeys(config.SkillPaths) {
+		path := config.SkillPaths[id]
 		view.SkillPaths = append(view.SkillPaths, SkillPathView{
-			Name: name,
-			Dir:  support.DisplayPath(path.Dir),
+			ID:    id,
+			Name:  path.Name,
+			Dir:   support.DisplayPath(path.Dir),
+			Agent: path.Agent,
 		})
 	}
 	for _, name := range sortedKeys(config.McpPaths) {
@@ -171,9 +173,11 @@ func mcpPathToView(path *ResolvedMcpPath) McpPathView {
 		}
 	}
 	return McpPathView{
+		ID:                   path.ID,
 		Name:                 path.Name,
 		ConfigPath:           support.DisplayPath(path.ConfigPath),
 		ConfigPrefix:         path.MCPConfigPrefix,
+		Agent:                path.Agent,
 		MCPFormatDescription: writer.description(),
 		MCPFormatExamples:    examples,
 		PrefixRequired:       writer.prefixRequired(),
@@ -232,13 +236,17 @@ func resolveManagerConfig(
 	sseUnsupported := buildSSEUnsupportedIndex(env)
 
 	configBaseDir := filepath.Dir(configPath)
-	for _, rawName := range sortedKeys(raw.SkillPaths) {
-		name := strings.TrimSpace(rawName)
+	for _, rawKey := range sortedKeys(raw.SkillPaths) {
+		name := strings.TrimSpace(rawKey)
 		if name == "" {
 			fail(ConfigEntrySkillPath, "", errors.New("发现空的 skill path 条目名。"))
 			continue
 		}
-		rawPath := raw.SkillPaths[rawName]
+		if rawKey != name {
+			fail(ConfigEntrySkillPath, rawKey, fmt.Errorf("技能路径条目名不能有首尾空白：%q。", rawKey))
+			continue
+		}
+		rawPath := raw.SkillPaths[rawKey]
 		dirRaw := strings.TrimSpace(rawPath.Dir)
 		var dir string
 		switch {
@@ -257,16 +265,26 @@ func resolveManagerConfig(
 			fail(ConfigEntrySkillPath, name, fmt.Errorf("技能路径 %s 的 dir 不能为空。", name))
 			continue
 		}
-		skillPaths[name] = &ResolvedSkillPath{Name: name, Dir: dir}
+		agent := strings.TrimSpace(rawPath.Agent)
+		skillPaths[rawKey] = &ResolvedSkillPath{
+			ID:    rawKey,
+			Name:  skillPathDisplayName(rawKey, strings.TrimSpace(rawPath.Name), dir, agent),
+			Dir:   dir,
+			Agent: agent,
+		}
 	}
 
-	for _, rawName := range sortedKeys(raw.McpPaths) {
-		name := strings.TrimSpace(rawName)
+	for _, rawKey := range sortedKeys(raw.McpPaths) {
+		name := strings.TrimSpace(rawKey)
 		if name == "" {
 			fail(ConfigEntryMcpPath, "", errors.New("发现空的 mcp path 条目名。"))
 			continue
 		}
-		rawPath := raw.McpPaths[rawName]
+		if rawKey != name {
+			fail(ConfigEntryMcpPath, rawKey, fmt.Errorf("MCP 路径条目名不能有首尾空白：%q。", rawKey))
+			continue
+		}
+		rawPath := raw.McpPaths[rawKey]
 		defaults, hasDefaults := mcpDefaults[name]
 		var expanded string
 		switch {
@@ -307,11 +325,14 @@ func resolveManagerConfig(
 			continue
 		}
 
-		mcpPaths[name] = &ResolvedMcpPath{
-			Name:            name,
+		agent := strings.TrimSpace(rawPath.Agent)
+		mcpPaths[rawKey] = &ResolvedMcpPath{
+			ID:              rawKey,
+			Name:            mcpPathDisplayName(rawKey, strings.TrimSpace(rawPath.Name), expanded, agent),
 			ConfigPath:      expanded,
 			MCPConfigPrefix: prefix,
 			MCPConfigType:   configType,
+			Agent:           agent,
 			SSEUnsupported:  sseUnsupported.matches(expanded),
 		}
 	}

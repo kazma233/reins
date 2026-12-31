@@ -315,8 +315,7 @@ func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderVie
 		children := make([]core.Node, 0, len(appliedApps))
 		for _, applied := range appliedApps {
 			target := applied
-			// DSH profile chip 只显示目标名（含 profile），鲸鱼 logo 仅用于
-			// profile tag 组件。
+			// DSH profile chip 只显示目标名（含 profile），不带工具图标。
 			chip := ui.Button{
 				Text: target.label(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 				TestID:  "provider-applied-chip-" + providerID + "-" + target.key(),

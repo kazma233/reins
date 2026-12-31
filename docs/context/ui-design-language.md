@@ -61,7 +61,7 @@
 | 状态色 | `Up()` / `Warn()` / `Danger()` / `Info()` + `TintsOf(cx).Up/Warn/Danger/Info` | 徽标 = tint 底 + 对应语义边 + 语义字；错误/警告按钮用描边式；颜色不是唯一信号 |
 | 代码/机器值 | `Code()` / `Text()` + `ui.TypeCode` | 代码井用 `Surface` + `Line` 边 + 圆角，不裸铺段落 |
 | 焦点 / 浮层 | `ui.FocusRing(offset)`；`ui.FinOf(cx).Menu()` / `Dialog()` | 2px 焦点环；浮层阴影沿用 NSGo 提层配方的 alpha，不自定义 palette |
-| 唯一数据色例外 | usage 图表 8 个来源固定色；DSH profile tag 的 DeepSeek 官方文档站 favicon（`#4D6BFE` 品牌色，见 `docs/decisions/2026-12-28-dsh-profile-targets.md`） | 仅图表数据系列与 DSH favicon 资产（`internal/ui/providers/dsh_favicon.svg`）；其余一律禁止颜色字面量/hex |
+| 唯一数据色例外 | usage 图表 8 个来源固定色；工具品牌图标资产（`internal/agents/icons/*.svg`，`docs/decisions/2026-12-30-workspace-source-tabs-and-agent-binding.md`） | 仅图表数据系列与工具图标资产；其余一律禁止颜色字面量/hex |
 
 遵循 better-colors：普通文本至少 4.5:1、大号粗体 3:1、控件或边界图形 3:1；浅/深两套主题用同一组语义角色，不自建主题 palette。
 
@@ -88,12 +88,12 @@
 - **布局骨架**：顶部 40pt 自绘标题栏（整条拖动窗口、品牌 `Reins`）；其下左侧模式栏 184 固定 + 主区填充；最小 1200×800；页头单一栏（标题/说明左、页头动作右、底部 hairline），内容区填充剩余高度，需要独立滚动时由 `Panel`/列滚动或弹窗唯一 body 滚动区承担。
 - **卡片/分组**：`shared.Card`（纯内容卡）+ `shared.SectionCard`（header 色带/body/footer 色带）+ `shared.Panel`（有整块分区语义的列/容器）+ `shared.Inset`（卡内下沉井）+ `shared.FormGroup`（弹窗表单分组）。Skills/MCP 列表改用无卡片表面的全宽表格行；弹窗内卡片用 `Flat`/`FlatCard` 无阴影；`Divider` 做分隔。**禁止卡片套卡片**：整卡 body 直接放字段网格/行/分隔线，不再把整段 body 包进第二个 `Inset`/`Card`；`Inset` 只包局部元信息/预览/代码井等小井，不替代整卡 body。
 - **表单**：字段标签在上（600/500 字重），输入边框 `Border`，hover 边框加深、focus Accent 边 + 2px FocusRing；字段错误常驻字段下方并随输入清除；短字段在 720 弹窗双列，长字段整行。
-- **选项与代码示例**：单选/多选组统一用 choice chip（`RoleButton` + `Pressed` 语义）：选中项 Accent tint 底 + Accent 边框/文字 + 实心点/勾选，未选中项保持 Surface 底 + Line 边框 + 空心/无点；中大型选项组（如 MCP 配置格式）放进带边框的 `Inset` 面板，紧凑模式切换（MCP transport、技能导入形态）可用一行 choice chips；示例代码放入独立代码井（`Surface` 底 + `Line` 边框 + 圆角 + `TypeCode` 可复制）。
+- **选项与代码示例**：单选/多选组统一用 choice chip（`RoleButton` + `Pressed` 语义）：选中项 Accent tint 底 + Accent 边框/文字 + 实心点/勾选，未选中项保持 Surface 底 + Line 边框 + 空心/无点；MCP 配置格式选项留在路径详情内且无背景/无边框，格式说明与示例预览放弹窗底部 `Inset` 面板（`mcp-path-format-preview` / `mcp-path-format-info`）；其他中大型选项组可放进带边框的 `Inset` 面板，紧凑模式切换（MCP transport、技能导入形态）可用一行 choice chips；示例代码放入独立代码井（`Surface` 底 + `Line` 边框 + 圆角 + `TypeCode` 可复制）。
 
 ## 5. 组件与页面口径
 
 - **模式栏 / 页头**：左侧模式栏 `Skills/MCP/模型配置/历史会话/会话统计` + 底部关于；选中项 Accent tint + Accent 描边 + Accent 文字/图标，未选中项透明底悬停轻填色，不实心蓝。所有页面单一 `PageHeader`（标题/说明左，页头动作右），下方内容直接开始，不再加第二道工具栏色带；二级动作按钮用 Secondary/Outline，主操作仅有必要时一个 Primary。返回控件统一走 `shared.BackButton`（仅图标 Ghost 按钮，ArrowLeft，无可见文字；可访问名称与 Tooltip 为「返回 Skills」等）并放在 `PageHeader` 左侧返回槽（`PageHeaderWithBack`）；不另设独立返回栏；进入子页的按钮统一为页头右侧 Secondary 按钮。
-- **Skills/MCP 顶层页与来源子页**：首页只放路径表（技能路径 / MCP 路径），来源/服务管理各自成为子页（技能来源 / MCP 服务），通过页头右侧次按钮进入、页头左侧统一返回按钮返回；技能来源子页页头右侧放全局拉取按钮与全局上次拉取时间；首页「管理来源」按钮拉取中显示四边彩虹渐变虚线跑马灯边框（固定装饰色契约，reduced motion 静态），有错误且未在拉取时显示警告色实线边框，装饰 Canvas 不拦截指针事件；页头下方直接是 `PageBody` 滚动区 + 单张全宽表格（无卡片表面、共享列模板、单行表头、行间 hairline、整行 hover/active 与点击编辑、长值截断 + Tooltip、操作列右对齐），问题条目作为同表紧凑错误行，文档级问题为顶部提示条；子页刷新保持当前页且不重复加载数据。
+- **Skills/MCP 顶层页与来源子页**：首页只放路径表（技能路径 / MCP 路径），来源/服务管理各自成为子页（技能来源 / MCP 服务），通过页头右侧次按钮进入、页头左侧统一返回按钮返回；技能来源子页按 Git / 本地分类同页切换，页头右侧不放拉取动作，Git 分类表头行放上次拉取时间、全部拉取与导出（本地分类不出现）；首页「管理来源」按钮拉取中显示四边彩虹渐变虚线跑马灯边框（固定装饰色契约，reduced motion 静态），有错误且未在拉取时显示警告色实线边框，装饰 Canvas 不拦截指针事件；页头下方直接是 `PageBody` 滚动区 + 单张全宽表格（无卡片表面、共享列模板、单行表头、行间 hairline、整行 hover/active 与点击编辑、长值截断 + Tooltip、操作列右对齐），问题条目作为同表紧凑错误行，文档级问题为顶部提示条；子页刷新保持当前页且不重复加载数据。
 - **Providers**：提供商列表为无卡片表面的表格式行（单行表头 提供商/协议/Base URL/模型/Key/已应用/操作 + 每 provider 一行，行间 hairline，整行 hover/active 高亮并点击编辑，长值单元格内单行截断 + Tooltip，操作列右对齐，只放业务动作按钮）；模型目录行折叠摘要 chips、展开编辑器与标题文字左缘对齐（34pt）；每个模型行最右侧固定「自动补全」「移除」，展开区不放操作；上下文窗口/最大输出用 `shared.NumberField` 数字输入框（空=null、非数字拒绝、Min 0）；「从提供商拉取」用主色按钮（与新增提供商同色）；diff 预览左右两栏独立横向滚动、文件行展开表与文件名左对齐（34pt）；工具配置抽屉为无卡片表面的工具列表分段（段间唯一全宽 hairline，段内默认设置/元信息不画线；工具栏随正文滚动不吸顶；工具头左侧名称+行为说明 `?` hover 展示，右侧仅模式徽标；条目为缩进 12pt（1 字符）的紧凑四列表格：提供商/协议与地址/模型/操作（协议与地址同列，模型列略宽且支持多行换行，URL 在地址列内换行；提供商名称右侧 `?` 仅在存在 notes 提示时显示，hover 展示原始提示文字，notes 不再平铺行内），表格前有与工具头对齐的「已配置供应商：」标题与右侧条目数（无条目时写「未配置供应商」并隐藏表格），缩进区域内允许表头下/行间 hairline，最后一行不加）；模型/提供商/配置等长值截断 + Tooltip。
 - **Sessions**：列表为无卡片表面的列表行（行间 hairline、Gap 0，选中 tint 底 + Accent 底线，行内边距 10/14）；详情页使用统一 `PageHeaderWithBack`（仅图标返回按钮 + 会话标题 + Session ID），不再有独立返回栏与重复标题色带；概览卡无 header 色带直接展示字段；时间线用 `SectionCard` 色带头；时间线叶子/过程/思考/工具行用 `Inset` 底色铺满内容宽，过程组头 Line 描边，错误行 Danger tint+描边，子代理入口 Accent tint+描边，展开行头 Accent 描边；过程组展开用左侧 2pt `Line` 竖线 + 10/10 缩进嵌套；思考 Markdown 正文左右 10pt 与行内文字对齐。
 - **Usage**：指标/图表卡用 `SectionCard`；图表仅用 8 个来源固定数据色，网格/文字用语义 token；图例/指标/网格响应式网格，焦点环仅在键盘 FocusVisible 时显示。
@@ -112,15 +112,15 @@
 - **动效**：只给真正进入/退出的浮层/dialog 做 fade/pop；状态/内容变化不得重挂容器或重播动画；高频切换瞬时变色。
 - **遮挡**：弹窗/抽屉/弹层滚动 不穿透背景（overscroll contain 等价物）；Esc 优先关气泡再关弹窗；busy 禁关；叠放按打开顺序。
 - **图片**：内容图片 1px 黑/白 10% 内描边（outline 感、不改尺寸、随圆角）；透明 logo/插画不加。
-- **图标**：Lucide 单一来源、currentColor、轮廓默认/填充激活、描边 1.5/2/2.5 随字重、行内 1em–1.25em、方向性图标 RTL 镜像；不写死 hex fill/stroke。唯一例外是 DSH profile tag 的 DeepSeek 官方文档站 favicon（原样嵌入 SVG 资产，固定品牌色 `#4D6BFE`，不随主题重着色）。
+- **图标**：Lucide 单一来源、currentColor、轮廓默认/填充激活、描边 1.5/2/2.5 随字重、行内 1em–1.25em、方向性图标 RTL 镜像；不写死 hex fill/stroke。例外仅限固定品牌色 SVG 资产：`internal/agents/icons/*.svg` 工具图标（原样嵌入、不随主题重着色）。
 
 ## 7. 历史与落地审计
 
-- 旧 Wails/Vue CSS token 表、SAP 分析、`#0052ff` 等旧 CSS 数值已退役，只作历史参考；色彩以 NSGo 语义角色为准（唯一数据色例外：usage 图表 8 源色与 DSH profile tag 的 DeepSeek 官方 favicon）。
+- 旧 Wails/Vue CSS token 表、SAP 分析、`#0052ff` 等旧 CSS 数值已退役，只作历史参考；色彩以 NSGo 语义角色为准（唯一数据色例外：usage 图表 8 源色与工具品牌图标资产 `internal/agents/icons/*.svg`）。
 - 遵循本项目结构边界：颜色/圆角/字体只来自 NSGo 语义令牌与 `ui.ColorsOf(cx)`/`ui.TintsOf(cx)`/`ui.Type*`/`ui.Radius*`/`ui.CardStyle`（NSGo 0.8 起为 `core.Style` 值；语义颜色可直接写 `core.Color*`/`ui.Color*`，不维护自定义主题或 `theme.go`，不用 CSS/WebView/JS 样式、不写死 hex）；不引入 i18n。
 - 后续改 UI 时按本规范逐项审计并按页落地（文档先行，改行为同步 features/BDD/矩阵并跑 `gofmt` + `nsgo check` + `nsgo test` + `nsgo build`）：
   1. `shared` 层：Card/SectionCard/Inset/Dialog 的同心圆角、透明 border + alpha 阴影环、FlatCard 无阴影、色带与间距一致；
-  2. 控件：选中态避免实心 Accent、choice chip（tint/边框/实心点 + Pressed）、大面积选项组 Inset、代码井与 machine 值等宽/可复制/截断；
+  2. 控件：选中态避免实心 Accent、choice chip（tint/边框/实心点 + Pressed）、格式选项留原位而格式预览 Inset、代码井与 machine 值等宽/可复制/截断；
   3. 页面：模式栏/页头单栏、卡片密度与列表行、表格矩阵、弹窗唯一滚动区、Tooltip/Esc/overscroll；
   4. better-ui 收尾检查：`rounded-*` 嵌套同半径、阴影环缺透明 border、图片描边字面色、图标硬编码 fill/stroke、非 hover-capable hover、浮层滚动无 contain；无法实测的浅/深/焦点状态在报告中标注 Not verified；
   5. 行为/TestID/可访问语义与既有 BDD 不因视觉重构改变；新增/调整测试先失败再转绿。

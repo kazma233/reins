@@ -2,6 +2,7 @@ package providers
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,14 @@ func TestPROV17DiffPreviewNSGoViewAndRawContent(t *testing.T) {
 	if !app.Exists("id:diff-file-0-0 >> text:config.txt") || !app.Exists("id:diff-file-0-1 >> text:models.json") {
 		t.Fatal("file path headers missing")
 	}
-	if app.Find("id:diff-file-toggle-0-0") == nil {
-		t.Fatal("file toggle missing")
+	app.Find("id:diff-file-path-0-0")
+	if app.Exists("id:diff-file-toggle-0-0") {
+		t.Fatal("file preview must not render a collapse/expand toggle")
+	}
+	pathFrame := app.Find("id:diff-file-path-0-0").WindowFrame()
+	diffFrame := app.Find("id:diff-view-0-0").WindowFrame()
+	if math.Abs(float64(pathFrame.Origin.X-diffFrame.Origin.X)) > 0.5 {
+		t.Fatalf("diff must not be indented from file path: path.x=%v diff.x=%v", pathFrame.Origin.X, diffFrame.Origin.X)
 	}
 
 	// NSGo diff 默认 split 双栏 + 行号/gutter；FitContent 不渲染内部纵向滚动。
@@ -104,11 +111,10 @@ func TestPROV17DiffPreviewNSGoViewAndRawContent(t *testing.T) {
 		t.Fatal("expanded unchanged line missing")
 	}
 
-	// 文件行可折叠/展开：折叠卸载 diff 视图，再展开恢复。
-	app.Press("id:diff-file-toggle-0-0")
-	app.WaitForGone("id:diff-view-0-0", time.Second)
-	app.Press("id:diff-file-toggle-0-0")
-	app.WaitFor("id:diff-view-0-0", time.Second)
+	// 所有文件直接铺开，不存在文件级收起/展开交互（初始即全部可见）。
+	if app.Exists("id:diff-file-toggle-0-0") || app.Exists("id:diff-file-toggle-0-1") || app.Exists("id:diff-file-toggle-1-0") {
+		t.Fatal("file previews must stay fully expanded without toggles")
+	}
 }
 
 func TestPROV18ModelSelectionListSearchSelectClearDisabledAndLoading(t *testing.T) {

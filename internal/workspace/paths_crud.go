@@ -5,12 +5,30 @@ package workspace
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"reins/internal/agents"
 	"reins/internal/support"
 )
+
+// ErrPathAlreadyExists：路径重复错误哨兵（UI 据此走警告通知）；对外文案由
+// PathAlreadyExistsError 原样保留。
+var ErrPathAlreadyExists = errors.New("路径已存在")
+
+// PathAlreadyExistsError 携带面向用户的重复文案，并可被 errors.Is 识别。
+type PathAlreadyExistsError struct {
+	Message string
+}
+
+func (e PathAlreadyExistsError) Error() string { return e.Message }
+
+func (e PathAlreadyExistsError) Unwrap() error { return ErrPathAlreadyExists }
+
+func pathExistsError(format string, args ...any) error {
+	return PathAlreadyExistsError{Message: fmt.Sprintf(format, args...)}
+}
 
 // ---------------------------------------------------------------------------
 // 技能路径 CRUD
@@ -24,19 +42,33 @@ func CreateSkillPathInner(store *WorkspaceConfigStore, input RawSkillPathInput) 
 			return err
 		}
 		rawConfig := document.Raw()
-		name, dir, err := normalizeRawSkillPathInput(input)
+		dir, agent, err := normalizeRawSkillPathInput(input)
 		if err != nil {
 			return err
 		}
-		if _, exists := rawConfig.SkillPaths[name]; exists {
-			return fmt.Errorf("技能路径已存在：%s", name)
+		name, err := resolveSkillPathName(input.Name, dir, agent)
+		if err != nil {
+			return err
 		}
-		rawConfig.SkillPaths[name] = &RawSkillPathConfig{Dir: dir}
+		config := document.Config()
+		if err := ensureSkillPathUnique(config, lock.ConfigPath(), "", name, dir, agent); err != nil {
+			return err
+		}
+		// 存储键被占用时附加工具后缀（未绑定条目附加「未绑定」）；展示名不变。
+		key := uniquePathStorageKey(name, agent, func(candidate string) bool {
+			_, exists := rawConfig.SkillPaths[candidate]
+			return exists
+		})
+		entry := &RawSkillPathConfig{Dir: dir, Agent: agent}
+		if agent == "" && key != name {
+			entry.Name = name
+		}
+		rawConfig.SkillPaths[key] = entry
 
 		if err := document.Commit(); err != nil {
 			return err
 		}
-		return mutationResult(lock, name, &result)
+		return mutationResult(lock, key, &result)
 	})
 	return result, err
 }
@@ -54,25 +86,50 @@ func UpdateSkillPathInner(store *WorkspaceConfigStore, currentName string, input
 			return err
 		}
 		rawConfig := document.Raw()
-		if _, exists := rawConfig.SkillPaths[current]; !exists {
+		stored, exists := rawConfig.SkillPaths[current]
+		if !exists {
 			return pathUnavailable(current)
 		}
-		name, dir, err := normalizeRawSkillPathInput(input)
+		// 绑定工具的路径整条不可修改（名称取自项目目录，删除后重建）。
+		if normalizePathAgent(stored.Agent) != "" {
+			return errors.New("已绑定工具的技能路径不可修改，请删除后重新创建。")
+		}
+		dir, _, err := normalizeRawSkillPathInput(input)
 		if err != nil {
 			return err
 		}
-		if name != current {
-			if _, exists := rawConfig.SkillPaths[name]; exists {
-				return fmt.Errorf("技能路径已存在：%s", name)
-			}
+		name, err := normalizePathName(input.Name)
+		if err != nil {
+			return err
+		}
+		config := document.Config()
+		if err := ensureSkillPathUnique(config, lock.ConfigPath(), current, name, dir, ""); err != nil {
+			return err
+		}
+		// 展示名未变时保留原存储键（未绑定条目可能因同名冲突带后缀）；
+		// 改名时按当前 raw 键占用情况重新分配，避免撞上同名绑定条目的裸键。
+		storedName := current
+		if existing := config.SkillPaths[current]; existing != nil {
+			storedName = existing.Name
+		}
+		key := current
+		if name != storedName {
+			key = uniquePathStorageKey(name, "", func(candidate string) bool {
+				_, exists := rawConfig.SkillPaths[candidate]
+				return exists && candidate != current
+			})
+		}
+		entry := &RawSkillPathConfig{Dir: dir}
+		if key != name {
+			entry.Name = name
 		}
 		delete(rawConfig.SkillPaths, current)
-		rawConfig.SkillPaths[name] = &RawSkillPathConfig{Dir: dir}
+		rawConfig.SkillPaths[key] = entry
 
 		if err := document.Commit(); err != nil {
 			return err
 		}
-		return mutationResult(lock, name, &result)
+		return mutationResult(lock, key, &result)
 	})
 	return result, err
 }
@@ -113,19 +170,31 @@ func CreateMcpPathInner(store *WorkspaceConfigStore, input RawMcpPathInput) (*Wo
 			return err
 		}
 		rawConfig := document.Raw()
-		name, path, err := normalizeRawMcpPathInput(input, nil, lock.Env())
+		path, err := normalizeRawMcpPathInput(input, nil, lock.Env())
 		if err != nil {
 			return err
 		}
-		if _, exists := rawConfig.McpPaths[name]; exists {
-			return fmt.Errorf("MCP 路径已存在：%s", name)
+		name, err := resolveMcpPathName(input.Name, path, path.Agent)
+		if err != nil {
+			return err
 		}
-		rawConfig.McpPaths[name] = path
+		config := document.Config()
+		if err := ensureMcpPathUnique(config, lock.ConfigPath(), "", name, path); err != nil {
+			return err
+		}
+		key := uniquePathStorageKey(name, path.Agent, func(candidate string) bool {
+			_, exists := rawConfig.McpPaths[candidate]
+			return exists
+		})
+		if path.Agent == "" && key != name {
+			path.Name = name
+		}
+		rawConfig.McpPaths[key] = path
 
 		if err := document.Commit(); err != nil {
 			return err
 		}
-		return mutationResult(lock, name, &result)
+		return mutationResult(lock, key, &result)
 	})
 	return result, err
 }
@@ -147,33 +216,54 @@ func UpdateMcpPathInner(store *WorkspaceConfigStore, currentName string, input R
 		if !exists {
 			return mcpPathUnavailable(current)
 		}
+		// 绑定工具的 MCP 路径整条不可修改。
+		if normalizePathAgent(stored.Agent) != "" {
+			return errors.New("已绑定工具的 MCP 路径不可修改，请删除后重新创建。")
+		}
 		// config_type 是创建时选定的格式知识，更新保留存量值（客户端不传）。
-		name, path, err := normalizeRawMcpPathInput(input, stored.ConfigType, lock.Env())
+		path, err := normalizeRawMcpPathInput(input, stored.ConfigType, lock.Env())
 		if err != nil {
 			return err
 		}
-		if name != current {
-			if _, exists := rawConfig.McpPaths[name]; exists {
-				return fmt.Errorf("MCP 路径已存在：%s", name)
-			}
+		path.Agent = ""
+		name, err := normalizePathName(input.Name)
+		if err != nil {
+			return err
+		}
+		config := document.Config()
+		if err := ensureMcpPathUnique(config, lock.ConfigPath(), current, name, path); err != nil {
+			return err
+		}
+		// 展示名未变时保留原存储键；改名时按 raw 键占用情况重新分配。
+		storedName := current
+		if existing := config.McpPaths[current]; existing != nil {
+			storedName = existing.Name
+		}
+		key := current
+		if name != storedName {
+			key = uniquePathStorageKey(name, "", func(candidate string) bool {
+				_, exists := rawConfig.McpPaths[candidate]
+				return exists && candidate != current
+			})
+		}
+		path.Name = ""
+		if key != name {
+			path.Name = name
 		}
 		delete(rawConfig.McpPaths, current)
-		rawConfig.McpPaths[name] = path
+		rawConfig.McpPaths[key] = path
 
 		if err := document.Commit(); err != nil {
 			return err
 		}
-		return mutationResult(lock, name, &result)
+		return mutationResult(lock, key, &result)
 	})
 	return result, err
 }
 
-// DeleteMcpPathInner：删除 MCP 路径登记；cleanup=true 时一并移除该配置
-// 文件里名字与 Reins 已配置 server 相同的条目。是否成立、删哪条只看登记；
-// 清理清的是它自己的配置文件，所以它自己解析不了就报错。别的条目有没有
-// 问题不影响它。界面删除解析不了的路径时不带清理（弹窗没有清理开关），
-// 这道拒绝守的是命令面。
-func DeleteMcpPathInner(store *WorkspaceConfigStore, name string, cleanup bool) (*WorkspacePathMutationResult, error) {
+// DeleteMcpPathInner：删除 MCP 路径登记。只删登记，不主动删除任何工具配置
+// 文件里的 MCP 条目；解析不了的条目也可删。
+func DeleteMcpPathInner(store *WorkspaceConfigStore, name string) (*WorkspacePathMutationResult, error) {
 	var result *WorkspacePathMutationResult
 	err := store.Locked(func(lock *ConfigLock) error {
 		document, err := lock.Document()
@@ -182,22 +272,6 @@ func DeleteMcpPathInner(store *WorkspaceConfigStore, name string, cleanup bool) 
 		}
 		if _, exists := document.Raw().McpPaths[name]; !exists {
 			return mcpPathUnavailable(name)
-		}
-
-		if cleanup {
-			path, err := cleanableMcpPath(document, name)
-			if err != nil {
-				return err
-			}
-			serverNames, err := collectPathReinsServers(document.Config(), path)
-			if err != nil {
-				return err
-			}
-			for _, serverName := range serverNames {
-				if _, err := removeMCPFromPathConfig(path, serverName); err != nil {
-					return err
-				}
-			}
 		}
 		delete(document.Raw().McpPaths, name)
 
@@ -209,77 +283,218 @@ func DeleteMcpPathInner(store *WorkspaceConfigStore, name string, cleanup bool) 
 	return result, err
 }
 
-// cleanableMcpPath：要清理其配置文件的 MCP 路径，必须是解析得了的那一条。
-func cleanableMcpPath(document *configDocument, name string) (*ResolvedMcpPath, error) {
-	path := document.Config().McpPaths[name]
-	if path != nil {
-		return path, nil
-	}
-	problem := document.Problem(ConfigEntryMcpPath, name)
-	if problem == nil {
-		return nil, mcpPathUnavailable(name)
-	}
-	return nil, fmt.Errorf(
-		"MCP 路径 %s 无法解析，不能清理它的配置文件：%s 可以不带清理、只删除登记。",
-		name, problem.Message)
-}
-
-// PreviewMcpPathCleanupInner：删除清理预演：列出 cleanup 删除时会移除的
-// MCP 条目名。只读，不改文件；口径与带清理的删除一致（该路径自己解析不了
-// 就报同样的错）。
-func PreviewMcpPathCleanupInner(store *WorkspaceConfigStore, name string) (*McpPathCleanupPreview, error) {
-	rawContent, err := store.ReadRaw()
-	if err != nil {
-		return nil, err
-	}
-	document, err := openConfigDocument(rawContent, store.ConfigPath(), store.Env())
-	if err != nil {
-		return nil, err
-	}
-	path, err := cleanableMcpPath(document, name)
-	if err != nil {
-		return nil, err
-	}
-	serverNames, err := collectPathReinsServers(document.Config(), path)
-	if err != nil {
-		return nil, err
-	}
-	return &McpPathCleanupPreview{ServerNames: serverNames}, nil
-}
-
-// collectPathReinsServers：该 MCP 路径配置文件里与 Reins 已配置 server 同名
-// 的条目名（writer 的 entryKeyFor 口径，如 dsh 的清洗名）。
-func collectPathReinsServers(config *ResolvedManagerConfig, path *ResolvedMcpPath) ([]string, error) {
-	existing, err := ReadExistingMCPEntries(path, path.ConfigPath)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(config.Mcps))
-	for _, server := range config.Mcps {
-		if _, exists := existing[mcpFormatWriterFor(path.MCPConfigType).entryKeyFor(server.Name)]; exists {
-			names = append(names, server.Name)
-		}
-	}
-	sort.Strings(names)
-	return names, nil
-}
-
 // ---------------------------------------------------------------------------
 // 入参归一与成对校验
 // ---------------------------------------------------------------------------
 
-// normalizeRawSkillPathInput：技能路径入参的归一：条目名 trim 非空、目录
-// trim 非空。
-func normalizeRawSkillPathInput(input RawSkillPathInput) (string, string, error) {
-	name, err := normalizePathName(input.Name)
-	if err != nil {
-		return "", "", err
-	}
-	dir := strings.TrimSpace(input.Dir)
+// normalizeRawSkillPathInput：技能路径入参的归一：目录 trim 非空、工具规范键
+// trim；条目名由调用方按绑定状态处理（未绑定用输入名，绑定从目录推导）。
+func normalizeRawSkillPathInput(input RawSkillPathInput) (dir, agent string, err error) {
+	dir = strings.TrimSpace(input.Dir)
 	if dir == "" {
 		return "", "", errors.New("技能路径的目录不能为空。")
 	}
-	return name, dir, nil
+	return dir, normalizePathAgent(input.Agent), nil
+}
+
+// normalizePathAgent：工具规范键 trim 后为空表示未绑定。
+func normalizePathAgent(value string) string {
+	return strings.TrimSpace(value)
+}
+
+var errEmptyPathFolderName = errors.New("路径目录名不能为空。")
+
+// splitPathSegments：把路径按 / 与 \\ 切成非空段（用于项目布局后缀匹配）。
+func splitPathSegments(path string) []string {
+	normalized := strings.ReplaceAll(strings.TrimSpace(path), "\\", "/")
+	parts := strings.Split(normalized, "/")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// projectFolderName：绑定工具的路径名称 = 项目根目录的文件夹名：路径去掉
+// 该工具项目布局后缀（逐段大小写不敏感）后的最后一段。后缀不匹配或没有
+// 上级目录时返回空串，由调用方报错（errEmptyPathFolderName）。
+func projectFolderName(path string, layout string) string {
+	pathSegments := splitPathSegments(path)
+	layoutSegments := splitPathSegments(layout)
+	if len(layoutSegments) == 0 || len(pathSegments) <= len(layoutSegments) {
+		return ""
+	}
+	offset := len(pathSegments) - len(layoutSegments)
+	for i := range layoutSegments {
+		if !strings.EqualFold(pathSegments[offset+i], layoutSegments[i]) {
+			return ""
+		}
+	}
+	return pathSegments[offset-1]
+}
+
+// skillPathFolderName：绑定工具的技能路径名（项目根目录文件夹名）。
+func skillPathFolderName(dir, agent string) string {
+	spec := agents.SpecByKey(agent)
+	if spec == nil || spec.Project == nil || spec.Project.SkillDir == "" {
+		return ""
+	}
+	return projectFolderName(dir, spec.Project.SkillDir)
+}
+
+// mcpPathFolderName：绑定工具的 MCP 路径名（项目根目录文件夹名）。
+func mcpPathFolderName(configPath, agent string) string {
+	spec := agents.SpecByKey(agent)
+	if spec == nil || spec.Project == nil || spec.Project.McpConfigPath == "" {
+		return ""
+	}
+	return projectFolderName(configPath, spec.Project.McpConfigPath)
+}
+
+// resolveSkillPathName：绑定工具的条目名由项目根目录文件夹名决定；未绑定时
+// 用用户填写的名字。
+func resolveSkillPathName(inputName, dir, agent string) (string, error) {
+	if agent == "" {
+		return normalizePathName(inputName)
+	}
+	name := skillPathFolderName(dir, agent)
+	if name == "" {
+		return "", errEmptyPathFolderName
+	}
+	return name, nil
+}
+
+// uniquePathStorageKey：条目存储键。键未被占用时就是名字；被占用时绑定
+// 工具附加「 · 工具」、未绑定附加「 · 未绑定」，再冲突追加序号。保证新建
+// 永不覆盖既有条目（含同名不同工具或问题条目）。
+func uniquePathStorageKey(name, agent string, taken func(string) bool) string {
+	if !taken(name) {
+		return name
+	}
+	suffix := agent
+	if suffix == "" {
+		suffix = "未绑定"
+	}
+	base := name + " · " + suffix
+	if !taken(base) {
+		return base
+	}
+	for index := 2; ; index++ {
+		candidate := base + " " + strconv.Itoa(index)
+		if !taken(candidate) {
+			return candidate
+		}
+	}
+}
+
+// ensureSkillPathUnique：重复判定 = 同 (名称, 工具) 已存在，或同一工具内
+// 目录路径已被占用；不同工具允许同名同目录。
+func ensureSkillPathUnique(
+	config *ResolvedManagerConfig,
+	configPath string,
+	skipID string,
+	name string,
+	dir string,
+	agent string,
+) error {
+	expanded, err := expandPath(dir, filepath.Dir(configPath))
+	if err != nil {
+		return err
+	}
+	dirKey := normalizeOwnDir(expanded)
+	for _, id := range sortedKeys(config.SkillPaths) {
+		if id == skipID {
+			continue
+		}
+		path := config.SkillPaths[id]
+		if path.Name == name && path.Agent == agent {
+			return pathExistsError("技能路径已存在：%s", name)
+		}
+		// 同一目录允许被不同工具各登记一条；同一工具内目录唯一。
+		if path.Agent == agent && normalizeOwnDir(path.Dir) == dirKey {
+			return pathExistsError("技能路径目录已存在：%s", support.DisplayPath(expanded))
+		}
+	}
+	return nil
+}
+
+// ensureMcpPathUnique：MCP 路径重复判定与技能路径同规则：(名称, 工具) 唯一
+// 且配置文件路径唯一。
+func ensureMcpPathUnique(
+	config *ResolvedManagerConfig,
+	configPath string,
+	skipID string,
+	name string,
+	path *RawMcpPathConfig,
+) error {
+	expanded, err := expandPath(strings.TrimSpace(configPathOrEmpty(path)), filepath.Dir(configPath))
+	if err != nil {
+		return err
+	}
+	pathKey := support.PathKey(expanded)
+	agent := normalizePathAgent(path.Agent)
+	for _, id := range sortedKeys(config.McpPaths) {
+		if id == skipID {
+			continue
+		}
+		existing := config.McpPaths[id]
+		if existing.Name == name && existing.Agent == agent {
+			return pathExistsError("MCP 路径已存在：%s", name)
+		}
+		// 同一配置文件允许被不同工具各登记一条；同一工具内路径唯一。
+		if existing.Agent == agent && support.PathKey(existing.ConfigPath) == pathKey {
+			return pathExistsError("MCP 路径配置文件已存在：%s", support.DisplayPath(expanded))
+		}
+	}
+	return nil
+}
+
+// boundPathDisplayName：绑定工具的条目展示名为项目目录文件夹名；未绑定条目
+// 优先用落盘的展示名（存储键带后缀时），否则展示名即存储键。
+func boundPathDisplayName(id, storedName, agent, folderName string) string {
+	if normalizePathAgent(agent) == "" {
+		if storedName != "" {
+			return storedName
+		}
+		return id
+	}
+	if folderName != "" {
+		return folderName
+	}
+	return id
+}
+
+// skillPathDisplayName：技能路径展示名。
+func skillPathDisplayName(id, storedName, dir, agent string) string {
+	return boundPathDisplayName(id, storedName, agent, skillPathFolderName(dir, agent))
+}
+
+// mcpPathDisplayName：MCP 路径展示名。
+func mcpPathDisplayName(id, storedName, configPath, agent string) string {
+	return boundPathDisplayName(id, storedName, agent, mcpPathFolderName(configPath, agent))
+}
+
+// resolveMcpPathName：MCP 路径侧与技能路径同规则：绑定工具时名称取项目
+// 根目录文件夹名。
+func resolveMcpPathName(inputName string, path *RawMcpPathConfig, agent string) (string, error) {
+	if normalizePathAgent(agent) == "" || path == nil || path.ConfigPath == nil {
+		return normalizePathName(inputName)
+	}
+	name := mcpPathFolderName(*path.ConfigPath, agent)
+	if name == "" {
+		return "", errEmptyPathFolderName
+	}
+	return name, nil
+}
+
+// configPathOrEmpty：归一后的 MCP 路径配置文件（恒非 nil）。
+func configPathOrEmpty(path *RawMcpPathConfig) string {
+	if path == nil || path.ConfigPath == nil {
+		return ""
+	}
+	return *path.ConfigPath
 }
 
 // normalizeRawMcpPathInput：MCP 路径入参的归一与成对校验。
@@ -292,14 +507,19 @@ func normalizeRawMcpPathInput(
 	input RawMcpPathInput,
 	persistedConfigType *agents.McpConfigType,
 	env *support.Environment,
-) (string, *RawMcpPathConfig, error) {
-	name, err := normalizePathName(input.Name)
-	if err != nil {
-		return "", nil, err
+) (*RawMcpPathConfig, error) {
+	agent := normalizePathAgent(input.Agent)
+	name := strings.TrimSpace(input.Name)
+	if agent == "" {
+		var err error
+		name, err = normalizePathName(input.Name)
+		if err != nil {
+			return nil, err
+		}
 	}
 	configPath := strings.TrimSpace(input.ConfigPath)
 	if configPath == "" {
-		return "", nil, fmt.Errorf("MCP 路径 %s 的 config_path 不能为空。", name)
+		return nil, fmt.Errorf("MCP 路径 %s 的 config_path 不能为空。", name)
 	}
 
 	// 有效 config_type：存量值优先，其次按名字回落内置 defaults，最后回落
@@ -311,7 +531,7 @@ func normalizeRawMcpPathInput(
 	case input.ConfigType != "":
 		parsed, err := parseMcpConfigType(strings.TrimSpace(input.ConfigType))
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		configType = parsed
 	}
@@ -320,7 +540,7 @@ func normalizeRawMcpPathInput(
 	if prefix == "" {
 		defaults, err := builtinMcpPathDefaultsMap(env)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		if item, ok := defaults[name]; ok {
 			prefix = item.ConfigPrefix
@@ -331,7 +551,7 @@ func normalizeRawMcpPathInput(
 	// （路径已必填），只有路径没有前缀无法定位写入节点。dsh/hermes 按
 	// 文件结构定位条目（writer 声明 prefix 不必填），允许空 prefix。
 	if prefix == "" && mcpFormatWriterFor(configType).prefixRequired() {
-		return "", nil, fmt.Errorf("MCP 路径 %s 的 config_prefix 不能为空。", name)
+		return nil, fmt.Errorf("MCP 路径 %s 的 config_prefix 不能为空。", name)
 	}
 
 	var configTypeCopy *agents.McpConfigType
@@ -349,10 +569,11 @@ func normalizeRawMcpPathInput(
 	}
 	pathCopy := configPath
 
-	return name, &RawMcpPathConfig{
+	return &RawMcpPathConfig{
 		ConfigPath:   &pathCopy,
 		ConfigPrefix: prefixCopy,
 		ConfigType:   configTypeCopy,
+		Agent:        agent,
 	}, nil
 }
 
@@ -411,8 +632,9 @@ func GetSkillPathPresetsInner(env *support.Environment) []SkillPathPreset {
 			continue
 		}
 		presets = append(presets, SkillPathPreset{
-			Name: spec.Label,
-			Dir:  support.DisplayPath(item.Dir),
+			AgentKey: spec.Key,
+			Name:     spec.Label,
+			Dir:      support.DisplayPath(item.Dir),
 		})
 	}
 	return presets
@@ -439,6 +661,7 @@ func GetMcpPathPresetsInner(env *support.Environment) ([]McpPathPreset, error) {
 					continue
 				}
 				presets = append(presets, McpPathPreset{
+					AgentKey:          spec.Key,
 					Name:              candidate.Name,
 					ConfigPath:        support.DisplayPath(candidate.ConfigPath),
 					ConfigPrefix:      spec.Mcp.Prefix,
@@ -453,6 +676,7 @@ func GetMcpPathPresetsInner(env *support.Environment) ([]McpPathPreset, error) {
 			continue
 		}
 		presets = append(presets, McpPathPreset{
+			AgentKey:          spec.Key,
 			Name:              spec.Label,
 			ConfigPath:        support.DisplayPath(item.ConfigPath),
 			ConfigPrefix:      item.ConfigPrefix,

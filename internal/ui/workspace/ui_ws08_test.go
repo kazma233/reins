@@ -16,7 +16,7 @@ import (
 
 func TestWS08WorkspaceLeaveDiscardsInFlight(t *testing.T) {
 	state := emptyState()
-	state.Document.Config.SkillPaths = []domain.SkillPathView{{Name: "clean-path", Dir: "/tmp/clean-path"}}
+	state.Document.Config.SkillPaths = []domain.SkillPathView{{ID: "clean-path", Name: "clean-path", Dir: "/tmp/clean-path"}}
 	state.Document.Config.Mcps = []domain.McpConfigView{
 		{Name: "alpha", Transport: domain.TransportStdio, Command: new("npx"), Args: []string{}, Env: map[string]string{}, Headers: map[string]string{}},
 	}

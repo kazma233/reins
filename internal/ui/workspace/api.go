@@ -41,16 +41,15 @@ type API interface {
 	ImportDiscoveredSkills(discoveryID string, description *string, namePatterns, pathPatterns []string) (*domain.SkillDiscoveryResultView, error)
 	ImportBatchGitSkills(input domain.BatchGitSkillImportInput) (*domain.BatchGitSkillImportResult, error)
 
-	CreateSkillPath(name, dir string) (*domain.WorkspacePathMutationResult, error)
+	CreateSkillPath(name, dir, agent string) (*domain.WorkspacePathMutationResult, error)
 	UpdateSkillPath(currentName, name, dir string) (*domain.WorkspacePathMutationResult, error)
 	DeleteSkillPath(name string) (*domain.WorkspacePathMutationResult, error)
 	GetSkillPathContent(pathName string) (*domain.SkillPathContent, error)
 	RemoveSkillPathEntry(pathName, entryName string, kind domain.SkillPathEntryKind) (*domain.SkillSyncItem, error)
 
-	CreateMcpPath(name, configPath, configType, configPrefix string) (*domain.WorkspacePathMutationResult, error)
+	CreateMcpPath(name, configPath, configType, configPrefix, agent string) (*domain.WorkspacePathMutationResult, error)
 	UpdateMcpPath(currentName, name, configPath, configPrefix string) (*domain.WorkspacePathMutationResult, error)
-	DeleteMcpPath(name string, cleanup bool) (*domain.WorkspacePathMutationResult, error)
-	PreviewMcpPathCleanup(name string) (*domain.McpPathCleanupPreview, error)
+	DeleteMcpPath(name string) (*domain.WorkspacePathMutationResult, error)
 
 	CreateWorkspaceMCP(payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error)
 	UpdateWorkspaceMCP(originalName string, payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error)
@@ -143,8 +142,8 @@ func (a *serviceAPI) ImportBatchGitSkills(input domain.BatchGitSkillImportInput)
 	return a.svc.ImportBatchGitSkills(input)
 }
 
-func (a *serviceAPI) CreateSkillPath(name, dir string) (*domain.WorkspacePathMutationResult, error) {
-	return a.svc.CreateSkillPath(name, dir)
+func (a *serviceAPI) CreateSkillPath(name, dir, agent string) (*domain.WorkspacePathMutationResult, error) {
+	return a.svc.CreateSkillPath(name, dir, agent)
 }
 
 func (a *serviceAPI) UpdateSkillPath(currentName, name, dir string) (*domain.WorkspacePathMutationResult, error) {
@@ -163,20 +162,16 @@ func (a *serviceAPI) RemoveSkillPathEntry(pathName, entryName string, kind domai
 	return a.svc.RemoveSkillPathEntry(pathName, entryName, kind)
 }
 
-func (a *serviceAPI) CreateMcpPath(name, configPath, configType, configPrefix string) (*domain.WorkspacePathMutationResult, error) {
-	return a.svc.CreateMcpPath(name, configPath, configType, configPrefix)
+func (a *serviceAPI) CreateMcpPath(name, configPath, configType, configPrefix, agent string) (*domain.WorkspacePathMutationResult, error) {
+	return a.svc.CreateMcpPath(name, configPath, configType, configPrefix, agent)
 }
 
 func (a *serviceAPI) UpdateMcpPath(currentName, name, configPath, configPrefix string) (*domain.WorkspacePathMutationResult, error) {
 	return a.svc.UpdateMcpPath(currentName, name, configPath, configPrefix)
 }
 
-func (a *serviceAPI) DeleteMcpPath(name string, cleanup bool) (*domain.WorkspacePathMutationResult, error) {
-	return a.svc.DeleteMcpPath(name, cleanup)
-}
-
-func (a *serviceAPI) PreviewMcpPathCleanup(name string) (*domain.McpPathCleanupPreview, error) {
-	return a.svc.PreviewMcpPathCleanup(name)
+func (a *serviceAPI) DeleteMcpPath(name string) (*domain.WorkspacePathMutationResult, error) {
+	return a.svc.DeleteMcpPath(name)
 }
 
 func (a *serviceAPI) CreateWorkspaceMCP(payload mcpPayload) (*domain.WorkspaceMcpMutationResult, error) {

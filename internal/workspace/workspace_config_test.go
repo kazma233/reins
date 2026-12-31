@@ -521,3 +521,341 @@ func TestWorkspaceConfigStoreProductionLayout(t *testing.T) {
 		}
 	}
 }
+
+// 绑定工具的技能路径：名称取自项目根目录文件夹名，落盘 agent，整条不可
+// 修改；未绑定工具的旧条目保持手填名称、可自由编辑；重名判定带上工具，同
+// 一目录不同工具可并存，同一工具内目录唯一。
+func TestSkillPathAgentBindingLocksFolderName(t *testing.T) {
+	_, root := newTestStore(t, "skill-path-agent-binding")
+	store := NewWorkspaceConfigStoreAt(root)
+	store.inner.env = support.FromEnv(agents.Redirects())
+	writeFileT(t, store.ConfigPath(), `skill_paths:
+  legacy:
+    dir: legacy/skills
+skill_sources: []
+mcps: []
+`)
+
+	projectSkillDir := filepath.Join(root, "code", "my-app", ".claude", "skills")
+	result, err := CreateSkillPathInner(store, RawSkillPathInput{
+		Name:  "忽略的名字",
+		Dir:   projectSkillDir,
+		Agent: "claude",
+	})
+	if err != nil {
+		t.Fatalf("create bound skill path: %v", err)
+	}
+	if result.PathID != "my-app" {
+		t.Fatalf("绑定工具的路径名应取项目文件夹名：%s", result.PathID)
+	}
+	// 绑定工具的路径整条不可修改。
+	if _, err := UpdateSkillPathInner(store, "my-app", RawSkillPathInput{Name: "renamed", Dir: projectSkillDir}); err == nil ||
+		!strings.Contains(err.Error(), "不可修改") {
+		t.Fatalf("绑定工具的路径应拒绝修改：%v", err)
+	}
+	// 同一项目目录、不同工具允许添加；存储键附加工具后缀避免冲突。
+	codexDir := filepath.Join(root, "code", "my-app", ".agents", "skills")
+	codexResult, err := CreateSkillPathInner(store, RawSkillPathInput{Dir: codexDir, Agent: "codex"})
+	if err != nil {
+		t.Fatalf("同一项目不同工具应允许添加：%v", err)
+	}
+	if codexResult.PathID != "my-app · codex" {
+		t.Fatalf("同名不同工具的存储键应附加工具后缀：%s", codexResult.PathID)
+	}
+	// 同一工具内同一目录重复登记拒绝。
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Dir: projectSkillDir, Agent: "claude"}); err == nil {
+		t.Fatal("同一工具内重复添加同一目录应报错")
+	}
+	// 同一工具内同名（同目录文件夹名）不同目录也拒绝。
+	otherProjectSameName := filepath.Join(root, "other", "my-app", ".claude", "skills")
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Dir: otherProjectSameName, Agent: "claude"}); err == nil {
+		t.Fatal("同一工具内同名路径应报错")
+	}
+
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(readFileT(t, store.ConfigPath()), &raw); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	entry := findRawSkillPathByAgent(raw.SkillPaths, "claude")
+	if entry == nil || entry.Dir != projectSkillDir {
+		t.Fatalf("绑定工具应落盘 agent：%+v", entry)
+	}
+	if legacy := raw.SkillPaths["legacy"]; legacy == nil || legacy.Agent != "" {
+		t.Fatalf("存量未绑定条目不应被绑定：%+v", legacy)
+	}
+	// 未绑定工具可自由命名、可编辑。
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "custom", Dir: filepath.Join(root, "custom-skills")}); err != nil {
+		t.Fatalf("create unbound: %v", err)
+	}
+	if _, err := UpdateSkillPathInner(store, "custom", RawSkillPathInput{Name: "custom2", Dir: filepath.Join(root, "custom-skills-2")}); err != nil {
+		t.Fatalf("update unbound: %v", err)
+	}
+	// 匹配不到项目布局后缀时报错，而不是悄悄用其他名字。
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "x", Dir: "/tmp/no-project-layout", Agent: "claude"}); err == nil {
+		t.Fatal("没有项目布局后缀的绑定路径应报错")
+	}
+	// 没有项目布局的工具不能绑定创建。
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "x", Dir: "/tmp/hermes", Agent: "hermes"}); err == nil {
+		t.Fatal("没有项目布局的工具不应允许绑定")
+	}
+}
+
+func findRawSkillPathByAgent(paths map[string]*RawSkillPathConfig, agent string) *RawSkillPathConfig {
+	for _, path := range paths {
+		if path != nil && path.Agent == agent {
+			return path
+		}
+	}
+	return nil
+}
+
+func findRawMcpPathByAgent(paths map[string]*RawMcpPathConfig, agent string) *RawMcpPathConfig {
+	for _, path := range paths {
+		if path != nil && path.Agent == agent {
+			return path
+		}
+	}
+	return nil
+}
+
+// 绑定工具的 MCP 路径同样按项目根目录文件夹名命名并落盘 agent，整条不可
+// 修改；重复判定带上工具：(名称, 工具) 唯一且同工具内配置文件唯一。
+func TestMcpPathAgentBindingLocksFolderName(t *testing.T) {
+	_, root := newTestStore(t, "mcp-path-agent-binding")
+	store := NewWorkspaceConfigStoreAt(root)
+	store.inner.env = support.FromEnv(agents.Redirects())
+	writeFileT(t, store.ConfigPath(), "skill_paths: {}\nmcp_paths: {}\nskill_sources: []\nmcps: []\n")
+
+	configPath := filepath.Join(root, "code", "my-app", ".mcp.json")
+	result, err := CreateMcpPathInner(store, RawMcpPathInput{
+		Name:         "ignored",
+		ConfigPath:   configPath,
+		ConfigType:   "common",
+		ConfigPrefix: "mcpServers",
+		Agent:        "claude",
+	})
+	if err != nil {
+		t.Fatalf("create bound mcp path: %v", err)
+	}
+	if result.PathID != "my-app" {
+		t.Fatalf("绑定工具的 MCP 路径名应取项目文件夹名：%s", result.PathID)
+	}
+	if _, err := UpdateMcpPathInner(store, "my-app", RawMcpPathInput{
+		Name:         "renamed",
+		ConfigPath:   configPath,
+		ConfigPrefix: "mcpServers",
+	}); err == nil || !strings.Contains(err.Error(), "不可修改") {
+		t.Fatalf("绑定工具的 MCP 路径应拒绝修改：%v", err)
+	}
+	// 同一项目不同工具可添加各自配置文件。
+	codexConfig := filepath.Join(root, "code", "my-app", ".codex", "config.toml")
+	if _, err := CreateMcpPathInner(store, RawMcpPathInput{
+		ConfigPath:   codexConfig,
+		ConfigType:   "common",
+		ConfigPrefix: "mcp_servers",
+		Agent:        "codex",
+	}); err != nil {
+		t.Fatalf("同一项目不同工具应允许添加：%v", err)
+	}
+	// 同一工具下同一配置文件重复添加拒绝。
+	if _, err := CreateMcpPathInner(store, RawMcpPathInput{
+		ConfigPath:   configPath,
+		ConfigType:   "common",
+		ConfigPrefix: "mcpServers",
+		Agent:        "claude",
+	}); err == nil {
+		t.Fatal("同一工具内重复添加同一配置文件应报错")
+	}
+	// 同一工具下同名（同目录文件夹名）不同配置也拒绝。
+	if _, err := CreateMcpPathInner(store, RawMcpPathInput{
+		ConfigPath:   filepath.Join(root, "other", "my-app", ".mcp.json"),
+		ConfigType:   "common",
+		ConfigPrefix: "mcpServers",
+		Agent:        "claude",
+	}); err == nil {
+		t.Fatal("同一工具内同名 MCP 路径应报错")
+	}
+	// 未绑定工具的自定义 MCP 路径可自由命名、可编辑。
+	if _, err := CreateMcpPathInner(store, RawMcpPathInput{
+		Name:         "custom",
+		ConfigPath:   filepath.Join(root, "custom.json"),
+		ConfigType:   "common",
+		ConfigPrefix: "mcpServers",
+	}); err != nil {
+		t.Fatalf("create unbound mcp path: %v", err)
+	}
+	if _, err := UpdateMcpPathInner(store, "custom", RawMcpPathInput{
+		Name:         "custom2",
+		ConfigPath:   filepath.Join(root, "custom.json"),
+		ConfigPrefix: "mcpServers",
+	}); err != nil {
+		t.Fatalf("update unbound mcp path: %v", err)
+	}
+
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(readFileT(t, store.ConfigPath()), &raw); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	entry := findRawMcpPathByAgent(raw.McpPaths, "claude")
+	if entry == nil || entry.ConfigPath == nil || *entry.ConfigPath != configPath {
+		t.Fatalf("MCP 路径绑定应落盘 agent：%+v", entry)
+	}
+}
+
+// 同一路径（同一项目/目录）被不同工具各登记一条时，存储键唯一但展示名
+// 同为项目文件夹名；同名不同工具的重复判定互不干扰。
+func TestPathDuplicateRulesIncludeAgent(t *testing.T) {
+	_, root := newTestStore(t, "path-duplicate-agent")
+	store := NewWorkspaceConfigStoreAt(root)
+	store.inner.env = support.FromEnv(agents.Redirects())
+	writeFileT(t, store.ConfigPath(), "skill_paths: {}\nmcp_paths: {}\nskill_sources: []\nmcps: []\n")
+
+	// 同一目录（同一文件夹名 my-app）分别绑定 claude 与 codex。
+	claudeDir := filepath.Join(root, "proj", "my-app", ".claude", "skills")
+	codexDir := filepath.Join(root, "proj", "my-app", ".agents", "skills")
+	r1, err := CreateSkillPathInner(store, RawSkillPathInput{Dir: claudeDir, Agent: "claude"})
+	if err != nil {
+		t.Fatalf("claude bound: %v", err)
+	}
+	r2, err := CreateSkillPathInner(store, RawSkillPathInput{Dir: codexDir, Agent: "codex"})
+	if err != nil {
+		t.Fatalf("codex bound: %v", err)
+	}
+	if r1.PathID == r2.PathID {
+		t.Fatalf("不同工具的绑定路径存储键不应相同：%s", r1.PathID)
+	}
+	config, err := store.Parse()
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got := config.SkillPaths[r1.PathID].Name; got != "my-app" {
+		t.Fatalf("claude 展示名：%q", got)
+	}
+	if got := config.SkillPaths[r2.PathID].Name; got != "my-app" {
+		t.Fatalf("codex 展示名：%q", got)
+	}
+	// 未绑定自定义路径：名称唯一（不受 agent 影响），目录唯一。
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "custom", Dir: filepath.Join(root, "x")}); err != nil {
+		t.Fatalf("custom: %v", err)
+	}
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "custom", Dir: filepath.Join(root, "y")}); err == nil {
+		t.Fatal("未绑定路径同名应报错")
+	}
+	if _, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "custom-2", Dir: filepath.Join(root, "x")}); err == nil {
+		t.Fatal("未绑定路径同一目录应报错")
+	}
+}
+
+// 未绑定条目与已有绑定条目同名时允许并存：未绑定条目使用带后缀的存储键，
+// 不覆盖既有条目；编辑该未绑定条目且展示名不变时保留原存储键。
+func TestUnboundPathWithBoundNameGetsUniqueStorageKey(t *testing.T) {
+	_, root := newTestStore(t, "path-unbound-key-collision")
+	store := NewWorkspaceConfigStoreAt(root)
+	store.inner.env = support.FromEnv(agents.Redirects())
+	writeFileT(t, store.ConfigPath(), "skill_paths: {}\nmcp_paths: {}\nskill_sources: []\nmcps: []\n")
+
+	boundDir := filepath.Join(root, "proj", "my-app", ".claude", "skills")
+	bound, err := CreateSkillPathInner(store, RawSkillPathInput{Dir: boundDir, Agent: "claude"})
+	if err != nil {
+		t.Fatalf("create bound skill path: %v", err)
+	}
+	if bound.PathID != "my-app" {
+		t.Fatalf("bound key = %s", bound.PathID)
+	}
+	unboundDir := filepath.Join(root, "elsewhere", "my-app")
+	unbound, err := CreateSkillPathInner(store, RawSkillPathInput{Name: "my-app", Dir: unboundDir})
+	if err != nil {
+		t.Fatalf("unbound with same display name should coexist: %v", err)
+	}
+	if unbound.PathID == bound.PathID || unbound.PathID != "my-app · 未绑定" {
+		t.Fatalf("unbound key = %q, want suffixed unique key", unbound.PathID)
+	}
+	// 编辑未绑定条目（展示名不变）应保留存储键，而不是撞上已绑定的裸键。
+	updatedDir := filepath.Join(root, "elsewhere", "my-app-2")
+	if _, err := UpdateSkillPathInner(store, unbound.PathID, RawSkillPathInput{Name: "my-app", Dir: updatedDir}); err != nil {
+		t.Fatalf("update unbound with same display name: %v", err)
+	}
+	config, err := store.Parse()
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if config.SkillPaths["my-app"] == nil || config.SkillPaths["my-app"].Agent != "claude" {
+		t.Fatalf("bound entry must remain untouched: %+v", config.SkillPaths["my-app"])
+	}
+	if config.SkillPaths[unbound.PathID] == nil || config.SkillPaths[unbound.PathID].Dir != updatedDir {
+		t.Fatalf("unbound entry should stay under its suffixed key: %+v", config.SkillPaths)
+	}
+
+	boundMcp, err := CreateMcpPathInner(store, RawMcpPathInput{
+		ConfigPath: filepath.Join(root, "proj", "my-app", ".mcp.json"),
+		ConfigType: "common", ConfigPrefix: "mcpServers", Agent: "claude",
+	})
+	if err != nil {
+		t.Fatalf("create bound mcp path: %v", err)
+	}
+	if boundMcp.PathID != "my-app" {
+		t.Fatalf("bound mcp key = %s", boundMcp.PathID)
+	}
+	unboundMcp, err := CreateMcpPathInner(store, RawMcpPathInput{
+		Name: "my-app", ConfigPath: filepath.Join(root, "elsewhere", "mcp.json"),
+		ConfigType: "common", ConfigPrefix: "mcpServers",
+	})
+	if err != nil {
+		t.Fatalf("unbound mcp with same display name should coexist: %v", err)
+	}
+	if unboundMcp.PathID != "my-app · 未绑定" {
+		t.Fatalf("unbound mcp key = %q", unboundMcp.PathID)
+	}
+	if _, err := UpdateMcpPathInner(store, unboundMcp.PathID, RawMcpPathInput{
+		Name: "my-app", ConfigPath: filepath.Join(root, "elsewhere", "mcp-2.json"), ConfigPrefix: "mcpServers",
+	}); err != nil {
+		t.Fatalf("update unbound mcp with same display name: %v", err)
+	}
+	rawConfig, err := store.Parse()
+	if err != nil {
+		t.Fatalf("parse mcp: %v", err)
+	}
+	if rawConfig.McpPaths["my-app"] == nil || rawConfig.McpPaths["my-app"].Agent != "claude" {
+		t.Fatalf("bound mcp entry must remain untouched: %+v", rawConfig.McpPaths["my-app"])
+	}
+	if rawConfig.McpPaths[unboundMcp.PathID] == nil ||
+		rawConfig.McpPaths[unboundMcp.PathID].ConfigPath != filepath.Join(root, "elsewhere", "mcp-2.json") {
+		t.Fatalf("unbound mcp entry should stay under its suffixed key: %+v", rawConfig.McpPaths)
+	}
+}
+
+// 手写配置里带首尾空白的路径条目名按问题条目拒绝，避免 ID 与展示名口径分叉。
+func TestPathKeysWithSurroundingWhitespaceBecomeProblems(t *testing.T) {
+	_, root := newTestStore(t, "path-key-whitespace")
+	store := NewWorkspaceConfigStoreAt(root)
+	store.inner.env = support.FromEnv(agents.Redirects())
+	writeFileT(t, store.ConfigPath(), `skill_paths:
+  " padded ":
+    dir: padded/skills
+mcp_paths:
+  " padded-mcp ":
+    config_path: padded.json
+    config_prefix: mcpServers
+skill_sources: []
+mcps: []
+`)
+	document, err := store.LoadDocument()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if document.Config == nil || len(document.Config.SkillPaths) != 0 || len(document.Config.McpPaths) != 0 {
+		t.Fatalf("whitespace keys must not resolve: %+v", document.Config)
+	}
+	var sawSkill, sawMcp bool
+	for _, problem := range document.Validation.Problems {
+		if problem.Kind == ConfigEntrySkillPath && problem.ID == " padded " {
+			sawSkill = true
+		}
+		if problem.Kind == ConfigEntryMcpPath && problem.ID == " padded-mcp " {
+			sawMcp = true
+		}
+	}
+	if !sawSkill || !sawMcp {
+		t.Fatalf("expected whitespace key problems, got %+v", document.Validation.Problems)
+	}
+}

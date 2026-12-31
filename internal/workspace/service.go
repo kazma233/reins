@@ -15,7 +15,8 @@ import (
 
 // WorkspaceService：工作区分发域的进程内入口。运行时状态（配置 store、
 // 发现快照缓存）与对话框端口都由应用层（main）注入；git 浅克隆刷新经
-// skillSyncMu 串行，避免缓存替换相互踩踏。
+// skillSyncMu 串行，避免缓存替换相互踩踏。本地来源不接触 git 缓存，其
+// 更新/删除不参与该锁，拉取期间仍可正常编辑。
 type WorkspaceService struct {
 	store       *WorkspaceConfigStore
 	discovery   *SkillDiscoveryState
@@ -162,10 +163,11 @@ func (s *WorkspaceService) ImportBatchGitSkills(input BatchGitSkillImportInput) 
 	return ImportBatchGitSkillsInner(s.store, input)
 }
 
-// CreateSkillPath 对齐 create_skill_path。
-func (s *WorkspaceService) CreateSkillPath(name string, dir string) (*WorkspacePathMutationResult, error) {
-	logger.Info(fmt.Sprintf("create_skill_path name=%s", name))
-	return CreateSkillPathInner(s.store, RawSkillPathInput{Name: name, Dir: dir})
+// CreateSkillPath 对齐 create_skill_path；agent 为项目内快捷拼接选定的
+// 工具规范键（空串=未绑定，名称由用户填写）。
+func (s *WorkspaceService) CreateSkillPath(name string, dir string, agent string) (*WorkspacePathMutationResult, error) {
+	logger.Info(fmt.Sprintf("create_skill_path name=%s agent=%s", name, agent))
+	return CreateSkillPathInner(s.store, RawSkillPathInput{Name: name, Dir: dir, Agent: agent})
 }
 
 // UpdateSkillPath 对齐 update_skill_path。
@@ -180,14 +182,15 @@ func (s *WorkspaceService) DeleteSkillPath(name string) (*WorkspacePathMutationR
 	return DeleteSkillPathInner(s.store, name)
 }
 
-// CreateMcpPath 对齐 create_mcp_path。
-func (s *WorkspaceService) CreateMcpPath(name string, configPath string, configType string, configPrefix string) (*WorkspacePathMutationResult, error) {
-	logger.Info(fmt.Sprintf("create_mcp_path name=%s config_type=%s", name, configType))
+// CreateMcpPath 对齐 create_mcp_path；agent 语义同 CreateSkillPath。
+func (s *WorkspaceService) CreateMcpPath(name string, configPath string, configType string, configPrefix string, agent string) (*WorkspacePathMutationResult, error) {
+	logger.Info(fmt.Sprintf("create_mcp_path name=%s config_type=%s agent=%s", name, configType, agent))
 	return CreateMcpPathInner(s.store, RawMcpPathInput{
 		Name:         name,
 		ConfigPath:   configPath,
 		ConfigType:   configType,
 		ConfigPrefix: configPrefix,
+		Agent:        agent,
 	})
 }
 
@@ -201,16 +204,10 @@ func (s *WorkspaceService) UpdateMcpPath(currentName string, name string, config
 	})
 }
 
-// DeleteMcpPath 对齐 delete_mcp_path；cleanup=true 时一并移除 Reins 写入的
-// 条目。
-func (s *WorkspaceService) DeleteMcpPath(name string, cleanup bool) (*WorkspacePathMutationResult, error) {
-	logger.Info(fmt.Sprintf("delete_mcp_path name=%s cleanup=%t", name, cleanup))
-	return DeleteMcpPathInner(s.store, name, cleanup)
-}
-
-// PreviewMcpPathCleanup 对齐 preview_mcp_path_cleanup。
-func (s *WorkspaceService) PreviewMcpPathCleanup(name string) (*McpPathCleanupPreview, error) {
-	return PreviewMcpPathCleanupInner(s.store, name)
+// DeleteMcpPath：只删除 MCP 路径登记，不主动删除任何工具配置文件里的条目。
+func (s *WorkspaceService) DeleteMcpPath(name string) (*WorkspacePathMutationResult, error) {
+	logger.Info(fmt.Sprintf("delete_mcp_path name=%s", name))
+	return DeleteMcpPathInner(s.store, name)
 }
 
 // CreateWorkspaceMCP 对齐 create_workspace_mcp：created_at 由命令层填
@@ -286,11 +283,38 @@ func (s *WorkspaceService) DeleteWorkspaceMCP(serverName string) (*WorkspaceMcpM
 	return DeleteWorkspaceMCPInner(s.store, serverName)
 }
 
+// skillSourceNeedsGitSyncLock：只有 git 来源的更新/删除才需要与浅克隆
+// 互斥；本地来源只改 config 与技能路径链接，不应被全局拉取阻塞。
+// 读取原始配置判断来源类型；读不出来或来源缺失时保守地按 git 处理。
+func (s *WorkspaceService) skillSourceNeedsGitSyncLock(sourceID string) bool {
+	rawContent, err := s.store.ReadRaw()
+	if err != nil {
+		return true
+	}
+	var raw RawManagerConfig
+	if err := unmarshalRawManagerConfig(rawContent, &raw); err != nil {
+		return true
+	}
+	found := false
+	for _, source := range raw.SkillSources {
+		if source.ID != sourceID {
+			continue
+		}
+		found = true
+		if source.Source.Type == rawSourceKindGit {
+			return true
+		}
+	}
+	return !found
+}
+
 // DeleteSkillSource 对齐 delete_skill_source。
 func (s *WorkspaceService) DeleteSkillSource(sourceID string) (*WorkspaceState, error) {
 	logger.Info(fmt.Sprintf("delete_skill_source source_id=%s", sourceID))
-	s.skillSyncMu.Lock()
-	defer s.skillSyncMu.Unlock()
+	if s.skillSourceNeedsGitSyncLock(sourceID) {
+		s.skillSyncMu.Lock()
+		defer s.skillSyncMu.Unlock()
+	}
 	return DeleteSkillSourceInner(s.store, sourceID)
 }
 
@@ -364,16 +388,18 @@ func (s *WorkspaceService) SyncSkillSources(force bool) (*SkillSourceSyncResult,
 }
 
 // RefreshGitSkillSource 单个来源强制浅克隆更新（不改变全局拉取时间）。
+// 只占用该仓库缓存锁（见 shallowCloneGitRepo），不占全局 skillSyncMu，
+// 因此不影响其他 git 来源的编辑、删除与更新。
 func (s *WorkspaceService) RefreshGitSkillSource(sourceID string) error {
-	s.skillSyncMu.Lock()
-	defer s.skillSyncMu.Unlock()
 	return RefreshGitSkillSourceInner(s.store, sourceID)
 }
 
-// UpdateSkillSource 对齐 update_skill_source。改来源的 repo/ref 会改变缓存归属，
-// 与浅克隆互斥，避免替换/删除缓存时与配置变更交错。
+// UpdateSkillSource 对齐 update_skill_source。git 来源改 ref 会改变缓存
+// 归属，与浅克隆互斥；本地来源更新只写配置，不被 git 拉取阻塞。
 func (s *WorkspaceService) UpdateSkillSource(input SkillSourceMutationInput) (*WorkspaceState, error) {
-	s.skillSyncMu.Lock()
-	defer s.skillSyncMu.Unlock()
+	if s.skillSourceNeedsGitSyncLock(input.SourceID) {
+		s.skillSyncMu.Lock()
+		defer s.skillSyncMu.Unlock()
+	}
 	return UpdateSkillSourceInner(s.store, input)
 }

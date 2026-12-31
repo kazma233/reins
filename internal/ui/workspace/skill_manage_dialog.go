@@ -28,6 +28,7 @@ type skillPathManageDialog struct {
 	api API
 
 	open     *core.Signal[bool]
+	pathID   *core.Signal[string]
 	pathName *core.Signal[string]
 
 	loading      *core.Signal[bool]
@@ -61,6 +62,7 @@ func newSkillPathManageDialog(cx *core.Scope, vm *workspaceVM) *skillPathManageD
 		vm:              vm,
 		api:             vm.api,
 		open:            core.NewSignal(cx, false),
+		pathID:          core.NewSignal(cx, ""),
 		pathName:        core.NewSignal(cx, ""),
 		loading:         core.NewSignal(cx, false),
 		content:         newAnySignal[*domain.SkillPathContent](cx, nil),
@@ -130,14 +132,15 @@ func (d *skillPathManageDialog) readOnly() bool {
 	return content != nil && content.DirLinkTarget != nil
 }
 
-func (d *skillPathManageDialog) openDialog(pathName string) {
-	if d.vm.running.GetUntracked() || strings.TrimSpace(pathName) == "" {
+func (d *skillPathManageDialog) openDialog(pathID, pathName string) {
+	if d.vm.running.GetUntracked() || strings.TrimSpace(pathID) == "" {
 		return
 	}
 	d.closeConflict()
 	d.closeRemoval()
 	d.contentGuard.Invalidate()
 	d.sectionGuard.Invalidate()
+	d.pathID.Set(pathID)
 	d.pathName.Set(pathName)
 	d.loading.Set(false)
 	d.content.Set(nil)
@@ -161,6 +164,7 @@ func (d *skillPathManageDialog) close() {
 	d.closeRemoval()
 	d.closeConflict()
 	d.open.Set(false)
+	d.pathID.Set("")
 	d.pathName.Set("")
 	d.loading.Set(false)
 	d.content.Set(nil)
@@ -172,8 +176,8 @@ func (d *skillPathManageDialog) close() {
 }
 
 func (d *skillPathManageDialog) loadContent(after func()) {
-	pathName := d.pathName.GetUntracked()
-	if pathName == "" {
+	pathID := d.pathID.GetUntracked()
+	if pathID == "" {
 		if after != nil {
 			after()
 		}
@@ -184,7 +188,7 @@ func (d *skillPathManageDialog) loadContent(after func()) {
 	d.loadErr.Set("")
 	api := d.api
 	scopedAction(d.cx, func() (*domain.SkillPathContent, error) {
-		return api.GetSkillPathContent(pathName)
+		return api.GetSkillPathContent(pathID)
 	}, func(content *domain.SkillPathContent, err error) {
 		if !d.contentGuard.Is(seq) {
 			return
@@ -425,11 +429,11 @@ func (d *skillPathManageDialog) apply() {
 	if !d.canApply() {
 		return
 	}
-	pathName := d.pathName.GetUntracked()
-	if pathName == "" {
+	pathID := d.pathID.GetUntracked()
+	if pathID == "" {
 		return
 	}
-	input := buildSkillPathChangeInput(pathName, d.dirtySections())
+	input := buildSkillPathChangeInput(pathID, d.dirtySections())
 	d.applying.Set(true)
 	api := d.api
 	scopedAction(d.cx, func() (*domain.SkillPathChangePreview, error) {
@@ -574,16 +578,16 @@ func (d *skillPathManageDialog) confirmRemoval() {
 		d.removalReconfirmed.Set(true)
 		return
 	}
-	pathName := d.pathName.GetUntracked()
+	pathID := d.pathID.GetUntracked()
 	name := d.removalName.GetUntracked()
-	if pathName == "" || name == "" || d.removing.GetUntracked() {
+	if pathID == "" || name == "" || d.removing.GetUntracked() {
 		return
 	}
 	d.removing.Set(true)
 	api := d.api
 	kindSnap := kind
 	scopedAction(d.cx, func() (*domain.SkillSyncItem, error) {
-		return api.RemoveSkillPathEntry(pathName, name, kindSnap)
+		return api.RemoveSkillPathEntry(pathID, name, kindSnap)
 	}, func(_ *domain.SkillSyncItem, err error) {
 		if err != nil {
 			d.removing.Set(false)

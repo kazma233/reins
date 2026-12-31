@@ -197,13 +197,27 @@ func overviewSection(cx *core.Scope, st *State) core.Node {
 		}
 	}
 
+	sourceValue := core.Dynamic(func(cx *core.Scope) core.Node {
+		item, ok := summaryOf()
+		if !ok {
+			return core.Group(nil)
+		}
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				shared.SourceAppIcon(item.SourceApp, 14),
+				core.Text{
+					Content: formatSourceAppName(item.SourceApp),
+					Style:   valueStyle.Merge(core.Style{Color: core.ColorText}),
+				},
+			},
+		}
+	})
 	fields := []core.Node{
-		field("来源", func() string {
-			if s, ok := summaryOf(); ok {
-				return formatSourceAppName(s.SourceApp)
-			}
-			return ""
-		}),
+		shared.ToolbarRow(
+			shared.Muted("来源"),
+			sourceValue,
+		),
 		field("分支", func() string {
 			if s, ok := summaryOf(); ok {
 				return optionalStringOrUnknown(s.GitBranch)

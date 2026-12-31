@@ -15,6 +15,7 @@ type skillSourceDeleteState struct {
 	open       *core.Signal[bool]
 	targetID   *core.Signal[string]
 	label      *core.Signal[string]
+	sourceType *core.Signal[string]
 	duplicate  *core.Signal[bool]
 	resolvable *core.Signal[bool]
 }
@@ -24,6 +25,7 @@ func newSkillSourceDeleteState(cx *core.Scope) *skillSourceDeleteState {
 		open:       core.NewSignal(cx, false),
 		targetID:   core.NewSignal(cx, ""),
 		label:      core.NewSignal(cx, ""),
+		sourceType: core.NewSignal(cx, "git"),
 		duplicate:  core.NewSignal(cx, false),
 		resolvable: core.NewSignal(cx, true),
 	}
@@ -77,12 +79,14 @@ func (d *skillSourceEditDialog) modalBusy() bool {
 	return d.loading.Get() || d.vm.running.Get()
 }
 
+// formBusy：只有 Git 来源受 Git 拉取忙碌影响；本地来源不依赖 git 缓存，
+// 拉取期间仍可正常编辑、保存和删除。
 func (d *skillSourceEditDialog) formBusy() bool {
-	return d.loading.Get() || d.vm.running.Get() || d.vm.skillSourcesBusy()
+	return d.loading.Get() || d.vm.running.Get() || (d.sourceType.Get() == "git" && d.vm.skillSourceLocked(d.sourceID.Get()))
 }
 
 func (d *skillSourceEditDialog) openEdit(source domain.SkillSourceConfigView) {
-	if d.vm.running.GetUntracked() || d.vm.skillSourcesBusyNow() {
+	if d.vm.running.GetUntracked() || (source.Type == "git" && d.vm.skillSourceLockedNow(source.ID)) {
 		return
 	}
 	d.loading.Set(false)
@@ -180,7 +184,7 @@ func (d *skillSourceEditDialog) submit() {
 			_, err := api.UpdateSkillSource(input)
 			return true, err
 		},
-		onError: func(message string) {
+		onError: func(message string, _ error) {
 			d.loading.Set(false)
 			d.vm.notifier.Error("source-edit-error", message)
 		},
@@ -198,11 +202,12 @@ func (d *skillSourceEditDialog) deleteFromEdit() {
 	}
 	sourceID := d.sourceID.GetUntracked()
 	label := d.label.GetUntracked()
+	sourceType := d.sourceType.GetUntracked()
 	duplicate := d.hasDuplicateRegistration(sourceID)
 	d.reset()
 	d.open.Set(false)
 	if sourceID != "" {
-		d.openDelete(sourceID, label, duplicate, true)
+		d.openDelete(sourceID, label, duplicate, true, sourceType)
 	}
 }
 
@@ -224,9 +229,10 @@ func (d *skillSourceEditDialog) hasDuplicateRegistration(sourceID string) bool {
 	return false
 }
 
-func (d *skillSourceDeleteState) openDelete(id, label string, duplicate, resolvable bool) {
+func (d *skillSourceDeleteState) openDelete(id, label string, duplicate, resolvable bool, sourceType string) {
 	d.targetID.Set(id)
 	d.label.Set(label)
+	d.sourceType.Set(sourceType)
 	d.duplicate.Set(duplicate)
 	d.resolvable.Set(resolvable)
 	d.open.Set(true)
@@ -236,12 +242,13 @@ func (d *skillSourceDeleteState) close() {
 	d.open.Set(false)
 	d.targetID.Set("")
 	d.label.Set("")
+	d.sourceType.Set("git")
 	d.duplicate.Set(false)
 	d.resolvable.Set(true)
 }
 
-func (d *skillSourceEditDialog) openDelete(id, label string, duplicate, resolvable bool) {
-	d.deleteState.openDelete(id, label, duplicate, resolvable)
+func (d *skillSourceEditDialog) openDelete(id, label string, duplicate, resolvable bool, sourceType string) {
+	d.deleteState.openDelete(id, label, duplicate, resolvable, sourceType)
 }
 
 func (d *skillSourceEditDialog) closeDelete() {
@@ -251,8 +258,12 @@ func (d *skillSourceEditDialog) closeDelete() {
 	d.deleteState.close()
 }
 
+func (d *skillSourceEditDialog) deleteBusy() bool {
+	return d.vm.running.Get() || (d.deleteState.sourceType.Get() == "git" && d.vm.skillSourceLocked(d.deleteState.targetID.Get()))
+}
+
 func (d *skillSourceEditDialog) confirmDelete() {
-	if d.vm.running.GetUntracked() || d.vm.skillSourcesBusyNow() {
+	if d.vm.running.GetUntracked() || (d.deleteState.sourceType.GetUntracked() == "git" && d.vm.skillSourceLockedNow(d.deleteState.targetID.GetUntracked())) {
 		return
 	}
 	id := d.deleteState.targetID.GetUntracked()
@@ -267,7 +278,7 @@ func (d *skillSourceEditDialog) confirmDelete() {
 			_, err := api.DeleteSkillSource(id)
 			return true, err
 		},
-		onError: func(message string) { d.vm.notifier.Error("source-delete-error", message) },
+		onError: func(message string, _ error) { d.vm.notifier.Error("source-delete-error", message) },
 		onSuccess: func(bool) {
 			d.deleteState.close()
 		},
@@ -383,7 +394,7 @@ func (d *skillSourceEditDialog) node() core.Node {
 			ui.Button{Text: "删除来源", Variant: ui.ButtonDanger, TestID: "source-edit-delete", Disabled: d.formBusy, OnPress: d.deleteFromEdit},
 			shared.Spacer(),
 			ui.Button{
-				Text: "保存并同步", BusyLabel: "保存中...",
+				Text: "保存", BusyLabel: "保存中...",
 				Variant: ui.ButtonPrimary, TestID: "source-edit-submit",
 				Disabled: d.formBusy, Busy: func() bool { return d.loading.Get() },
 				Style:   core.Style{MinWidth: shared.BusyButtonMinWidth(ui.SizeDefault, "保存中...")},
@@ -405,7 +416,7 @@ func (d *skillSourceEditDialog) node() core.Node {
 		TitleFunc:       func() string { return "删除来源: " + d.deleteState.label.Get() },
 		DescriptionFunc: d.deleteDescription,
 		Busy:            func() bool { return d.vm.running.Get() },
-		Footer: confirmFooter(func() bool { return d.vm.running.Get() || d.vm.skillSourcesBusy() }, true, func() string {
+		Footer: confirmFooter(d.deleteBusy, true, func() string {
 			return "确认删除"
 		}, "删除中...", d.closeDelete, d.confirmDelete),
 	})

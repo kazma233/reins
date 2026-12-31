@@ -12,7 +12,7 @@
 **When** 在服务子页渲染 MCP 服务表行。  
 **Then** 服务列 = 名称 + 有 createdAt 时第二行「新增于 {formatTimestamp}」；传输列 = `stdio`/`HTTP`/`SSE`；摘要列 = 命令或 URL（stdio `[command,...args].join(" ").trim()` 空则 `stdio`，远程 url 空则 `sse`/`http` 否则 url），有 homepage 时第二行 `主页 {homepage}`；整行或标题按钮（aria-label `编辑 MCP 服务：{name}`、disabled=loading/runningAction）打开编辑弹窗，整行 hover/active 高亮，标题按钮不叠加自身 hover/active 底色，行上无编辑/删除按钮。  
 **When** 在首页渲染 MCP 路径表行。  
-**Then** 名称单行截断 + Tooltip；配置文件列为等宽 `configPath` 最多两行换行截断 + Tooltip；前缀列 configPrefix 非空时等宽显示，空显示弱化 `—`；MCP 列只展示该路径配置文件里已存在的条目：登记的 server 已写入为成功色（绿色）pill `mcp-state-{name}-{pathId}`（title=detail），存在但不在登记/非 Reins 认领的条目为白色中性 pill `mcp-state-unmanaged-{name}-{pathId}`（title 说明非受管）；列内不显示「已关联 / 未关联 / 非受管」文字标签，分组只靠 pill 颜色区分；未关联（missing）不展示；路径读取失败显示 `读取失败` 危险提示（title=detail）；无可展示条目显示弱化 `—`；不显示 configType/格式说明；整行或标题按钮（aria-label `编辑 MCP 路径：{name}`、runningAction 禁用）打开编辑弹窗，整行 hover/active 高亮，标题按钮不叠加自身 hover/active 底色；无删除按钮。
+**Then** 名称单行截断 + Tooltip（绑定工具的路径在名称文字后紧跟对应工具图标，未绑定保持纯文本；绑定工具的路径在弹窗中整条只读、无保存按钮，只能删除后重建）；配置文件列为等宽 `configPath` 最多两行换行截断 + Tooltip；前缀列 configPrefix 非空时等宽显示，空显示弱化 `—`；MCP 列只展示该路径配置文件里已存在的条目：登记的 server 已写入为成功色（绿色）pill `mcp-state-{name}-{pathId}`（title=detail），存在但不在登记/非 Reins 认领的条目为白色中性 pill `mcp-state-unmanaged-{name}-{pathId}`（title 说明非受管）；列内不显示「已关联 / 未关联 / 非受管」文字标签，分组只靠 pill 颜色区分；未关联（missing）不展示；路径读取失败显示 `读取失败` 危险提示（title=detail）；无可展示条目显示弱化 `—`；不显示 configType/格式说明；整行或标题按钮（aria-label `编辑 MCP 路径：{name}`、runningAction 禁用）打开编辑弹窗，整行 hover/active 高亮，标题按钮不叠加自身 hover/active 底色；无删除按钮。
 
 ## MCP-02 服务表单校验、解析与 payload
 
@@ -51,40 +51,38 @@
 ## MCP-05 MCP 路径表单与校验
 
 **Given** 创建/编辑 MCP 路径弹窗，预设/格式信息 fake。  
-**Then** 创建标题「新增 MCP 路径」/eyebrow MCP 路径/确认「添加」/无删除按钮；编辑标题「修改 MCP 路径」/确认「保存」/左下「删除 MCP 路径」/关闭 disabled=loading；顶部 error（fallback「添加 MCP 路径失败。」/「更新 MCP 路径失败。」）；创建显示「快捷填充」badge 可选+tip；字段名称必填（tip 显示名）、MCP 配置文件必填+「选择配置」、configPrefix 无条件显示且位于配置格式/MCP 配置格式上方（tip 节点路径/部分格式留空/预设回填）、配置格式仅创建必填（提示创建后不可更换）；字段错误关联输入。  
-**And** 配置格式面板样式：创建态加载成功后选项与说明位于带边框 `mcp-path-format-panel` Inset 面板；未选中选项 `Pressed=false`、Surface 底 + Line 边框 + 空心点；选中项 `Pressed=true`、Accent tint 底 + Accent 边框/文字 + 实心点（与未选中项背景不同），悬停保持选中态；选中后 Divider 下方显示当前格式正文说明与示例：每个示例带弱化 label 和独立代码井（Surface 底 + Line 边框 + 圆角 + 可复制等宽代码正文，样式区别于外层面板），示例/选项不溢出面板宽度；格式加载中/失败仍保留字段 label 与错误重试；编辑态有 formatDescription 时在 `mcp-path-format-info` Inset 面板显示标题+正文+示例代码井，无描述不渲染。  
+**Then** 创建标题「新增 MCP 路径」/eyebrow MCP 路径/确认「添加」/无删除按钮；编辑标题「修改 MCP 路径」/确认「保存」/左下「删除 MCP 路径」/关闭 disabled=loading；保存失败走应用内通知（含「已存在」重复错误用警告通知），弹窗保留输入可重试；创建弹窗路径详情下方「快捷填充」分组列出项目目录控制器与全部工具（`mcp-path-tool-<agentKey>`），全局点击回填全局预设不绑定工具；字段名称必填（tip 显示名）、MCP 配置文件必填+「选择配置」、configPrefix 无条件显示且位于配置格式/MCP 配置格式上方（tip 节点路径/部分格式留空/预设回填）、配置格式仅创建必填（提示创建后不可更换）；字段错误关联输入。  
+**And** 配置格式面板样式：创建态加载成功后配置格式选项保留在路径详情内 `mcp-path-format-panel`（无灰色背景/无边框，与快捷填充分组同样式，只放选项）；未选中选项 `Pressed=false`、Surface 底 + Line 边框 + 空心点；选中项 `Pressed=true`、Accent tint 底 + Accent 边框/文字 + 实心点（与未选中项背景不同），悬停保持选中态；格式说明与示例预览移到弹窗最底部 `mcp-path-format-preview` Inset 面板（位于快捷填充工具分组之后，顶部标题「格式预览」）：正文说明 + 每个示例带弱化 label 和独立代码井（Surface 底 + Line 边框 + 圆角 + 可复制等宽代码正文，样式区别于外层面板），示例/选项不溢出面板宽度；格式加载中保留字段 label；加载失败走应用内错误通知 `mcp-path-formats-error`，不在弹窗内显示 LoadError/重试；编辑态有 formatDescription 时在 `mcp-path-format-info` Inset 面板显示标题+正文+示例代码井（同样位于路径详情下方最底部），无描述不渲染。  
 **When** 提交非法字段。  
 **Then** 一次展示全部：name 空 → `请填写条目名。`；configPath 空 → `请填写 MCP 配置文件路径，或先选一个预设。`；创建且 configType 空 → `请选择 MCP 配置格式。`；prefixRequired 且 configPrefix 空 → `请填写 configPrefix。`；输入按字段清错。  
-**And** 创建时预设加载：loading「正在读取预设...」；失败 AppLoadError+重试（fallback「读取预设失败。」，不占整页）；预设按钮按 name 回填 name/configPath/configType/configPrefix 清字段错误，找不到忽略；选择配置按钮只锁弹窗（不占整页），传 `configPath.trim() || undefined`，取消无变化、成功填 `workspaceDir` 清 configPath 错误、失败弹窗错误 fallback「选择 MCP 配置文件失败。」；格式信息 loading「正在读取配置格式...」/失败重试（fallback「读取配置格式失败。」），格式按钮 title=description，选中显示说明与示例；未选/找不到无说明示例；编辑态显示存量 formatDescription/formatExamples。  
+**And** 创建时预设加载：loading「正在读取预设...」；失败走应用内错误通知 `mcp-path-presets-error`（fallback「读取预设失败。」），不显示弹窗内 LoadError/重试；下方工具区按 `mcp-path-tool-<agentKey>` 点击回填对应全局预设（`agent` 为空、字段可编辑）；工具按钮在上、项目目录控制器在下；DeepSeek Harness 全局 MCP 保留每 profile 一个选项，工具行内按钮与其它工具按钮同样式（`mcp-path-tool-dsh`），点击弹出浮动面板，面板内 flex 横排每个 profile 的 choice chip 选项（`mcp-path-preset-<name>`，保留 `Pressed` 选中态、busy 禁用，文案仅 profile 名如 `web`/`desktop`），选中后回填并关闭浮层；无 profile 时按钮禁用并 hover 提示 `未发现 DeepSeek Harness 的 profile，无法添加该工具的 MCP 路径。`；项目级下 HermesAgent / DeepSeek Harness 禁用并 hover 提示；全局选中 DSH/Hermes 后项目目录选择禁用并 hover 提示（双向互斥），改选支持项目级的工具后恢复；项目目录选定后点击支持项目布局的工具绑定 `agent`、名称固定目录名（只读）、回填配置路径/格式/前缀、格式选项禁用，清除项目目录恢复全局预设；选择配置按钮只锁弹窗（不占整页），传 `configPath.trim() || undefined`，取消无变化、成功填 `workspaceDir` 清 configPath 错误、失败走应用内错误通知 `mcp-path-pick-config-error`（fallback「选择 MCP 配置文件失败。」）；格式信息 loading「正在读取配置格式...」/失败走应用内错误通知 `mcp-path-formats-error`（fallback「读取配置格式失败。」），格式按钮 title=description，选中格式的说明与示例在弹窗最底部 `mcp-path-format-preview` 显示；未选/找不到无预览；编辑态显示存量 formatDescription/formatExamples（位于最底部 `mcp-path-format-info`）；编辑已绑定条目整条只读、标题「查看 MCP 路径」。  
 **When** 切换配置格式。  
 **Then** 设置 form.configType；取该格式代表预设前缀；当前 prefix 为空或等于其他格式非空预设前缀时设为代表预设 configPrefix（无代表空），用户自定义前缀不覆盖；不改路径；清理格式相关错误。创建 prefixRequired 来自 formatInfos；formatInfos 为空/加载失败且缺项时除 `dsh` 外仍要求前缀（与后端一致），编辑用 path.prefixRequired 且不传 configType（后端保留存量值）。  
-**And** `model.test.ts` MCP 部分（默认表单、buildMcpPathErrors 创建/编辑/prefixRequired、uniquePathName、formatMcpTransport）迁 Go 单测：formatMcpTransport 输出 `本地命令（stdio）`/`HTTP`/`SSE`。
+**And** `model.test.ts` MCP 部分（默认表单、buildMcpPathErrors 创建/编辑/prefixRequired、formatMcpTransport）迁 Go 单测：formatMcpTransport 输出 `本地命令（stdio）`/`HTTP`/`SSE`。
 
 ## MCP-06 项目内路径 composer（MCP 侧）
 
-**Given** 项目路径预设 `GetProjectPathPresets(projectDir)` 返回含 mcpConfigPath/mcpConfigPrefix/mcpConfigType 的预设；技能路径/MCP 路径弹窗共用 composer 行为见 SKILLS-05。  
-**When** 在 MCP 路径创建弹窗输入项目根并应用某工具。  
-**Then** 回填 `name=uniquePathName(suggestedName, existingMcpPathNames)`、`configPath=preset.mcpConfigPath`、`configType=preset.mcpConfigType`、`configPrefix=preset.mcpConfigPrefix`，清字段错误与旧格式说明/示例；hint `配置文件、格式与 configPrefix 会一并填入，仍可在下方修改。`；只列有 `mcpConfigPath` 的工具；项目根不写入配置；详见 SKILLS-05。
+**Given** 项目路径预设 `GetProjectPathPresets(projectDir)` 返回含 mcpConfigPath/mcpConfigPrefix/mcpConfigType 的预设；技能路径/MCP 路径弹窗共用工具区与项目目录控制器行为见 SKILLS-05。  
+**When** 在 MCP 路径创建弹窗输入项目根并点击某工具。  
+**Then** 绑定 `agent=preset.agentKey`、回填 `name=preset.folderName`（名称只读）、`configPath=preset.mcpConfigPath`、`configType=preset.mcpConfigType`、`configPrefix=preset.mcpConfigPrefix`，清字段错误与旧格式说明/示例；只列有 `mcpConfigPath` 的工具；项目根不写入配置；详见 SKILLS-05。
 
 ## MCP-07 路径创建/更新
 
 **Given** 合法创建/编辑表单；fake CreateMcpPath/UpdateMcpPath 可成功/失败。  
 **When** 提交创建。  
-**Then** 调 `CreateMcpPath(name.trim, configPath.trim, configType.trim, configPrefix.trim)`；弹窗 loading+整页 runningAction；失败写弹窗表单错误（fallback「添加 MCP 路径失败。」）可重试；成功后台 reload 后关闭并重置表单/预设/composer/错误。  
+**Then** 调 `CreateMcpPath(name.trim, configPath.trim, configType.trim, configPrefix.trim, agent)`；弹窗 loading+整页 runningAction；失败走应用内通知（重复类为警告通知，其余为错误通知，fallback「添加 MCP 路径失败。」），弹窗保持可重试；成功后台 reload 后关闭并重置表单/预设/错误。  
 **When** 提交编辑。  
-**Then** 调 `UpdateMcpPath(originalName, name.trim, configPath.trim, configPrefix.trim)`（不传 configType）；失败 fallback「更新 MCP 路径失败。」写弹窗表单错误可重试；成功后台 reload 并关闭；重名等后端错误原样展示。  
-**And** 后端规则由域测试保留：路径名只 trim 非空（`路径条目名不能为空。`），config_path 空报 `MCP 路径 {name} 的 config_path 不能为空。`，创建同名 `MCP 路径已存在：...`/更新不存在 `MCP 路径不存在：...`，config_prefix 空且 writer prefixRequired 报 `MCP 路径 {name} 的 config_prefix 不能为空。`（dsh 允许空），未知 config_type 整份 YAML 解析拒绝 `未知 config_type：{value}`，旧 `hermes` 归一 common。
+**Then** 调 `UpdateMcpPath(currentID, name.trim(), configPath.trim(), configPrefix.trim())`（不传 configType；绑定条目后端拒绝修改）；失败走应用内通知（fallback「更新 MCP 路径失败。」，重复类为警告通知），弹窗保持可重试；成功后台 reload 并关闭；重名等后端错误原样展示。  
+**And** 后端规则由域测试保留：路径名只 trim 非空（`路径条目名不能为空。`），config_path 空报 `MCP 路径 {name} 的 config_path 不能为空。`，创建同名同工具 `MCP 路径已存在：...`、同工具同配置文件 `MCP 路径配置文件已存在：...`、不同工具可同名同路径；编辑绑定工具的条目拒绝修改；更新不存在 `MCP 路径不存在：...`，config_prefix 空且 writer prefixRequired 报 `MCP 路径 {name} 的 config_prefix 不能为空。`（dsh 允许空），未知 config_type 整份 YAML 解析拒绝 `未知 config_type：{value}`，旧 `hermes` 归一 common。
 
-## MCP-08 删除 MCP 路径：清理预演、三分支确认与删除顺序
+## MCP-08 删除 MCP 路径：只删登记，不删配置文件
 
-**Given** 可解析路径（有/无已写入条目）、解析不了的问题路径（cleanupBlockedReason）、`PreviewMcpPathCleanup` success/fail fake、`DeleteMcpPath` fake。  
-**When** 从编辑弹窗删除可解析路径。  
-**Then** 先关编辑弹窗再 openMcpPathDeleteDialog(name)：open=true/loading=false/pathId/cleanupServerNames=null/cleanupBlockedReason=null；异步调 PreviewMcpPathCleanup(name)（不占整页锁）；预演中展示描述空列表分支；成功 `cleanupServerNames=preview.serverNames ?? []`；失败发应用内错误通知 `mcp-path-delete-error`（fallback「读取清理预演失败。」，常驻手动关闭）且 cleanupServerNames 仍 null；确认弹窗 eyebrow MCP 路径/标题 `删除 MCP 路径: {pathId}`/取消+危险确认（loading「删除中...」/「确认删除」）。描述三分支：blocked → `这条路径解析不了，无法确定该清理哪个配置文件（{reason}）删除只移除登记，不会改动任何配置文件。`；serverNames.length>0 → `将一并移除写入该路径的条目：{names.join("、")}`；其他（含预演中/空/失败）→ `该路径里没有 Reins 写入的条目，删除只移除登记。`。  
-**When** 从问题条目删除（kind mcpPath）。  
-**Then** 传 `cleanupBlockedReason=problem.message`，**不调用**清理预演，走 blocked 分支描述。  
+**Given** 可解析路径、解析不了的问题路径、`DeleteMcpPath` fake。  
+**When** 从编辑弹窗或问题条目删除。  
+**Then** 确认弹窗 eyebrow MCP 路径/标题 `删除 MCP 路径: {name}`/描述 `删除只移除这条 MCP 路径登记，不会删除任何工具配置文件里的 MCP 条目：已写入的配置原样保留。`/取消+危险确认（loading「删除中...」/「确认删除」）；不运行任何清理预演、无清理开关。  
 **When** 确认删除。  
-**Then** cleanup = cleanupBlockedReason===null（解析不了 false；可解析即使预演失败也 true，由后端重新校验/清理）；调 `DeleteMcpPath(pathId, cleanup)`；失败发应用内错误通知 `mcp-path-delete-error`（fallback「删除 MCP 路径失败。」，常驻手动关闭）、弹窗保持可重试/取消、不预留错误位；成功关闭+后台 reload；无清理开关。  
-**And** 后端语义保留：cleanup=false 只删 raw 登记不动文件、问题条目可删、不存在 `MCP 路径不存在：`；cleanup=true 先读该路径配置按 `config.Mcps` 各 server 的 entryKeyFor 列出/移除 Reins 认领条目，全部成功才删登记，失败登记保留可重试；cleanup=true 但路径解析不了返回 `MCP 路径 {name} 无法解析，不能清理它的配置文件：{problem.Message} 可以不带清理、只删除登记。`；预演解析不了同样报错；`useMcpPathMutations.test.ts` 各断言迁 Go 控制器测试（可解析预演/cleanup true、解析不了跳过预演/cleanup false、选文件只锁弹窗、清理预演/删除失败走 `mcp-path-delete-error` 通知）。
+**Then** 调 `DeleteMcpPath(id)`（只传条目 id）；失败发应用内错误通知 `mcp-path-delete-error`（fallback「删除 MCP 路径失败。」，常驻手动关闭）、弹窗保持可重试/取消；成功关闭+后台 reload。  
+**And** 后端语义：删除只删 raw 登记，不动任何工具配置文件里的 MCP 条目；解析不了的问题条目也可删；不存在报 `MCP 路径不存在：`。
 
 ## MCP-09 预设与格式信息接口展示
 

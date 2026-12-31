@@ -1024,10 +1024,13 @@ func TestSkillPathPresetsCoverAllAgentsWithEnvResolvedPaths(t *testing.T) {
 	}
 
 	codex := byName("Codex")
-	if codex.Dir != filepath.Join(home, ".agents/skills") {
+	if codex.AgentKey != "codex" || codex.Dir != filepath.Join(home, ".agents/skills") {
 		t.Fatalf("codex preset：%+v", codex)
 	}
 	hermes := byName("HermesAgent")
+	if hermes.AgentKey != "hermes" {
+		t.Fatalf("hermes preset：%+v", hermes)
+	}
 	if want := joinPath(joinPath(home, hermesHomeDefaultDir()), "skills"); hermes.Dir != want {
 		t.Fatalf("hermes preset：got %q want %q", hermes.Dir, want)
 	}
@@ -1073,6 +1076,9 @@ func TestProjectPathPresetsComposeFromProjectRoot(t *testing.T) {
 	}
 	if codex.SuggestedName != "my-app · Codex" {
 		t.Fatalf("建议名应按项目分组：%s", codex.SuggestedName)
+	}
+	if codex.FolderName != "my-app" {
+		t.Fatalf("绑定名称应为项目根目录文件夹名：%s", codex.FolderName)
 	}
 	if codex.McpConfigPrefix != "mcp_servers" || codex.McpConfigType != string(agents.McpConfigCommon) {
 		t.Fatalf("codex MCP 格式知识：%+v", codex)
@@ -1165,7 +1171,7 @@ func TestMcpPathPresetsCarryFormatKnowledge(t *testing.T) {
 	}
 
 	codex := byName("Codex")
-	if codex.ConfigPath != filepath.Join(home, ".codex/config.toml") || codex.ConfigPrefix != "mcp_servers" || codex.ConfigType != "common" {
+	if codex.AgentKey != "codex" || codex.ConfigPath != filepath.Join(home, ".codex/config.toml") || codex.ConfigPrefix != "mcp_servers" || codex.ConfigType != "common" {
 		t.Fatalf("codex preset：%+v", codex)
 	}
 	pi := byName("Pi")
@@ -1173,7 +1179,7 @@ func TestMcpPathPresetsCarryFormatKnowledge(t *testing.T) {
 		t.Fatalf("pi preset：%+v", pi)
 	}
 	dsh := byName("DeepSeek Harness · desktop")
-	if dsh.ConfigPath != filepath.Join(home, ".dsh/profiles/desktop/cordis.patch.yml") || dsh.ConfigPrefix != "" || dsh.ConfigType != "dsh" {
+	if dsh.AgentKey != "dsh" || dsh.ConfigPath != filepath.Join(home, ".dsh/profiles/desktop/cordis.patch.yml") || dsh.ConfigPrefix != "" || dsh.ConfigType != "dsh" {
 		t.Fatalf("dsh preset：%+v", dsh)
 	}
 	for i := range presets {
