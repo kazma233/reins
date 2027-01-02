@@ -74,3 +74,75 @@ skill 分发在 Windows 上此前实际不可用：
 - 槽位/连接的关闭纪律与换根重建同一条路径（`closeReaderSlots` 只清槽位，
   下个测试按新根重建），见 reader-engine 决策的「换根重建」口径。
 - junction 修复不动安装面决策的判定边界，只修 Windows 物理层实现。
+
+## 6. 2027-01-02 补记
+
+- 背景：2027-01-01 按 NSGo 技能对齐项目结构后在本机用 `go tool nsgo test`
+  复验，仍有 11 个 Windows 失败（名单见
+  [2027-01-01 决策](../decisions/2027-01-01-nsgo-skill-structure-alignment.md)
+  「验证结果」）。独立诊断 agent 只读诊断、验收方复核，归为三个根因：
+  B、C 共 6 个测试已修并转绿；A 5 个为环境项，用户决定只记文档、不改代码。
+- 本机解法已记入 [runbook](../runbooks/nsgo-development.md) §1，夹具纪律见其 §4。
+
+### A. Windows MAX_PATH（环境项，5 个，不改代码）
+
+- 失败测试（均在 `internal/workspace`）：
+  `TestShallowCloneRefreshCreatesShallowCacheAndForceReplaces`、
+  `TestSyncSkillSourcesDue12HoursAndFailureRefreshesGlobalTime`、
+  `TestSyncSkillSourcesPartialFailureAndForceGlobal`、
+  `TestRefreshGitSkillSourceOnlyUpdatesItselfAndNotGlobalTime`、
+  `TestDiscoverGitSkillsRefreshFlagControlsFetchAndGlobalTime`。
+- 原因：生产 `internal/workspace/skills.go` 执行
+  `git clone --depth 1 <file://远端> <tmp>`（`<缓存父目录>/.reins-clone-<随机>`），
+  git 的 `index-pack --fix-thin --keep=…` 在最终名写
+  `<tmp>/.git/objects/pack/pack-<40hex>.keep`，这是整个克隆里最长的路径。
+  `nsgo test` 默认把 `GOTMPDIR` 指到
+  `%LOCALAPPDATA%\nsgo\test\nsgo-test-<hash>\...`，keep 路径 = 180 + 测试名长
+  + `reins-<prefix>` 长，这些测试达到 260–267 字符。
+- 实测边界：本机 git 2.56.1 未设 `core.longpaths`，259 过、260 起报
+  `fatal: cannot write keep file … Filename too long` /
+  `fatal: fetch-pack: invalid index-pack output`。
+  `TestSyncSkillSourcesPartialFailureAndForceGlobal` 恰好 260，随两个 uint32
+  随机后缀的位数抖动（约六成失败）。
+- 生产不受影响：app 目录 `%APPDATA%\reins\git\<owner>\<repo>\…` 下 keep 路径
+  约 150–165 字符。
+- 为何本文开头记录的 2026-11-22 全绿成立：当时用裸 `go test`，临时根短
+  （32 字符）；`nsgo test` 的长临时根才把 keep 路径推过 260。
+- 解法（均实测有效，本机都未采用，需要本机全绿时按需选用）：
+  - `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.longpaths GIT_CONFIG_VALUE_0=true go tool nsgo test …`
+  - 或设短 `GOTMPDIR`（如 `D:\t`）。
+
+### B. `ListProfileDirectories` 在 Windows 把「路径是文件」吞成空（产品 bug，已修）
+
+- `support.ListProfileDirectories`（`internal/support/profiles.go`）在
+  `os.ReadDir` 报 NotExist 时直接返回空；Windows 上「路径是普通文件」时打开
+  目录句柄同样报 NotExist 类错误，于是被静默吞成「没有 DSH 目标」。
+- 受影响测试：`TestListProfileDirectoriesFilters`（直接）、
+  `TestDshProfilesDiscoveryReadErrorExposed`（经 `internal/providers/app_dsh.go`）、
+  `TestDshMcpPathPresetsPerProfile`（经 `internal/workspace/profile_paths.go`）。
+- 修法：NotExist 分支先用 `os.Stat` 复核确实不存在才返回空，否则返回原错误
+  ——与 §3 已修的 `enumerateLinks` 同一模式，当时漏改了这个共享函数。
+  修复后 3 个测试转绿。
+- 同日文案优化：错误信息已改为携带可读原因（路径存在但不是目录报
+  `support.ErrNotDirectory`），不再透传系统的「找不到路径」。
+
+### C. 测试夹具移植 bug（3 个，已修；生产行为正确）
+
+- `TestEmptyMcpPathConfigFallsBackToBuiltinDefaultsByName`
+  （`internal/workspace/workspace_test.go`）：期望用 `joinPath`（保留内嵌 `/`），
+  生产 `profile_paths.go:48` 用 `support.JoinManifestRelative`（逐段清洗为
+  平台分隔符）；期望改为同一拼接语义（desktop profile 与旧键 `dsh` 回落两处）。
+  §4 同类。
+- `TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles`
+  （`internal/workspace/detected_paths_test.go`）：夹具把 Hermes 配置写到
+  `~/.hermes`，Windows 默认目录是 `<home>\AppData\Local\hermes`
+  （`internal/agents/agents.go` 按 GOOS 分叉）；夹具改用同包已有的
+  `hermesHomeDefaultDir()`。
+- `TestCodexApplyWritesCatalogBeforeConfig`
+  （`internal/providers/providers_codex_test.go`）：测试按 TOML 基本字符串假定
+  反斜杠转义（`\\`），go-toml 实际写的是字面量字符串 `'C:\…'`（反斜杠不转义，
+  合法 TOML）；改为 `support.DecodeTOMLMap` 解码后比较 `model_catalog_json`
+  的值，不再依赖序列化形态。
+- §4 表末行按 `\\` 转义形断言的口径不适用于这类内容：go-toml 写出的是字面量
+  字符串，两种形态都合法；断言一律解码后比值，不匹配任一序列化形态。
+- 修复后 3 个测试转绿。

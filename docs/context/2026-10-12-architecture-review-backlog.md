@@ -1,7 +1,7 @@
 # 架构评审待办清单
 
 - 日期：2026-10-12
-- 状态：**清单与评审第 2 轮候选全部完成**（第 1、2、3、4、6、7、8 项 + 第 2 轮报告卡 01/03/04/05/06/07/08/09 与小项清单；唯一不做的是卡 02 全量迁引擎——C7 最小步已吃掉成本收益，见 `decisions/2026-10-12-addressing-and-sync-contract.md`）
+- 状态：**清单与评审第 2 轮候选全部完成**（第 1、2、3、4、6、7、8 项 + 第 2 轮报告卡 01/03/04/05/06/07/08/09 与小项清单；唯一不做的是卡 02 全量迁引擎——C7 最小步已吃掉成本收益，见 `decisions/2026-10-12-addressing-and-sync-contract.md`）；2027-01-02 新增第 11 项（界面层大文件继续拆分）待排期
 - 实施顺序的建议依据：C11 最小（一条断言把注释变成被守卫的事实）；C14 收益/风险比最高且清单自己这么排（mcp 表单照抄 providers 的已验证形态，行级校验目前零直接测试）；C4 最重但解掉它之后 session 域测试才可能并行（18 处 `TestEnvGuard` 把测试钉在进程 HOME 上）
 - 2026-11-19 迁移注记：文中 `src-tauri/src/...`、`tests/*.rs`、`cargo` 等为 Rust 时代路径与命令；现行实现分布在 `internal/{session,workspace,providers,support,agents}/`，条目状态以代码与后续决策为准。
 
@@ -131,6 +131,13 @@
   写盘、没有可注入的写入口径——preview 是这条不变量唯一可观测的产物。
 - 问题：「目录文件必须排在 config.toml 之前写入」只活在 `apps/codex.rs:324-330` 的注释里，接口类型 `Vec<(PathBuf, String)>` 对顺序零承诺。
 - 方向：一个测试断言 codex apply 产物的首个文件是 reins-models.json，把注释变成被守卫的事实。
+
+### 11. 界面层大文件按组件继续拆分 · 待排期
+
+- 域：界面层 `internal/ui/workspace`；强度：Worth exploring（2027-01-02 结构对齐评审记入，来源见 `decisions/2027-01-01-nsgo-skill-structure-alignment.md`「评审处置」）
+- 状态：**待排期**，不在 2027-01-01 结构轮内拆。
+- 问题：按「一个组件一个文件」拆分后仍有 4 个近千行文件：`skill_manage_dialog.go` 1366 行、`mcp_path_dialog.go` 951、`source_associated_dialog.go` 892、`skills_panel.go` 869。NSGo 技能规则无行数上限、弹窗属单组件，不构成违规；但 `skill_manage_dialog.go` 已分出 apply/remove，冲突列表与结果区仍留在主文件，`mcp_path_dialog.go` 的预设/格式面板同样可按内容再分。
+- 方向：单独一轮纯文件移动，前后用归一化逐行比对证明，并补决策记录；不与行为改动混做。
 
 ## 已完成（本轮额外做的裁决）
 
