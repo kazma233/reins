@@ -1,9 +1,9 @@
 # macOS 应用图标使用 .icns 而非 Icon Composer .icon
 
 - 日期：2026-12-24
-- 状态：生效中
+- 状态：已被取代（2027-01-02 起图标源改为 SVG、由 NSGo 直接生成 `.icns`，仓库不再保留预渲染位图与 iconkit 步骤，见 [SVG 应用图标决策](2027-01-02-svg-app-icon.md)）；下文对白边根因的分析仍然成立，只是触发它的预渲染位图已不存在
 - 来源：NSGo 原生 UI 重构后 Dock 图标出现白边，与旧 `.icns` 渲染效果不一致
-- 关联：[NSGo 开发 runbook](../runbooks/nsgo-development.md)、[NSGo 原生 UI 重写](2026-12-23-nsgo-native-ui.md)
+- 关联：[NSGo 开发 runbook](../runbooks/nsgo-development.md)、[NSGo 原生 UI 重写](2026-12-23-nsgo-native-ui.md)、[SVG 应用图标决策](2027-01-02-svg-app-icon.md)
 
 ## 背景
 

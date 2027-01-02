@@ -4,7 +4,7 @@ Reins 是管理多个 AI CLI 编码工具的本地桌面应用（NSGo 原生 Go 
 
 ## 仓库布局
 
-- NSGo 壳与入口：`main.go`、`nsgo.yaml`、`assets/`（`Icon.png` 主图、`AppIcon.icns` macOS、`IconLinux.png` Linux）、`Taskfile.yaml`、`scripts/`（仅本地构建与按用户安装，不产出安装器/分发包）。
+- NSGo 壳与入口：`main.go`、`nsgo.yaml`、`assets/`（只有 SVG 图标源：`Icon.svg` macOS 留边 squircle、`IconWindows.svg`/`IconLinux.svg` 近满幅；NSGo 纯 Go 栅格化到各平台，不放位图或 `.icns`，见 [SVG 应用图标决策](docs/decisions/2027-01-02-svg-app-icon.md)）、`Taskfile.yaml`、`scripts/`（仅本地构建与按用户安装，不产出安装器/分发包）。
 - 业务域纯 Go：`internal/session/`（会话/用量）、`internal/workspace/`（Skills/MCP 分发）、`internal/providers/`（聚合模型配置），共享底座 `internal/support|agents|logger|testsupport/`。三个业务域两两禁止依赖，也不导入 NSGo；跨域工具静态知识（产品名、布局、MCP 格式/SSE、env 重定向）唯一来源是 `internal/agents`（AgentSpec 清单）。
 - 界面层：根 `main` 包（应用壳：`App`/`MainWindowOptions`/`Root`、模式栏、关于页、长生命周期状态所有权、`Deps` 组合根、picker 端口，对齐 NSGo 技能 Layout 表）+ `internal/ui/` 只放 feature 包：`shared/`（共享控件/对话框、格式化/错误/异步控制器）、`sessions/`、`usage/`、`workspace/`（Skills + MCP）、`providers/`。界面 feature 包两两禁止依赖；`internal/ui/shared` 不承载业务类型/store，禁止依赖任何 feature。
 - 路由：根 `main` 包是唯一知道全部 feature 的包；其余 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。

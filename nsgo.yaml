@@ -3,8 +3,9 @@ id: me.kazma.reins
 version: 0.3.0
 
 icon:
-  apple: assets/AppIcon.icns
-  png: assets/Icon.png
+  svg: assets/Icon.svg
+  windows: assets/IconWindows.svg
+  linux: assets/IconLinux.svg
 
 dev:
   target: native

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Reins</title>
+  <desc>macOS 形态：824/1024 留边的 squircle 底板（超椭圆 n=5），三色缰绳（金 / 薄荷 / 珊瑚）收束进一个白色环；NSGo 以纯 Go 栅格化并自行生成 .icns。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4338CA"/>
+      <stop offset="1" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <path id="tile" d="M924 512C924 703.45 929.79 811.55 870.67 870.67C811.55 929.79 703.45 924 512 924C320.55 924 212.45 929.79 153.33 870.67C94.21 811.55 100 703.45 100 512C100 320.55 94.21 212.45 153.33 153.33C212.45 94.21 320.55 100 512 100C703.45 100 811.55 94.21 870.67 153.33C929.79 212.45 924 320.55 924 512Z"/>
+  </defs>
+  <use href="#tile" fill="url(#bg)"/>
+  <use href="#tile" fill="url(#gloss)"/>
+  <g fill="none" stroke-width="68" stroke-linecap="round">
+    <path d="M296 330C296 450 386 540 458 606" stroke="#FBBF24"/>
+    <path d="M512 296V584" stroke="#5EEAD4"/>
+    <path d="M728 330C728 450 638 540 566 606" stroke="#FB7185"/>
+  </g>
+  <circle cx="512" cy="660" r="50" fill="none" stroke="#FFFFFF" stroke-width="46"/>
+</svg>

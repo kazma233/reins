@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Reins</title>
+  <desc>Linux 形态：近满幅 squircle 底板（桌面环境不做系统遮罩也不留边），图形等比放大 496/412 以保持与底板比例；NSGo 以纯 Go 栅格化为 hicolor 用的 512px PNG。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4338CA"/>
+      <stop offset="1" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <path id="tile" d="M1008 512C1008 743.75 1014.8 872.78 943.79 943.79C872.78 1014.8 743.75 1008 512 1008C280.25 1008 151.22 1014.8 80.21 943.79C9.2 872.78 16 743.75 16 512C16 280.25 9.2 151.22 80.21 80.21C151.22 9.2 280.25 16 512 16C743.75 16 872.78 9.2 943.79 80.21C1014.8 151.22 1008 280.25 1008 512Z"/>
+  </defs>
+  <use href="#tile" fill="url(#bg)"/>
+  <use href="#tile" fill="url(#gloss)"/>
+  <g transform="translate(512 512) scale(1.204) translate(-512 -512)">
+    <g fill="none" stroke-width="68" stroke-linecap="round">
+      <path d="M296 330C296 450 386 540 458 606" stroke="#FBBF24"/>
+      <path d="M512 296V584" stroke="#5EEAD4"/>
+      <path d="M728 330C728 450 638 540 566 606" stroke="#FB7185"/>
+    </g>
+    <circle cx="512" cy="660" r="50" fill="none" stroke="#FFFFFF" stroke-width="46"/>
+  </g>
+</svg>

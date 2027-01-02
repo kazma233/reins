@@ -1,7 +1,7 @@
 # NSGo 开发、文档先行与本地安装 runbook
 
 - 状态：生效中（NSGo 原生 Go UI 已落地；旧 Wails/Vue 前端与旧打包目录已于 2026-12-24 清理）
-- 适用：[NSGo 原生 UI 重写决策](../decisions/2026-12-23-nsgo-native-ui.md) 的实现与后续维护；[macOS 应用图标决策](../decisions/2026-12-24-macos-app-icon-icns.md)
+- 适用：[NSGo 原生 UI 重写决策](../decisions/2026-12-23-nsgo-native-ui.md) 的实现与后续维护；[SVG 应用图标决策](../decisions/2027-01-02-svg-app-icon.md)
 - 工具链要求：Go ≥ 1.27.5（`go.mod` 固定 NSGo 版本并通过 `tool` 声明 nsgo 命令）；macOS 需要 Xcode；Linux 运行需要 GTK 4.14+、Pango、Cairo；Windows 只需要 Go 构建。
 
 ## 1. 命令速查
@@ -111,8 +111,9 @@ version: 0.3.0
 # copyright: ...
 appearance: 不设（跟随系统）
 icon:
-  apple: assets/AppIcon.icns   # 由 Icon.png 经 iconkit 打包，见下方图标说明
-  png: assets/Icon.png
+  svg: assets/Icon.svg                 # macOS 形态：留边 squircle，见下方图标说明
+  windows: assets/IconWindows.svg      # 近满幅 squircle
+  linux: assets/IconLinux.svg          # 近满幅 squircle
 build:
   output: dist
   installers: false
@@ -120,7 +121,7 @@ build:
 ```
 
 - 不写 `sign:` 公证/商店/更新器配置；使用 `nsgo.yaml`（`build.installers: false`）与 `Taskfile.yaml`，不保留旧安装器/平台打包任务配置。
-- 应用图标：`assets/AppIcon.icns` 以 `iconkit icons assets/Icon.png <dir> --inset 0 --corner-radius 0 --shadow off` 从现有 1024 主图打包（`Icon.png` 已含透明留边、圆角与外阴影，不能再二次渲染）；Linux 使用 NSGo 自动发现的 `assets/IconLinux.png`，Windows 由 `assets/Icon.png` 生成。不要使用 Icon Composer `.icon` 承载这套已预渲染的旧式位图：NSGo 会用 `actool` 编译 `.icon`，系统在 macOS 26+ 把它当作新式图标层叠加白色/浅色底板，导致 Dock 出现白边；决策与后续新式图标的处理见 [macOS 应用图标决策](../decisions/2026-12-24-macos-app-icon-icns.md)。
+- 应用图标：`assets/` 下只有 SVG 源，由 NSGo 纯 Go 栅格化——macOS 的 `.icns` 由 NSGo 从 `assets/Icon.svg`（824/1024 留边 squircle）生成，不经 `actool`、不需要 Xcode；Windows `.ico` 与 Linux `<id>.png` 分别取 `assets/IconWindows.svg` / `assets/IconLinux.svg`（近满幅 squircle，Windows/Linux 不做系统遮罩也不留边）。不要往 `assets/` 放 `AppIcon.icns`/`AppIcon.icon`/`Icon.png`：自动发现里它们优先于 SVG，会把旧图或 `actool` 路径悄悄带回来（macOS 26+ 对经 `actool` 的预渲染位图会叠浅色底板出现白边）。SVG 只能用 `image/svg` 资产白名单内的特性（路径/基本形状、渐变、`transform`、`<use>`、`clipPath`），filter/mask/text 会直接报错；改图后用 `image/svg.Rasterize` 出预览即构建效果。见 [SVG 应用图标决策](../decisions/2027-01-02-svg-app-icon.md)。
 - 第一次构建先跑 `go tool nsgo build -target macos_<arch> -installers=false`（或对应本机目标）确认 `dist/` 下 `.app`/exe/二进制实际路径，再把 Taskfile 安装路径钉死。
 - `task build`（参考 `zhimareview/Taskfile.yaml` 形态；Go 的 `amd64` 对应 NSGo target 的 `x64`）：
   - darwin：`target=$(go env GOARCH); [ "$target" = amd64 ] && target=x64; go tool nsgo build -target macos_${target} -installers=false`
@@ -128,7 +129,7 @@ build:
   - linux：同上映射后 `go tool nsgo build -target linux_${target} -installers=false`
 - `task install`：
   - **darwin**：复制构建的 `.app` 到 `~/Applications/Reins.app`；如 `SIGN_IDENTITY` 非空（本机钥匙串 codesign 身份），`codesign --force --sign "$SIGN_IDENTITY"` 重签——稳定签名身份用于保留本地网络/TCC 授权（聚合提供商可能是局域网本地服务）；不设置时保留 `task build` 的 `-sign -` ad-hoc 签名（NSGo 0.8 起 `nsgo build` 不带 `-sign` 时 macOS 产物保持未签名，Taskfile 已显式传 `-sign -`）。
-  - **linux**：复制二进制到 `~/.local/bin/reins`；`assets/IconLinux.png` → `~/.local/share/icons/hicolor/.../apps/me.kazma.reins.png`；生成 `~/.local/share/applications/me.kazma.reins.desktop`（Name/Exec/Icon/Categories）；有 `update-desktop-database`/`gtk-update-icon-cache` 则刷新。
+  - **linux**：复制二进制到 `~/.local/bin/reins`；NSGo 构建时写在二进制同目录的 `<id>.png`（512px，由 `IconLinux.svg` 栅格化）→ `~/.local/share/icons/hicolor/512x512/apps/me.kazma.reins.png`；生成 `~/.local/share/applications/me.kazma.reins.desktop`（Name/Exec/Icon/Categories）；有 `update-desktop-database`/`gtk-update-icon-cache` 则刷新。
   - **windows**：`scripts/install-windows.ps1` 复制构建的 `reins.exe` 到 `%LOCALAPPDATA%\Programs\Reins`，创建 Start Menu 快捷方式；`scripts/uninstall-windows.ps1` 清理；不使用安装器、不写注册表卸载项、不做 machine 级安装。
 - `task uninstall`：删除上述安装副本/快捷方式/desktop/icon；**保留应用数据**（`Application Support/reins`、`~/.reins/*` 缓存与 `config.yaml`/`providers.yaml` 不动）。
 - `.gitignore`：`/dist/`、`.nsgo/`、`.task/`、本地 agent 状态、日志、编辑器/系统文件；不忽略 `assets/` 下的应用图标。

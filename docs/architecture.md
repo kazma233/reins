@@ -15,7 +15,7 @@
 ├── about.go                   # 关于页视图
 ├── dialog_port.go             # workspace.DialogPort 的 NSGo picker 适配
 ├── nsgo.yaml                  # 应用身份/版本/图标/桌面目标；build.installers: false
-├── assets/                    # 应用图标：Icon.png 主图、AppIcon.icns（macOS）、IconLinux.png（Linux）；无分发安装器素材
+├── assets/                    # 应用图标 SVG 源：Icon.svg（macOS 留边 squircle）、IconWindows.svg / IconLinux.svg（近满幅）；无位图、无分发安装器素材
 ├── Taskfile.yaml              # dev / build / install / uninstall（本地构建与按用户安装）
 ├── scripts/                   # install-windows.ps1 / uninstall-windows.ps1（per-user 安装）
 ├── internal/
@@ -172,7 +172,7 @@
 
 - `nsgo.yaml`：`name: Reins`、`id: me.kazma.reins`、`version: 0.3.0`、`icon` 指向 `assets/`、`build.output: dist`、`build.installers: false`、桌面目标；**不产出任何安装器/更新清单/签名公证配置**。
 - `go.mod`：Go 1.27.5+、`require github.com/nsgo-dev/nsgo@<pin>`、`tool github.com/nsgo-dev/nsgo/cmd/nsgo`；无 WebView/前端工具链依赖。
-- 图标：macOS 固定 `assets/AppIcon.icns`（由 iconkit 从 `Icon.png` 打包，冻结旧外观、不经 `actool`，见 [macOS 应用图标决策](decisions/2026-12-24-macos-app-icon-icns.md)）；Linux `assets/IconLinux.png`；Windows 由 `assets/Icon.png` 生成。
+- 图标：`assets/` 只保留 SVG 源，由 NSGo 纯 Go 栅格化到各平台——macOS `.icns` 从 `assets/Icon.svg`（留边 squircle）生成、不经 `actool`；Windows `.ico` / Linux `<id>.png` 取近满幅的 `assets/IconWindows.svg` / `assets/IconLinux.svg`。不保留 `AppIcon.icns`/`.icon`/`Icon.png`，否则自动发现会优先于 SVG；见 [SVG 应用图标决策](decisions/2027-01-02-svg-app-icon.md)。
 - 命令：`go tool nsgo dev`、`go tool nsgo check [-target macos,windows,linux]`、`go tool nsgo test`、`go tool nsgo build -target <host> -installers=false`、`task install/uninstall`。
 - 本地安装：macOS `~/Applications/Reins.app`（可选 `SIGN_IDENTITY` 重签）；Linux `~/.local/bin/reins` + 图标/desktop；Windows `%LOCALAPPDATA%\Programs\Reins` + Start Menu 快捷方式（PowerShell 脚本），无 machine 级安装。
 

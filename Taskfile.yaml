@@ -102,7 +102,9 @@ tasks:
           exit 1
         fi
         install -Dm755 "$src" "$HOME/.local/bin/{{.APP}}"
-      - install -Dm644 assets/IconLinux.png "$HOME/.local/share/icons/hicolor/128x128/apps/{{.ID}}.png"
+        # NSGo 把 <id>.png（512px）写在二进制同目录；旧版安装残留的 128x128 位图会盖住新图，一并清掉
+        install -Dm644 "$(dirname "$src")/{{.ID}}.png" "$HOME/.local/share/icons/hicolor/512x512/apps/{{.ID}}.png"
+        rm -f "$HOME/.local/share/icons/hicolor/128x128/apps/{{.ID}}.png"
       - mkdir -p "$HOME/.local/share/applications"
       - |
         cat > "$HOME/.local/share/applications/{{.ID}}.desktop" <<EOF
@@ -121,7 +123,7 @@ tasks:
     platforms: [linux]
     cmds:
       - rm -f "$HOME/.local/bin/{{.APP}}"
-      - rm -f "$HOME/.local/share/icons/hicolor/128x128/apps/{{.ID}}.png"
+      - rm -f "$HOME/.local/share/icons/hicolor/128x128/apps/{{.ID}}.png" "$HOME/.local/share/icons/hicolor/512x512/apps/{{.ID}}.png"
       - rm -f "$HOME/.local/share/applications/{{.ID}}.desktop"
       - command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" || true
 
