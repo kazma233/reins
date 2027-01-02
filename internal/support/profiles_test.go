@@ -1,6 +1,7 @@
 package support
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,8 +21,8 @@ func TestListProfileDirectoriesFilters(t *testing.T) {
 	if err := os.WriteFile(asFile, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListProfileDirectories(asFile); err == nil {
-		t.Fatal("profiles root as regular file must return an error")
+	if _, err := ListProfileDirectories(asFile); err == nil || !errors.Is(err, ErrNotDirectory) {
+		t.Fatalf("profiles root as regular file must return ErrNotDirectory, got %v", err)
 	}
 
 	profiles := filepath.Join(root, "profiles")

@@ -167,7 +167,7 @@ MCP 是模式栏顶层页（`mcp-page`），包含**首页（MCP 路径表）**�
 ### 4.4 同步已存在 MCP 路径（自动识别全局配置文件）
 
 - 入口仅 MCP 首页页头按钮「同步已存在路径」（`mcp-sync-detected`）；启动/刷新/进入页面不自动扫描或改写 config.yaml，删除自动加入的路径后不会自动补回，需要时由用户再次点击按钮。
-- 业务域 `SyncDetectedMcpPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的 MCP 配置文件（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是文件、不能是目录）：普通工具检测全局路径，DSH 逐个检测各 profile 的 `profiles/<profile>/cordis.patch.yml`；解析失败、不存在或不是文件跳过；profile 目录读取失败（非不存在）返回错误；只有磁盘上真实存在的配置文件才补齐。
+- 业务域 `SyncDetectedMcpPaths` 在配置锁内按 `AgentSpecs` 顺序检测每个工具的 MCP 配置文件（`Root.ResolvePath` 解析 env 重定向；`os.Stat` 跟随符号链接且必须是文件、不能是目录）：普通工具检测全局路径，DSH 逐个检测各 profile 的 `profiles/<profile>/cordis.patch.yml`；解析失败、不存在或不是文件跳过；profile 目录读取失败（非不存在）返回错误，格式 `读取 <工具> profile 目录失败：<DisplayPath>：<原因>`（`<工具>` 为工具产品名 `spec.Label`）：路径存在但不是目录时原因固定为「该路径不是目录（请检查是否被同名文件占用）」（`support.ErrNotDirectory`，`errors.Is` 可判），其余附系统错误；只有磁盘上真实存在的配置文件才补齐。
 - 去重与命名：非 profile 工具的新条目名取工具产品名 `spec.Label`（Codex / Claude Code / OpenCode / Grok Build / Pi / HermesAgent 等），DSH 按发现的每个 profile 生成独立候选名 `DeepSeek Harness · <profile>`（profile 排序；无可用 profile 目录时不生成候选，且只在该 profile patch 文件真实存在时加入），`config_path` 写 `DisplayPath(resolved)`，`config_type` 与 `config_prefix` 取清单 `spec.Mcp`（始终显式写入 config_type；prefix 非空写字符串、为空（dsh/hermes）写 null 由格式自身判定）；已有条目名与候选名或内置键同名（忽略大小写）跳过（旧全局 `DeepSeek Harness` 登记不阻止新增 profile 条目），已有条目（任意名字）解析/规范化后的 config_path 与候选相同也跳过；已有条目一律保留不覆盖/不删除；DSH 不再检测全局 `$DSH_HOME/cordis.patch.yml`。
 - 单次扫描后一次性 `Commit` 写回；无新增不写盘。返回 `{added, updatedPaths}`（`added` 按清单顺序；`updatedPaths` 为 config.yaml，空新增时为空数组）。写盘失败整份不生效，UI 发应用内错误通知 `mcp-sync-detected-error`（常驻手动关闭，fallback `同步已存在 MCP 路径失败。`）；成功由后台 reload 后的路径表表达。操作幂等。
 

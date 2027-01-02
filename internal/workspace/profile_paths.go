@@ -38,7 +38,7 @@ func profileMcpCandidates(spec *agents.AgentSpec, env *support.Environment) ([]p
 	profilesRoot := joinPath(root, layout.Dir)
 	profiles, err := support.ListProfileDirectories(profilesRoot)
 	if err != nil {
-		return nil, fmt.Errorf("读取 %s profile 目录失败：%s", spec.Label, support.DisplayPath(profilesRoot))
+		return nil, fmt.Errorf("读取 %s profile 目录失败：%s：%w", spec.Label, support.DisplayPath(profilesRoot), err)
 	}
 	if len(profiles) == 0 {
 		return nil, nil

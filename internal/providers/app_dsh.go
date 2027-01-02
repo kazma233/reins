@@ -119,7 +119,7 @@ func dshProfiles(env *support.Environment) ([]string, error) {
 	profilesDir := filepath.Join(home, layout.Dir)
 	profiles, err := support.ListProfileDirectories(profilesDir)
 	if err != nil {
-		return nil, fmt.Errorf("读取 dsh profile 目录失败：%s", support.DisplayPath(profilesDir))
+		return nil, fmt.Errorf("读取 dsh profile 目录失败：%s：%w", support.DisplayPath(profilesDir), err)
 	}
 	return profiles, nil
 }

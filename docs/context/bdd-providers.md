@@ -7,7 +7,7 @@
 
 **Given** `GetProvidersState` 入口可返回固定状态（多个提供商、含 app 搜索词、configPath）/第一次失败/重试成功；整页 loading 状态。  
 **When** 进入模型配置页。  
-**Then** 首次调用一次读取，loading 显示「读取中…」底噪（可重设计文案），成功后按 provider.id 字典序渲染表格式列表；页头右侧只保留「工具配置」，「新增提供商」与搜索框位于列表上方区块动作区；失败时面板原位显示 `AppLoadError`（fallback `读取模型配置失败。`）带重试，重试先清旧错误再读；成功清错误。  
+**Then** 首次调用一次读取，loading 显示「读取中…」底噪（可重设计文案），成功后按 provider.id 字典序渲染表格式列表；页头右侧只保留「工具配置」，「新增提供商」与搜索框位于列表上方区块动作区；失败时面板原位显示 `AppLoadError`（显示域入口错误原话，无错误文案时 fallback `读取模型配置失败。`）带重试，重试先清旧错误再读；成功清错误。  
 **When** 在搜索框输入名称/ID/BaseURL/协议中文关键字（大小写不敏感、trim）。  
 **Then** 只显示匹配行；无匹配显示「没有匹配的提供商。」；清空恢复全部；刷新/写后重读保留搜索词；无任何提供商显示空态新增引导。  
 **And** 列表为表格式行（表头 提供商/协议/Base URL/模型/Key/已应用/操作，无卡片表面/网格）：每行显示提供商名称（单行尾省略+Tooltip）、ID、协议（最多 2 行尾省略+Tooltip）、Base URL（等宽最多 3 行尾省略+Tooltip）、模型数、已设/未设 Key 徽章、应用状态 chips（已应用含 drifted，外部不算）或「尚未应用到任何工具」；「同步模型」按钮常驻（未应用也显示，仅禁用不隐藏）；「应用到工具」与同步按钮在 runningAction 时禁用；操作列右对齐固定宽，只放业务动作按钮，不放操作临时态或结果徽标（无固定结果槽位）；行高不因 chips 多少改变列对齐，操作结果不改变行内元素。  
@@ -223,9 +223,9 @@
 
 ## PROV-22 DSH profile 独立目标、发现与共享凭据
 
-**Given** `$DSH_HOME/profiles` 下存在多个 profile 目录（如 `web`、`desktop`、自定义名）以及应忽略的隐藏目录/`node_modules`/普通文件；或 profiles 目录不存在/为空；或同一 DSH 的 profile patch 中分别有 Reins 管理的条目与外部条目。  
+**Given** `$DSH_HOME/profiles` 下存在多个 profile 目录（如 `web`、`desktop`、自定义名）以及应忽略的隐藏目录/`node_modules`/普通文件；或 profiles 目录不存在/为空；或 profiles 路径被同名普通文件占用；或同一 DSH 的 profile patch 中分别有 Reins 管理的条目与外部条目。  
 **When** 调用 `GetProvidersState` 或 `GetProviderAppState("dsh", profile)`。  
-**Then** 每个有效 profile 目录是一条独立 DSH `ProviderAppState`（`app=dsh`、`profile=<目录名>`、按名称排序；`configPaths` 指向该 profile 的 `cordis.patch.yml` 与共享 `.credentials.yaml`），非 DSH 工具仍只有一条 profile 空串的状态；忽略隐藏目录、`.name.staging-*`、`node_modules` 与普通文件；无可用 profile 目录时不生成 DSH 状态/预设（Reins 不创建 profile）；单个 profile patch 损坏只给该 profile 条目 `loadError`，不阻断其它 profile；DSH 空 profile 报「无效的 dsh profile」，非 DSH 传非空 profile 报错；DSH Apply 目标 profile 目录不存在报 `dsh profile 不存在：{profile}` 且不创建目录。  
+**Then** 每个有效 profile 目录是一条独立 DSH `ProviderAppState`（`app=dsh`、`profile=<目录名>`、按名称排序；`configPaths` 指向该 profile 的 `cordis.patch.yml` 与共享 `.credentials.yaml`），非 DSH 工具仍只有一条 profile 空串的状态；忽略隐藏目录、`.name.staging-*`、`node_modules` 与普通文件；无可用 profile 目录时不生成 DSH 状态/预设（Reins 不创建 profile）；profiles 路径存在但不是目录时整次 `GetProvidersState` 返回错误 `读取 dsh profile 目录失败：<DisplayPath>：该路径不是目录（请检查是否被同名文件占用）`（`support.ErrNotDirectory`，`errors.Is` 可判），不吞成「无可用 profile」；单个 profile patch 损坏只给该 profile 条目 `loadError`，不阻断其它 profile；DSH 空 profile 报「无效的 dsh profile」，非 DSH 传非空 profile 报错；DSH Apply 目标 profile 目录不存在报 `dsh profile 不存在：{profile}` 且不创建目录。  
 **When** `PreviewProviderApply` / `ApplyProviderToApp` 带 `profile` 应用同一提供商到两个 profile。  
 **Then** 预览与实际写入分别只指向 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`；两个 profile 的条目、默认模型、默认思考等级与漂移互不串扰；`.credentials.yaml` 共享同一 `REINS_*` ref 且保持 owner-only 0600；应用弹窗/同步弹窗输入带对应 profile；旧版全局 `cordis.patch.yml` 的 reins-only `llm-pi-ai` 行只作为文件输出清理（预览全量展示旧/新原文，不在预览时写盘）。  
 **When** 从一个 profile 执行 `RemoveProviderFromApp`（或 `RemoveExternalEntry`）且另一 profile 仍保留同一路由/外部条目。  

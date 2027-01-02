@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,7 +27,10 @@ func TestDshMcpPathPresetsPerProfile(t *testing.T) {
 	// 目录读取失败（profiles 是普通文件）向上暴露，不静默当作空。
 	profilesRoot := filepath.Join(home, ".dsh", "profiles")
 	writeFileT(t, profilesRoot, "not a dir")
-	if _, err := GetMcpPathPresetsInner(envOf(t)); err == nil || !strings.Contains(err.Error(), "读取 DeepSeek Harness profile 目录失败") {
+	if _, err := GetMcpPathPresetsInner(envOf(t)); err == nil ||
+		!strings.Contains(err.Error(), "读取 DeepSeek Harness profile 目录失败") ||
+		!strings.Contains(err.Error(), "不是目录") ||
+		!errors.Is(err, support.ErrNotDirectory) {
 		t.Fatalf("preset profile read error = %v", err)
 	}
 	if err := os.Remove(profilesRoot); err != nil {

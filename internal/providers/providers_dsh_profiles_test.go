@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -127,7 +128,10 @@ func TestDshProfilesDiscoveryReadErrorExposed(t *testing.T) {
 	if err := os.WriteFile(profilesDir, []byte("not a dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := providersStateInner(home.store, home.env); err == nil || !strings.Contains(err.Error(), "读取 dsh profile 目录失败") {
+	if _, err := providersStateInner(home.store, home.env); err == nil ||
+		!strings.Contains(err.Error(), "读取 dsh profile 目录失败") ||
+		!strings.Contains(err.Error(), "不是目录") ||
+		!errors.Is(err, support.ErrNotDirectory) {
 		t.Fatalf("providers state discovery error = %v", err)
 	}
 }
