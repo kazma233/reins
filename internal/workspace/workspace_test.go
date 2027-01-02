@@ -974,7 +974,8 @@ func TestEmptyMcpPathConfigFallsBackToBuiltinDefaultsByName(t *testing.T) {
 		t.Fatalf("parse dsh profile fallback: %v", err)
 	}
 	profile := config.mcpPathByName("DeepSeek Harness · desktop")
-	if profile == nil || profile.ConfigPath != joinPath(joinPath(home, ".dsh"), "profiles/desktop/cordis.patch.yml") ||
+	// 生产走 JoinManifestRelative（逐段清洗为平台分隔符），期望必须用同一拼接语义。
+	if profile == nil || profile.ConfigPath != support.JoinManifestRelative(support.JoinManifestRelative(home, ".dsh"), "profiles/desktop/cordis.patch.yml") ||
 		profile.MCPConfigType != agents.McpConfigDsh || profile.MCPConfigPrefix != "" {
 		t.Fatalf("dsh profile fallback = %+v", profile)
 	}
@@ -985,7 +986,7 @@ func TestEmptyMcpPathConfigFallsBackToBuiltinDefaultsByName(t *testing.T) {
 		t.Fatalf("parse legacy dsh fallback: %v", err)
 	}
 	legacy := config.mcpPathByName("dsh")
-	if legacy == nil || legacy.ConfigPath != joinPath(joinPath(home, ".dsh"), "cordis.patch.yml") ||
+	if legacy == nil || legacy.ConfigPath != support.JoinManifestRelative(support.JoinManifestRelative(home, ".dsh"), "cordis.patch.yml") ||
 		legacy.MCPConfigType != agents.McpConfigDsh || legacy.MCPConfigPrefix != "" {
 		t.Fatalf("legacy dsh fallback = %+v", legacy)
 	}

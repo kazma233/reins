@@ -116,7 +116,8 @@ func TestSyncDetectedMcpPathsAddsOnlyExistingGlobalConfigFiles(t *testing.T) {
 	dshGlobalConfig := filepath.Join(home, ".dsh", "cordis.patch.yml")
 	dshDesktopConfig := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
 	dshWebConfig := filepath.Join(home, ".dsh", "profiles", "web", "cordis.patch.yml")
-	hermesConfig := filepath.Join(home, ".hermes", "config.yaml")
+	// Hermes 的全局配置目录按平台分叉（Windows 为 %LOCALAPPDATA%\hermes），夹具必须落在生产检测的默认目录。
+	hermesConfig := filepath.Join(home, hermesHomeDefaultDir(), "config.yaml")
 	for _, target := range []string{codexConfig, claudeConfig, opencodeConfig, grokConfig, piConfig, dshGlobalConfig, dshDesktopConfig, dshWebConfig, hermesConfig} {
 		writeFileT(t, target, "{}\n")
 	}
