@@ -1,14 +1,14 @@
 # AGENTS.md
 
-Reins 是管理多个 AI CLI 编码工具的本地桌面应用（NSGo 原生 Go UI：业务域纯 Go，界面在 `internal/ui/`，无 WebView/前端构建链）：浏览 Codex、Claude Code、OpenCode、Pi、Grok Build、ZCode、DSH（DeepSeek Harness）的历史会话与用量，集中管理聚合提供商模型配置并一键应用到各工具，向各工具分发 Skills 与 MCP。改代码前先读 [术语表](GLOSSARY.md)；行为口径以 [docs](docs/) 的决策与上下文记录为准——与实现不一致时，先更新对应文档或新增决策记录，再修改行为。
+Reins 是管理多个 AI CLI 编码工具的本地桌面应用（NSGo 原生 Go UI：业务域纯 Go，界面为根 `main` 包应用壳 + `internal/ui/` feature 包，无 WebView/前端构建链）：浏览 Codex、Claude Code、OpenCode、Pi、Grok Build、ZCode、DSH（DeepSeek Harness）的历史会话与用量，集中管理聚合提供商模型配置并一键应用到各工具，向各工具分发 Skills 与 MCP。改代码前先读 [术语表](GLOSSARY.md)；行为口径以 [docs](docs/) 的决策与上下文记录为准——与实现不一致时，先更新对应文档或新增决策记录，再修改行为。
 
 ## 仓库布局
 
 - NSGo 壳与入口：`main.go`、`nsgo.yaml`、`assets/`（`Icon.png` 主图、`AppIcon.icns` macOS、`IconLinux.png` Linux）、`Taskfile.yaml`、`scripts/`（仅本地构建与按用户安装，不产出安装器/分发包）。
 - 业务域纯 Go：`internal/session/`（会话/用量）、`internal/workspace/`（Skills/MCP 分发）、`internal/providers/`（聚合模型配置），共享底座 `internal/support|agents|logger|testsupport/`。三个业务域两两禁止依赖，也不导入 NSGo；跨域工具静态知识（产品名、布局、MCP 格式/SSE、env 重定向）唯一来源是 `internal/agents`（AgentSpec 清单）。
-- 界面层 `internal/ui/`：`app/`（根壳、模式栏、关于页、长生命周期状态所有权）、`shared/`（共享控件/对话框、格式化/错误/异步控制器）、`sessions/`、`usage/`、`workspace/`（Skills + MCP）、`providers/`。界面域包两两禁止依赖；`internal/ui/shared` 不承载业务类型/store，禁止依赖任何 feature。
-- 路由：`internal/ui/app` 是唯一知道全部 feature 的包；其余 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。
-- 用语：同进程两层称「界面层 / 界面」（`internal/ui`）与「业务域 / 域」（`internal/<域>`），域暴露给界面的方法面称「域入口（`service`）」。除「无前端构建链 / 无前端工程」这类明确否定与历史描述外，不用「前端 / 后端」指代当前界面层与业务域。
+- 界面层：根 `main` 包（应用壳：`App`/`MainWindowOptions`/`Root`、模式栏、关于页、长生命周期状态所有权、`Deps` 组合根、picker 端口，对齐 NSGo 技能 Layout 表）+ `internal/ui/` 只放 feature 包：`shared/`（共享控件/对话框、格式化/错误/异步控制器）、`sessions/`、`usage/`、`workspace/`（Skills + MCP）、`providers/`。界面 feature 包两两禁止依赖；`internal/ui/shared` 不承载业务类型/store，禁止依赖任何 feature。
+- 路由：根 `main` 包是唯一知道全部 feature 的包；其余 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。
+- 用语：同进程两层称「界面层 / 界面」（根 `main` 包 + `internal/ui`）与「业务域 / 域」（`internal/<域>`），域暴露给界面的方法面称「域入口（`service`）」。除「无前端构建链 / 无前端工程」这类明确否定与历史描述外，不用「前端 / 后端」指代当前界面层与业务域。
 - 文档：`docs/architecture.md`、`docs/features/`（功能规格）、`docs/context/bdd-*.md`（BDD 场景）、`docs/context/nsgo-parity-matrix.md`（功能覆盖矩阵与历史迁移记录）、`docs/decisions/`、`docs/runbooks/nsgo-development.md`。
 
 ## 常用命令

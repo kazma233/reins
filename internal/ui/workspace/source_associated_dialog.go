@@ -14,6 +14,11 @@ import (
 	domain "reins/internal/workspace"
 )
 
+// disclosureBodyIndent aligns expanded card content with the card header's
+// title text: header button padding 4 + chevron 14 + gap 8, offset inside the
+// card/band's own 16pt padding.
+const disclosureBodyIndent core.Points = 26
+
 type assocRowContent struct {
 	Loading bool
 	Loaded  bool

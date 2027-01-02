@@ -12,6 +12,11 @@ import (
 	domain "reins/internal/workspace"
 )
 
+var (
+	// previewListStyle is one of the two discovery preview lists.
+	previewListStyle = ui.FillRest.Merge(core.Style{FlexBasis: core.Pt(0), Gap: 4})
+)
+
 const skillPreviewFilterDebounce = 300 * time.Millisecond
 
 type skillPreview struct {

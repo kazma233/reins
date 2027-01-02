@@ -8,7 +8,12 @@
 
 ```
 .
-├── main.go                    # NSGo 应用入口：logger.Init、nsgo.Run(app.OpenMainWindow)
+├── main.go                    # NSGo 应用入口：logger.Init、nsgo.Run(App, MainWindowOptions()...)
+├── window.go                  # 根 main 包 = 应用壳：MainWindowOptions 窗口契约 + App（对齐 NSGo 技能 Layout 表）
+├── shell.go                   # Root、Mode/appState、自绘标题栏、模式栏、主内容区
+├── deps.go                    # Deps/DefaultDeps 组合根，在主视图 scope 构建（picker 端口属于可见主窗口）
+├── about.go                   # 关于页视图
+├── dialog_port.go             # workspace.DialogPort 的 NSGo picker 适配
 ├── nsgo.yaml                  # 应用身份/版本/图标/桌面目标；build.installers: false
 ├── assets/                    # 应用图标：Icon.png 主图、AppIcon.icns（macOS）、IconLinux.png（Linux）；无分发安装器素材
 ├── Taskfile.yaml              # dev / build / install / uninstall（本地构建与按用户安装）
@@ -21,14 +26,11 @@
 │   ├── support/               # 无业务语义工具（保留）
 │   ├── logger/                # 文件日志（保留，写入 support.ConfigDirInApp）
 │   ├── testsupport/           # 测试环境隔离夹具（保留）
-│   └── ui/                    # 新增：NSGo 界面层
-│       ├── app/               # Root、模式栏、关于页、应用级状态
+│   └── ui/                    # NSGo 界面层 feature 包（两两禁止依赖）
 │       ├── shared/            # 主题、共享控件、对话框骨架、异步/分页/竞态控制器、格式化与文案常量
 │       ├── sessions/          # 历史会话工作区（列表/详情/子代理/事件）
 │       ├── usage/             # 会话统计工作区（筛选/指标/趋势图）
-│       ├── workspace/         # Skills 与 MCP 两个顶层页（配置文档/问题条目/刷新；各自页面状态）
-│       ├── workspace/skills/  # Skills 面板与弹窗（或在 workspace 子包/文件中按域拆分）
-│       ├── workspace/mcp/     # MCP 面板与弹窗
+│       ├── workspace/         # Skills 与 MCP 两个顶层页（同一包，共用 workspaceVM 类型；文件按 skill_*/mcp_* 前缀分组）
 │       └── providers/         # 模型配置工作区与全部弹窗
 ├── locales/                   # 不创建（无 i18n 需求，显式偏差）
 └── docs/
@@ -40,7 +42,7 @@
     └── archive/               # 失效文档
 ```
 
-实现时可以在 `internal/ui/workspace` 内按文件拆 skills/mcp，也可以拆子包；约束是 UI feature 包之间不得互相依赖。
+`internal/ui/workspace` 按文件拆 skills/mcp，不拆子包（[2027-01-01 决策](decisions/2027-01-01-nsgo-skill-structure-alignment.md)，两页共用 workspaceVM 与动作机制）；约束是 UI feature 包之间不得互相依赖。
 
 ## 2. 业务域与界面层边界
 
@@ -48,13 +50,13 @@
 
 - `internal/session`：来源注册表、会话读取器、目录/摘要/用量缓存、overview/messages/events/agent messages、usage stats、clear caches。对外入口沿用域内函数与 store API，作为进程内调用面。
 - `internal/workspace`：config.yaml 文档模型与守门人（`WorkspaceConfigStore`）、按条目解析/问题条目、技能源发现/导入/分发计划/预演/执行、技能路径/MCP 路径 CRUD、MCP 矩阵同步、inspect、DialogPort 端口、git cache。`DialogPort` 保留为端口，生产实现换 NSGo picker 适配器。
-- `internal/providers`：providers.yaml 读写、模型目录、models.dev 补全、各工具配置适配器、应用/移除/外部条目删除、预览 diff、远端模型拉取。凭据边界：API Key 明文保存在 providers.yaml、写入内存与目标工具配置，预览与拉取模型错误摘要直接展示真实内容（不做脱敏）；编辑表单 `SecretInput` 仍默认遮蔽输入；日志不记录请求头/响应体或 Key。网络边界：域保持纯 Go 不导入 NSGo，HTTP client 由 `internal/ui/app` 经 `providers.WithHTTPClient` 注入（生产 Transport 使用 NSGo `systemproxy.ForRequest` 跟随系统代理）。
+- `internal/providers`：providers.yaml 读写、模型目录、models.dev 补全、各工具配置适配器、应用/移除/外部条目删除、预览 diff、远端模型拉取。凭据边界：API Key 明文保存在 providers.yaml、写入内存与目标工具配置，预览与拉取模型错误摘要直接展示真实内容（不做脱敏）；编辑表单 `SecretInput` 仍默认遮蔽输入；日志不记录请求头/响应体或 Key。网络边界：域保持纯 Go 不导入 NSGo，HTTP client 由根 `main` 包 `deps.go` 的 `DefaultDeps` 经 `providers.WithHTTPClient` 注入（生产 Transport 使用 NSGo `systemproxy.ForRequest` 跟随系统代理）。
 - 三业务域两两禁止依赖；都只可依赖 `internal/agents`、`internal/support` 等非业务底座；业务域不导入 `github.com/nsgo-dev/nsgo`，保持可用纯 Go 直接跑（`go tool nsgo test ./internal/...` 也可）。
 - `internal/agents` 仍是工具静态知识唯一来源：规范键、产品名、跨域 id 映射、全局/项目布局、MCP 前缀/格式/SSE 约束、环境重定向。UI 产品名与工具列表直接读它；不再生成 `agent-labels.ts`。
 
 ### 2.2 界面层（新增）
 
-- `internal/ui/app`：应用壳与根 Scope 生命周期。负责：
+- 根 `main` 包（`shell.go`/`window.go`/`deps.go`/`about.go`/`dialog_port.go`）：应用壳与根 Scope 生命周期。负责：
   - root 组件、1200×800 内容区、左侧模式栏（Skills/MCP/模型配置/历史会话/会话统计/关于）；
   - 当前模式信号、长生命周期状态所有权、关于页（`core.App().Version`、清空会话缓存确认）、启动时状态构造；
   - 直接使用 NSGo 默认主题（不设置固定 appearance，跟随系统），不维护自定义 `core.Theme` palette。
@@ -62,10 +64,10 @@
   - 主题：直接使用 NSGo 系统默认主题的语义 token（`ui.ColorsOf(cx)`、`ui.TintsOf(cx)`、`cx.Palette()`、`ui.Type*`、`ui.Radius*`、`ui.CardStyle`），不写死颜色 hex（用量图表来源固定数据色除外）；
   - 共享控件/布局：`internal/ui/shared/layout.go`（PageHeader、PageBody、Toolbar/ToolbarRow、Row/RowGap/Wrap/Stack/StackGap/Grid、Card、SectionCard、Divider、Spacer、EmptyState、语义排版文本）与 `internal/ui/shared/dialog.go`（基于 `ui.Dialog` 的 `Dialog` 宽度预设/窗口夹取、`DialogBody` 唯一滚动区、`DialogCloseButton`、`ConfirmDialog`、busy 禁关）以及 `Field`/`SecretInput`/`LoadErrorBox`/`FieldError`/`InfoTip`/`Badge` 等；feature 不再各自复制 dialog/field/layout helper；
   - 共享控制器/工具：latest-wins、paged list、load-elapsed 计时、搜索防抖、错误文案提取、token/日期/数字格式化、剪贴板复制反馈、可复用 tooltip/popover 用法约定；
-  - 文案常量可放各域的 `copy.go` 或 shared；无 i18n 目录生成物。
+  - 文案常量放各域文件内常量区，无 copy.go 约定；无 i18n 目录生成物。
 - `internal/ui/sessions`、`internal/ui/usage`、`internal/ui/workspace`（含 skills/mcp）、`internal/ui/providers`：各业务域对应的界面功能、弹窗、状态控制器、测试；界面域之间两两禁止依赖；每个域只能：
   - 调用对应业务域与 `internal/agents`、`internal/support`；
-  - 引用 `internal/ui/shared` 与 `internal/ui/app` 的稳定入口；
+  - 引用 `internal/ui/shared` 的稳定入口；
   - 不能直接引用其他业务域的 store/内部状态；跨域静态知识从 `internal/agents` 取；token 用量展示口径仅属于 `internal/ui/shared` 或直接由 distribution 域导出（不允许 feature 间 import）。
 - usage 界面是会话统计视图：数据通过 `internal/session.GetUsageStats`（或等价域入口），token 展示口径（consumed/cache hit rate/format）放 shared 以避免 usage→sessions 界面依赖。
 
@@ -81,7 +83,7 @@
 
 ### 2.4 状态所有权与 Scope 生命周期
 
-- `nsgo.Run(app.OpenMainWindow)` 打开主窗口：`internal/ui/app/window.go` 用 `desktop.OpenWindow` 设置标题 `Reins`、1200×800 与最小 1200×800；`Root(cx)` 在 app 根 scope 运行。
+- `nsgo.Run(App, MainWindowOptions()...)` 打开主窗口：根目录 `window.go` 的 `MainWindowOptions` 声明窗口契约（`nsgo.WindowSize(1200, 800)`、最小 1200×800、`nsgo.WindowTitleBar(core.TitleBarHidden, 40)`，标题 `Reins` 来自 nsgo.yaml name）；`App` 以 `nsgo.SetMainView(app, func(cx) { return Root(cx, nil) })` 挂主视图，`DefaultDeps` 在主视图 scope 构建（picker 端口属于可见主窗口；绑 app scope 会让 Windows/Linux 对话框以隐藏 root 窗口为 owner，见决策记录二次检查）；`Root(cx)` 在主视图 scope 运行。
 - 需要跨模式切换保留的状态才放在根/app scope（当前只有 usage 筛选偏好 `usage.Prefs` 与 app 当前模式/关于页等）：
   - 会话（sessions）：不作为跨模式共享状态；页面状态随当前模式分支 scope 生命周期，离开模式即销毁、重进重新加载；页面内进入详情时列表视图保持挂载（隐藏），返回列表保留滚动位置与行视图；
   - Workspace（Skills/MCP）：不作为跨页共享状态；Skills 与 MCP 各自是顶层页，进入时在分支 scope 内挂载配置文档/巡检/动作态/弹窗，离开即销毁，重进重新加载；刷新 = 显式重载并在当前页重新挂载面板以重置局部筛选/弹窗/同步勾选（不依赖 Vue 的 key 重挂）。
@@ -138,7 +140,7 @@
 
 ### 4.1 平台集成
 
-- 原生窗口/标题/约束：`nsgo.Run` 选项；窗口标题来自 `nsgo.yaml name: Reins`；不配置自定义无边框标题栏（旧界面也不是自绘标题栏）。
+- 原生窗口/标题/约束：`nsgo.Run` 选项；窗口标题来自 `nsgo.yaml name: Reins`；主窗口以 `nsgo.WindowTitleBar(core.TitleBarHidden, 40)` 打开，系统标题栏隐藏、应用自绘 40pt 标题栏（`app-titlebar`），各平台原生窗口按钮由系统绘制（见 [2027-01-01 决策](decisions/2027-01-01-nsgo-skill-structure-alignment.md) 决策 2）。
 - 关于页版本：`core.App().Version`（`nsgo.yaml version` 注入）；开发/测试/打包都由 NSGo 工具注入。
 - 文件/目录选择：`workspace.DialogPort` 的 NSGo 适配器：
   - 初始目录 `DialogOptions.Directory` 展开 `~`（旧行为由域内处理）；
@@ -177,7 +179,7 @@
 ## 6. 测试与文档约定
 
 - 业务域：保留现有 Go 测试文件的断言与夹具；入口壳测试（service shell）守护域入口装配/解析；wire 测试只保留持久化/缓存仍依赖的 JSON 形状。
-- 界面：`nsgotest` 无窗口驱动（`Main`/`MainFunc`、`Start`/`StartApp`、`Find`/`Exists`/`Texts`/`Press`/`Type`/`Key`/`WaitFor`/`WaitForGone`/`WaitUntil`），覆盖 BDD 场景；目标平台测试（`-target macos -offscreen`/`macos`）覆盖原生 picker、输入、滚动、弹窗；`nsgo test -target macos` 首帧视觉/布局可用 `LayoutTree`/`SpanStyle`/`Drawing` 断言（不需要截图）。
+- 界面：`nsgotest` 无窗口驱动（`Main`/`MainFunc`、`Start`/`StartApp`、`Find`/`Exists`/`Texts`/`Press`/`Type`/`Key`/`WaitFor`/`WaitForGone`/`WaitUntil`），覆盖 BDD 场景；目标平台测试（`-target macos -offscreen`/`macos`）覆盖原生 picker、输入、滚动、弹窗；`nsgo test -target macos` 首帧视觉/布局可用 `LayoutTree`/`SpanStyle`/`Drawing` 断言（不需要截图）。主窗口 `nsgo.Run` 选项在 headless 下不可读，SHELL-01 断言主 surface 与自绘标题栏几何。
 - 旧 41 个 vitest 文件的去向已在 `docs/context/nsgo-parity-matrix.md` 逐项登记（旧前端已于 2026-12-24 删除）：纯逻辑迁 Go 单测、状态机迁 Go 控制器测试、DOM 行为改写 `nsgotest`、删除需理由。
 - 文档：功能文档（`docs/features/`）写清流程、状态矩阵、校验/错误、异步/竞态、数据调用、持久化、无障碍/键盘、BDD 索引与历史背景；BDD（`docs/context/bdd-*.md`）按用户可观察结果写场景与选择器/测试名；矩阵按实现与测试证据持续更新。
 - 命令：`gofmt -w`；`go tool nsgo check`（跨平台改动 `-target macos,windows,linux`）；`go tool nsgo test`；域测试可用 `go tool nsgo test ./internal/...`。改动写在 `AGENTS.md` 的收尾检查在实现阶段同步更新。

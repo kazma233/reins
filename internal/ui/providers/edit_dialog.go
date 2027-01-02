@@ -11,7 +11,7 @@ import (
 	shared "reins/internal/ui/shared"
 )
 
-func (w *workspace) editFormValue() ProviderFormState {
+func (w *pane) editFormValue() ProviderFormState {
 	form := w.editForm.Get()
 	if form == nil {
 		return emptyProviderForm()
@@ -19,7 +19,7 @@ func (w *workspace) editFormValue() ProviderFormState {
 	return *form
 }
 
-func (w *workspace) modelValue(rowKey string) ProviderModelForm {
+func (w *pane) modelValue(rowKey string) ProviderModelForm {
 	form := w.editForm.Get()
 	if form == nil {
 		return ProviderModelForm{}
@@ -30,7 +30,7 @@ func (w *workspace) modelValue(rowKey string) ProviderModelForm {
 	return ProviderModelForm{}
 }
 
-func (w *workspace) formModelsDevProviderID() string {
+func (w *pane) formModelsDevProviderID() string {
 	form := w.editFormValue()
 	if form.OriginalProviderID != nil {
 		return strings.TrimSpace(*form.OriginalProviderID)
@@ -54,7 +54,7 @@ func triStateUIOptions() []ui.Option[string] {
 	return options
 }
 
-func (w *workspace) buildEditDialog() core.Node {
+func (w *pane) buildEditDialog() core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	closeDialog := func() {
 		if !loading() {
@@ -146,7 +146,7 @@ func (w *workspace) buildEditDialog() core.Node {
 	})
 }
 
-func (w *workspace) buildEditMetaSection(apiKeyHint func() string) core.Node {
+func (w *pane) buildEditMetaSection(apiKeyHint func() string) core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	idField := shared.Field(shared.FieldProps{
 		Label:  "ID *",
@@ -212,7 +212,7 @@ func (w *workspace) buildEditMetaSection(apiKeyHint func() string) core.Node {
 	return grid
 }
 
-func (w *workspace) buildEditModelsSection() core.Node {
+func (w *pane) buildEditModelsSection() core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	header := shared.ToolbarRow(
 		core.HStack(core.Style{Gap: 4},
@@ -256,7 +256,7 @@ func (w *workspace) buildEditModelsSection() core.Node {
 	}
 }
 
-func (w *workspace) buildModelRow(rowKey string) core.Node {
+func (w *pane) buildModelRow(rowKey string) core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	modelLabel := func() string {
 		model := w.modelValue(rowKey)
@@ -331,7 +331,7 @@ func (w *workspace) buildModelRow(rowKey string) core.Node {
 	return core.View{TestID: "provider-model-row-" + rowKey, Children: []core.Node{shared.Stack(header, expanded)}}
 }
 
-func (w *workspace) buildModelRowEditor(rowKey string) core.Node {
+func (w *pane) buildModelRowEditor(rowKey string) core.Node {
 	loading := func() bool { return w.runningAction.Get() }
 	idInput := shared.Field(shared.FieldProps{
 		Label: "模型 ID", TestID: "provider-model-id-" + rowKey,

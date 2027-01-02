@@ -661,3 +661,77 @@ func TestPROV09ApplyTargetEmptyStateWhenNoCompatibleTools(t *testing.T) {
 		t.Fatal("协议不兼容的工具不应出现在空态目标选择中")
 	}
 }
+
+func TestPROV10AdditiveHintsAndSyncPreviewRetry(t *testing.T) {
+	state := &domain.ProvidersState{
+		ConfigPath: "providers.yaml",
+		Providers: []domain.ProviderView{makeProvider(func(p *domain.ProviderView) {
+			p.ID = "alpha"
+			p.Label = "Alpha"
+			p.Protocol = domain.ProtocolOpenaiChatCompletions
+		})},
+		Apps: []domain.ProviderAppState{
+			makeAppState(agents.ProviderOpencode, func(s *domain.ProviderAppState) {
+				s.Additive = true
+				s.SupportedProtocols = []domain.ProviderProtocol{domain.ProtocolOpenaiChatCompletions, domain.ProtocolOpenaiResponses, domain.ProtocolAnthropicMessages}
+				s.Entries = []domain.ProviderAppEntry{entryFor("alpha", domain.EntryStatusApplied, func(e *domain.ProviderAppEntry) {
+					e.ModelIDs = []string{"model-a"}
+					e.DefaultModelID = new("model-a")
+				})}
+			}),
+		},
+	}
+	var mu sync.Mutex
+	previewFail := true
+	previewCalls := make(chan domain.ApplyProviderInput, 8)
+	api := &fakeAPI{}
+	api.getStateFn = func() (*domain.ProvidersState, error) { return state, nil }
+	api.previewFn = func(input domain.ApplyProviderInput) (*domain.ProviderApplyPreview, error) {
+		mu.Lock()
+		fail := previewFail
+		mu.Unlock()
+		previewCalls <- input
+		if fail {
+			return nil, errors.New("预览生成失败原因")
+		}
+		return previewFor(input), nil
+	}
+	app := startProvidersApp(t, api, defaultTestEnv())
+	app.WaitFor("id:provider-card-alpha", time.Second)
+	app.Press("id:provider-apply-targets-alpha")
+	app.WaitFor("id:provider-apply-target-dialog", time.Second)
+	app.Press("id:apply-target-action-opencode")
+	app.WaitFor("id:provider-apply-dialog", time.Second)
+	if !app.Exists("id:provider-apply-dialog >> text:该工具支持多个聚合提供商并存，本次应用只新增/更新本提供商的条目。") {
+		t.Fatal("additive hint missing")
+	}
+	waitInput(t, previewCalls, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderOpencode })
+	app.WaitFor("id:provider-apply-preview-error", time.Second)
+	app.Find("text:预览生成失败原因")
+	if !app.Find("id:provider-apply-confirm").Props.Disabled {
+		t.Fatal("confirm disabled on preview fail")
+	}
+	app.Press("id:provider-apply-close")
+	app.WaitForGone("id:provider-apply-dialog", time.Second)
+	app.Press("id:provider-target-close")
+	app.WaitForGone("id:provider-apply-target-dialog", time.Second)
+
+	// 同步预览失败重试。
+	app.Press("id:provider-sync-alpha")
+	app.WaitFor("id:provider-sync-dialog", time.Second)
+	waitInput(t, previewCalls, func(v domain.ApplyProviderInput) bool { return v.App == agents.ProviderOpencode })
+	app.WaitFor("id:provider-sync-preview-error", time.Second)
+	app.Find("text:预览生成失败原因")
+	if !app.Find("id:provider-sync-confirm").Props.Disabled {
+		t.Fatal("sync confirm disabled on preview fail")
+	}
+	mu.Lock()
+	previewFail = false
+	mu.Unlock()
+	app.Press("id:provider-sync-preview-error-retry")
+	app.WaitFor("id:provider-sync-diff", time.Second)
+	app.WaitForGone("id:provider-sync-preview-error", time.Second)
+	app.WaitUntil(time.Second, func() bool { return !app.Find("id:provider-sync-confirm").Props.Disabled })
+	app.Press("id:provider-sync-close")
+	app.WaitForGone("id:provider-sync-dialog", time.Second)
+}

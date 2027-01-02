@@ -11,7 +11,7 @@ import (
 	shared "reins/internal/ui/shared"
 )
 
-func (w *workspace) render(cx *core.Scope) core.Node {
+func (w *pane) render(cx *core.Scope) core.Node {
 	header := shared.PageHeader(
 		"模型配置",
 		"集中管理聚合提供商的模型配置并一键应用到各工具",
@@ -116,7 +116,7 @@ func (w *workspace) render(cx *core.Scope) core.Node {
 	}
 }
 
-func (w *workspace) buildPanel(cx *core.Scope) core.Node {
+func (w *pane) buildPanel(cx *core.Scope) core.Node {
 	configPathText := func() string {
 		state := w.state.Get()
 		path := "providers.yaml"
@@ -188,7 +188,7 @@ func providerTableRowStyle() core.Style {
 	}
 }
 
-func (w *workspace) buildProviderTable(cx *core.Scope, providers []domain.ProviderView, state *domain.ProvidersState) core.Node {
+func (w *pane) buildProviderTable(cx *core.Scope, providers []domain.ProviderView, state *domain.ProvidersState) core.Node {
 	colors := ui.ColorsOf(cx)
 	headerCell := func(text string, style core.Style) core.Node {
 		return core.Text{
@@ -224,7 +224,7 @@ func (w *workspace) buildProviderTable(cx *core.Scope, providers []domain.Provid
 	}
 }
 
-func (w *workspace) buildProviderRow(cx *core.Scope, provider domain.ProviderView, state *domain.ProvidersState) core.Node {
+func (w *pane) buildProviderRow(cx *core.Scope, provider domain.ProviderView, state *domain.ProvidersState) core.Node {
 	colors := ui.ColorsOf(cx)
 	providerID := provider.ID
 	label := provider.Label

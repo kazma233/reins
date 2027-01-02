@@ -1,4 +1,4 @@
-package app
+package main
 
 import (
 	"testing"
@@ -26,14 +26,24 @@ func TestSHELLCustomTitleBarReservesPlatformControls(t *testing.T) {
 
 func TestSHELL01StartInSkillsMode(t *testing.T) {
 	testsupport.SetHome(t, testsupport.TestDir(t, "shell01-home"))
-	app := nsgotest.StartApp(t, OpenMainWindow, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
-	surface := app.Surface("title:" + WindowTitle)
-	cfg := surface.Config()
-	if cfg.Title != WindowTitle {
-		t.Fatalf("window title = %q, want %q", cfg.Title, WindowTitle)
+	app := nsgotest.StartApp(t, App, nsgotest.Size(WindowWidth, WindowHeight),
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	// 主窗口契约的可观测面只有两条：SurfaceConfig.Main（视图在 SetMainView 的
+	// 主窗口里，而非应用自开的窗口）与窗口内容的实际几何；nsgo.Run 的窗口选项
+	// （标题/尺寸/约束）不进 headless 模型的 SurfaceConfig。
+	surfaces := app.Surfaces()
+	// 先判空再取 surfaces[0]，避免空切片时 Fatalf 参数先越界 panic，吞掉数量信息。
+	if len(surfaces) != 1 {
+		t.Fatalf("main view must live in the main window SetMainView opens: got %d surfaces", len(surfaces))
 	}
-	if cfg.TitleBar != core.TitleBarHidden || cfg.TitleBarHeight != WindowTitleBarHeight {
-		t.Fatalf("window title bar = %v/%g, want TitleBarHidden/%g", cfg.TitleBar, cfg.TitleBarHeight, WindowTitleBarHeight)
+	if !surfaces[0].Config().Main {
+		t.Fatalf("main view must live in the main window SetMainView opens: surfaces[0].Main = %v", surfaces[0].Config().Main)
+	}
+	surface := surfaces[0]
+	rootFrame := app.Find("id:app-root").WindowFrame()
+	if rootFrame.Size.Width < WindowWidth-0.5 || rootFrame.Size.Width > WindowWidth+0.5 ||
+		rootFrame.Size.Height < WindowHeight-0.5 || rootFrame.Size.Height > WindowHeight+0.5 {
+		t.Fatalf("app root must fill the %gx%g window: %+v", WindowWidth, WindowHeight, rootFrame)
 	}
 	bar := surface.Find("id:app-titlebar")
 	if bar.Props.WindowDrag != core.WindowDragOn {
@@ -50,12 +60,6 @@ func TestSHELL01StartInSkillsMode(t *testing.T) {
 	}
 	if surface.Exists("id:mode-rail >> role:header Reins") {
 		t.Fatal("brand must move from the rail into the custom title bar")
-	}
-	if cfg.Width != WindowWidth || cfg.Height != WindowHeight {
-		t.Fatalf("window size = %gx%g, want %gx%g", cfg.Width, cfg.Height, WindowWidth, WindowHeight)
-	}
-	if cfg.Constraints.MinWidth != WindowWidth || cfg.Constraints.MinHeight != WindowHeight {
-		t.Fatalf("window minimum = %gx%g, want %gx%g", cfg.Constraints.MinWidth, cfg.Constraints.MinHeight, WindowWidth, WindowHeight)
 	}
 	surface.WaitFor("id:skills-page", time.Second)
 	surface.Find("id:rail-skills")

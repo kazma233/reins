@@ -72,7 +72,7 @@ func View(cx *core.Scope, svc *domain.ProvidersService, notifier *shared.Notifie
 
 // NewViewWithAPI 构造带注入 API 的页面，供 nsgotest/控制器测试使用。
 func NewViewWithAPI(cx *core.Scope, api API, notifier *shared.Notifier) core.Node {
-	ws := newWorkspace(cx, api, notifier)
+	ws := newPane(cx, api, notifier)
 	// 初始加载等首帧提交后再发起，让「读取中…」先挂载。
 	cx.Post(func() {
 		ws.reloadProvidersState()

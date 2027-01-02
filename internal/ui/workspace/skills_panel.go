@@ -11,6 +11,17 @@ import (
 	domain "reins/internal/workspace"
 )
 
+// pathCountText renders a skill path's installed/external count as a compact
+// colored number, matching the legacy count-only presentation; the meaning
+// stays in the surrounding Tooltip.
+func pathCountText(count int, color func() core.Color) core.Text {
+	return core.Text{
+		Content:   itoa(count),
+		Style:     core.Style{FontSize: 14, FontWeight: ui.Semibold, FontFamily: ui.Mono, FontVariant: core.FontTabularNums},
+		StyleFunc: func() core.Style { return core.Style{Color: color()} },
+	}
+}
+
 const (
 	skillSourcesTableColumns = "minmax(210px, 1.8fr) minmax(170px, 1.3fr) minmax(220px, 1.8fr) 104px"
 	skillLocalSourceColumns  = "minmax(210px, 1.8fr) minmax(260px, 2.2fr) 104px"

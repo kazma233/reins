@@ -29,7 +29,7 @@
 | 关闭 | 关闭主窗口即退出应用；无后台驻留/托盘 | 旧 `Mac.ApplicationShouldTerminateAfterLastWindowClosed: true`；NSGo 单窗口默认行为需验证 |
 | 单实例 | 重复启动聚焦/激活已有窗口，不启动第二个进程（NSGo 默认单实例通道）；不提供多开 | NSGo 默认单实例行为 |
 | 恢复状态 | 重启后不保留上次模式/页面筛选；会话页内部状态只在同一进程内切模式期间保留 | 旧实现切换模式保留 session workspace，其它页重建 |
-| 尺寸/标题栏 | 隐藏系统标题栏，使用 40pt 自绘标题栏（`app-titlebar`，`Desktop.WindowDrag` 可拖动，品牌 `Reins` 在标题栏）；保留平台原生窗口按钮（macOS 红绿灯、Windows/Linux 系统最小化/最大化/关闭按钮）；用 `desktop.TitleBar` 与 `core.Insets` 避让按钮区与安全区 | 旧界面使用系统标题栏；NSGo 隐藏标题栏时仍保留原生窗口按钮 |
+| 尺寸/标题栏 | 隐藏系统标题栏，使用 40pt 自绘标题栏（`app-titlebar`，`Desktop.WindowDrag` 可拖动，品牌 `Reins` 在标题栏）；保留平台原生窗口按钮（macOS 红绿灯、Windows/Linux 系统最小化/最大化/关闭按钮）；窗口契约由根 `main` 包 `window.go` 的 `MainWindowOptions` 声明（`nsgo.WindowTitleBar(core.TitleBarHidden, 40)`），标题栏内容用 `desktop.TitleBar(cx)` 与 `core.Insets(cx)` 避让按钮区与安全区 | 旧界面使用系统标题栏；NSGo 隐藏标题栏时仍保留原生窗口按钮 |
 | WebView/前端资源 | 不再有内嵌前端资源、本地 HTTP 资源服务或 WebView | NSGo 原生视图 |
 
 ## 3. 模式栏（AppModeRail）

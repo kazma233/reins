@@ -30,7 +30,7 @@ func removePlatformDirectoryLink(path string) (bool, error) {
 	return false, nil
 }
 
-// createDirectorySymlink：Unix 目标目录链接即符号链接。
+// createDirectorySymlink：非 Windows 目标目录链接即符号链接。
 func createDirectorySymlink(source string, destination string) error {
 	if err := os.Symlink(source, destination); err != nil {
 		return fmt.Errorf("Failed to create symlink %s: %w", destination, err)

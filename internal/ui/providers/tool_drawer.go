@@ -77,7 +77,7 @@ func filterToolCards(state *domain.ProvidersState, queryRaw, status string) ([]t
 	return items, hasFilter
 }
 
-func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
+func (w *pane) buildToolDrawer(cx *core.Scope) core.Node {
 	closeDrawer := func() { w.closeToolsDrawer() }
 	focusTarget := w.toolsFocus.GetUntracked()
 	focusDone := false
@@ -178,7 +178,7 @@ func (w *workspace) buildToolDrawer(cx *core.Scope) core.Node {
 	})
 }
 
-func (w *workspace) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardItem, hasActiveFilter bool, providers []domain.ProviderView, appErrors map[providerTarget]string) core.Node {
+func (w *pane) buildToolCard(cx *core.Scope, ref *core.Ref, item toolCardItem, hasActiveFilter bool, providers []domain.ProviderView, appErrors map[providerTarget]string) core.Node {
 	colors := ui.ColorsOf(cx)
 	appState := item.AppState
 	app := appState.App
@@ -383,7 +383,7 @@ func toolEntryRowStyle() core.Style {
 	}
 }
 
-func (w *workspace) buildToolEntryHeader(colors ui.Colors, target providerTarget) core.Node {
+func (w *pane) buildToolEntryHeader(colors ui.Colors, target providerTarget) core.Node {
 	key := target.key()
 	caption := func(text string, alignRight bool) core.Node {
 		style := ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium})
@@ -409,7 +409,7 @@ func (w *workspace) buildToolEntryHeader(colors ui.Colors, target providerTarget
 	}
 }
 
-func (w *workspace) buildToolEntryRow(cx *core.Scope, target providerTarget, entry domain.ProviderAppEntry, providers []domain.ProviderView, loading func() bool, withDivider bool) core.Node {
+func (w *pane) buildToolEntryRow(cx *core.Scope, target providerTarget, entry domain.ProviderAppEntry, providers []domain.ProviderView, loading func() bool, withDivider bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := target.App
 	targetKey := target.key()

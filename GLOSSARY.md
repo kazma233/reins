@@ -6,8 +6,8 @@ reins 是管理多个 AI CLI 编码工具的桌面应用：浏览历史会话、
 
 ### 通用
 
-**界面层（UI / `internal/ui`）**：
-NSGo 原生 Go 界面，按功能域分包（app/shared/sessions/usage/workspace/providers）；除 `internal/ui/app` 外，各 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。与业务域同进程，没有独立前端工程、WebView 或 IPC。
+**界面层（UI / 根 `main` 包 + `internal/ui`）**：
+NSGo 原生 Go 界面：根 `main` 包是应用壳（`App`/`MainWindowOptions`/`Root`、模式栏、关于页、`Deps` 组合根、picker 端口），`internal/ui` 按功能域分包 feature（shared/sessions/usage/workspace/providers）；除根 `main` 包（应用壳）外，各 feature 只依赖对应业务域、`internal/agents`/`support` 与 `internal/ui/shared`。与业务域同进程，没有独立前端工程、WebView 或 IPC。
 _Avoid_: 前端 / Web 前端（指代当前界面层时；「无前端构建链 / 无前端工程」这类明确否定与历史描述除外）
 
 **业务域（domain / `internal/session|workspace|providers`）**：

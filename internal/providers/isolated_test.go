@@ -505,3 +505,15 @@ func assertOwnerOnly(t *testing.T, path string) {
 		t.Fatalf("credentials 必须是 owner-only，实际 %o", mode)
 	}
 }
+
+func assertStringSlice(t *testing.T, got []string, expected ...string) {
+	t.Helper()
+	if len(got) != len(expected) {
+		t.Fatalf("应为 %v：%v", expected, got)
+	}
+	for i := range expected {
+		if got[i] != expected[i] {
+			t.Fatalf("应为 %v：%v", expected, got)
+		}
+	}
+}

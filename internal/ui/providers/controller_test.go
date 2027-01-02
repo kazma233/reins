@@ -26,12 +26,12 @@ type controllerEvent struct {
 	errorMsg     string
 }
 
-func startControllerApp(t *testing.T, api *fakeAPI) (*nsgotest.App, *workspace) {
+func startControllerApp(t *testing.T, api *fakeAPI) (*nsgotest.App, *pane) {
 	t.Helper()
-	ready := make(chan *workspace, 1)
+	ready := make(chan *pane, 1)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		notifier := shared.NewNotifier(cx)
-		ws := newWorkspace(cx, api, notifier)
+		ws := newPane(cx, api, notifier)
 		ready <- ws
 		cx.Post(func() { ws.reloadProvidersState() })
 		return withTestNotifier(notifier, ws.render(cx))
@@ -68,7 +68,7 @@ func engineRead(t *testing.T, app *nsgotest.App, fn func() controllerEvent) cont
 	return out
 }
 
-func waitEngine(t *testing.T, app *nsgotest.App, ws *workspace, cond func() bool) {
+func waitEngine(t *testing.T, app *nsgotest.App, ws *pane, cond func() bool) {
 	t.Helper()
 	for range 100 {
 		ch := make(chan bool, 1)
@@ -104,7 +104,7 @@ func waitRecv[T any](t *testing.T, app *nsgotest.App, ch <-chan T) T {
 	return out
 }
 
-func snapshotEvent(ws *workspace, phase string) controllerEvent {
+func snapshotEvent(ws *pane, phase string) controllerEvent {
 	ev := controllerEvent{phase: phase, running: ws.runningAction.GetUntracked(), loadingState: ws.loadingState.GetUntracked()}
 	ev.errorMsg = ws.errorMsg.GetUntracked()
 	ev.grokAppError = ws.appErrors.GetUntracked()[targetOfApp(agents.ProviderGrokbuild)]

@@ -33,6 +33,7 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 - 版本升级按 NSGo skill：一次一个小版本，先读固定版本源码（`go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo`）与 release notes 的 Breaking，再 `go fix ./...`；不按 main 分支未发布文档写代码。
 - NSGo 面向 LLM 的文档入口：<https://nsgo.dev/llms.txt>（写 NSGo 代码/升级前先看；与固定版本源码或 release notes 冲突时以 `go.mod` 固定版本源码为准）。
 - `go tool nsgo dev -debug`（PATH 有 `dlv`）可接 Delve；`-devtools`/`-panel` 看 Elements/State/Profiler/Causal；`-trace`/`-highlight`/`-layout`/`-fps` 排布局/更新；`NSGO_LOG=debug` 调 NSGo 诊断输出。业务域日志仍写 `<config_dir>/reins/logs/app.log`。
+- Windows 提示：`nsgo test` 的临时根较长（`%LOCALAPPDATA%\nsgo\test\nsgo-test-<hash>\...`），`internal/workspace` 里 5 个 git 浅克隆测试（`TestShallowCloneRefreshCreatesShallowCacheAndForceReplaces`、`TestSyncSkillSourcesDue12HoursAndFailureRefreshesGlobalTime`、`TestSyncSkillSourcesPartialFailureAndForceGlobal`、`TestRefreshGitSkillSourceOnlyUpdatesItselfAndNotGlobalTime`、`TestDiscoverGitSkillsRefreshFlagControlsFetchAndGlobalTime`）会因 git keep 文件路径 ≥260 触发 MAX_PATH 失败（`cannot write keep file` / `invalid index-pack output`；其中一个恰在 260 边界、随临时目录名抖动），属环境限制不是回归；需要本机全绿时设 `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.longpaths GIT_CONFIG_VALUE_0=true` 或短 `GOTMPDIR`（如 `D:\t`）。根因与数字见 [Windows 测试套件排障记录](../context/2026-11-22-windows-test-suite-green.md) §6。
 
 ## 2. 文档先行流程（每个功能域的硬门禁）
 
@@ -50,12 +51,19 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 
 ## 3. NSGo 风格检查清单（实现/评审）
 
+**文件组织**
+
+- 一个组件一个文件并以组件命名（如 `iconbutton.go`）；多个组件共用的东西单独成文件并按内容命名；禁止 `helper(s)`/`extra`/`misc`/`util`/`common` 这类杂物文件名。
+- 复杂组件独立成包；`internal/ui/workspace` 因 Skills/MCP 两页共用 `workspaceVM` 与动作机制而不拆子包，包内按 `skill_*`/`mcp_*` 前缀分组，见 [2027-01-01 决策](../decisions/2027-01-01-nsgo-skill-structure-alignment.md)。
+- 结构调整（文件拆分/移动）前后用「归一化逐行比对」证明纯移动：两侧内容归一排序后逐行 diff 为空才算完成。
+
 **组件与状态**
 
 - 组件是 `func(cx *core.Scope) core.Node` 或实现 `Render(*core.Scope) core.Node` 的类型；只运行一次；动态值放 `ContentFunc`/`StyleFunc`/`ClassFunc`/`Disabled`/`When`/`Count`/`Row` 等响应闭包；不提前读信号存局部变量。
 - 状态用 `core.NewSignal`/`NewMemo`/`NewCollection`/`NewSelector`/`NewHistory`/`NewPersisted`/`NewLinkedSignal`/`Watch`；选中等高频状态用信号，不重建整页以免丢焦点/滚动。
 - `core.Show`/`core.Dynamic`/`core.Each`/`core.List` 控制结构；列表 `Row` 可复用，`row.Index()` 必须在响应闭包内读；`Key` 用稳定业务键；大列表用 `List` + `OnLoadMore`。
 - 跨模式保留的状态挂 root/app scope（目前只有 usage 筛选偏好）；页面状态挂各自模式分支 scope，离开即销毁、重进重新加载；需要释放的用 `cx.Cleanup`/`cx.AfterFunc`。
+- `NewDialogPort` 必须绑可见主窗口的 scope（主视图 scope），不能绑 app scope——Windows/Linux 下 NSGo 以隐藏的 backend root 窗口作 app surface，绑 app scope 会让对话框以隐藏 root 窗口为 owner、失去对主窗口的模态（见 [2027-01-01 决策](../decisions/2027-01-01-nsgo-skill-structure-alignment.md)「二次检查」）。
 
 **线程与异步**
 
@@ -73,18 +81,24 @@ go tool nsgo mcp                     # 配合 nsgo dev -automation 让编码 age
 
 **文案与无障碍**
 
-- 不做 i18n：无 `locales/` 目录与生成函数；应用文案集中在该功能域 `copy.go`/常量区（中文），业务域中文错误文案原样显示；NSGo 内置组件文案随 NSGo 自带语言包。
+- 不做 i18n：无 `locales/` 目录与生成函数；应用文案放各域文件内常量区（中文），无 copy.go 约定，业务域中文错误文案原样显示；NSGo 内置组件文案随 NSGo 自带语言包。
 - 表单错误、加载/空/禁用/部分成功状态按 `docs/features/shared-ui.md`（页面状态优先、应用内通知兜底，见 2026-12-27 决策）与旧 `inline-feedback` 中仍保留的字段/加载错误口径实现；关键图标按钮/弹窗/输入有可访问名称；键盘可完成关键流程（Tab 顺序、Esc、Enter/Return、列表方向键/激活、图表 Left/Right/Home/End）。
 
 ## 4. 测试写法（NSGo）
 
-- app 包 `TestMain` 调用 `nsgotest.Main`（或 `MainFunc` 包 setup/teardown）；`app := nsgotest.Start(t, Root)` / `StartApp(t, App, ...)`；按文本/角色/标签/testID 查找、点击、输入、按键、滚动、等待；需要跨窗口时用 `app.Surface`。
+- 根包 `app_test.go` 的 `TestMain` 调用 `nsgotest.Main`（或 `MainFunc` 包 setup/teardown）；`app := nsgotest.Start(t, Root)` / `StartApp(t, App, ...)`；按文本/角色/标签/testID 查找、点击、输入、按键、滚动、等待；需要跨窗口时用 `app.Surface`。
 - 无窗口默认用手机 idiom；桌面布局测试传 `nsgotest.Idiom(core.IdiomDesktop)`；需要精确窗口大小用 `nsgotest.Size(1200, 800)`。
+- 应用壳测试用 `nsgotest.StartApp(t, App, nsgotest.Size(1200, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))`，用 `app.Surfaces()[0].Config().Main` 断言主 surface；`nsgo.Run` 选项（窗口尺寸/最小约束/标题栏）在 headless 下不可读，以根目录 `window.go` 的 `MainWindowOptions` 声明为准。
 - picker 用 `app.PickFiles`/`app.DirectoryPicks` 等 fake，不弹系统面板；剪贴板、链接/打开请求等用 nsgotest 提供的检查面；对话框/菜单用 `Alerts`/`ChoosePopup` 或视图树选择器（按该版本 nsgotest API 确认）。
 - 时间：`cx.Now()`/`cx.WallTime()` 驱动逻辑，测试 `app.Advance`/`FastForward`/`WaitFor` 等待后台；不要在组件里用 `time.Now()` 做展示/防抖。
 - 图片/Canvas：`app.Find(...).Drawing` 检查绘制操作，`nsgotest.Render` 比对像素需容忍平台差异；不把截图作为功能验收门禁。
 - 原生目标测试先 headless 绿，再用 `-target macos -offscreen` 或其真实窗口跑 picker/输入/滚动/对话框等需要系统行为的用例；平台相关代码改动同时 `check -target macos,windows,linux`。
-- 业务域测试保留在 `internal/*`；文档/测试 ID/BDD 名称保持一致。
+- Windows 本机可用 `go tool nsgo test -target windows . -run <Name> -timeout 120s -v` 跑真实窗口测试（应用壳 SHELL-01 与模式栏切换已验证）；注意 `TestSHELLCustomTitleBarReservesPlatformControls` 是面向 `-target macos` 的断言（用 `Environment.TitleBar` 模拟 macOS 红绿灯位置，`-target` 下 NSGo 不 pin 该字段），在 `-target windows` 下失败属预期，不代表改动引入回归。
+- 真实启动验证（核对 `MainWindowOptions` 在真实窗口的效果，nsgotest 之外）：先关闭正在运行的 Reins——NSGo 单实例会把新启动交给已运行实例后退出，探针读到的不是新构建的窗口；判断系统标题栏是否隐藏不能看 Win32 `WS_CAPTION` 样式位（NSGo 保留该位以留下原生最小化/最大化/关闭按钮，样式位为 True 不代表标题栏可见），要靠截图；最小约束用 `SetWindowPos` 缩窗后读回外框尺寸核对（外框 = 内容尺寸 + 不可见的 resize 边框，1200×800 内容实测外框 1216×809）。实例见 [2027-01-01 决策](../decisions/2027-01-01-nsgo-skill-structure-alignment.md)「三轮检查」。
+- 业务域测试保留在 `internal/*`，界面层测试在根包与 `internal/ui/*`；文档/测试 ID/BDD 名称保持一致。
+- Windows 业务域夹具纪律（根因见 [Windows 测试套件排障记录](../context/2026-11-22-windows-test-suite-green.md) §4、§6）：
+  - 路径断言对齐生产的拼接语义：生产用 `support.JoinManifestRelative`（逐段清洗为平台分隔符）时期望不能写 workspace `joinPath`（保留内嵌 `/`），Windows 上两者形态不同；按平台分叉的默认目录（如 Hermes：POSIX `~/.hermes`、Windows `<home>\AppData\Local\hermes`）夹具要用 `hermesHomeDefaultDir()` 这类按 GOOS 取值的 helper，不要硬编码 Unix 路径。
+  - TOML 内容断言用 `support.DecodeTOMLMap` 解码后比值，不要假定字符串转义形态（go-toml 实际写出的是字面量字符串 `'C:\…'`，反斜杠不转义，不是 `\\` 转义的基本字符串）。
 
 ## 5. 本地构建与安装（不打包分发）
 
